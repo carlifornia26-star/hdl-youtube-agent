@@ -1,6 +1,12 @@
 {
   "picks": [
     {
+      "date": "2026-11-29",
+      "channel": "2",
+      "term": "Lotto Result Today",
+      "headline": null
+    },
+    {
       "date": "2026-11-27",
       "channel": "2",
       "term": "Yeidep",
@@ -473,13 +479,7 @@
       "channel": "1",
       "term": "Singapore Changi Airport",
       "headline": null
-    },
-    {
-      "date": "2026-10-16",
-      "channel": "2",
-      "term": "Ultra Processed Foods",
-      "headline": null
     }
   ],
-  "updated_at": "2026-11-27T15:16:58.479Z"
+  "updated_at": "2026-11-29T14:25:05.519Z"
 }
