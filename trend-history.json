@@ -1,6 +1,12 @@
 {
   "picks": [
     {
+      "date": "2026-12-02",
+      "channel": "3",
+      "term": "Geminids Meteor Shower",
+      "headline": null
+    },
+    {
       "date": "2026-11-29",
       "channel": "2",
       "term": "Lotto Result Today",
@@ -473,13 +479,7 @@
       "channel": "2",
       "term": "Parenting",
       "headline": null
-    },
-    {
-      "date": "2026-10-17",
-      "channel": "1",
-      "term": "Singapore Changi Airport",
-      "headline": null
     }
   ],
-  "updated_at": "2026-11-29T14:25:05.519Z"
+  "updated_at": "2026-12-02T04:37:58.095Z"
 }
