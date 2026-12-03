@@ -1,6 +1,12 @@
 {
   "picks": [
     {
+      "date": "2026-12-03",
+      "channel": "2",
+      "term": "Post Quantum Cryptography",
+      "headline": null
+    },
+    {
       "date": "2026-12-02",
       "channel": "3",
       "term": "Geminids Meteor Shower",
@@ -473,13 +479,7 @@
       "channel": "4",
       "term": "Canada Holding Us Government Debt",
       "headline": null
-    },
-    {
-      "date": "2026-10-17",
-      "channel": "2",
-      "term": "Parenting",
-      "headline": null
     }
   ],
-  "updated_at": "2026-12-02T04:37:58.095Z"
+  "updated_at": "2026-12-03T05:14:58.848Z"
 }

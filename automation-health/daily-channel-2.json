@@ -1,15 +1,15 @@
 {
   "channel": "2",
   "status": "failure",
-  "checkedAt": "2026-12-02T00:06:46.211Z",
-  "repositoryCommitSha": "cda78b1d57dbd438bd76f270ba3803010a79cd03",
+  "checkedAt": "2026-12-03T05:19:26.419Z",
+  "repositoryCommitSha": "5ff4f57e957a5c9a0a12014010c2de3956197a2e",
   "captionTracks": null,
   "keywordFile": {
     "updatedAt": "2026-11-16T10:40:38.285Z",
     "week": null
   },
   "workflow": "HDL Daily YouTube Teaser",
-  "runId": "46774730679",
-  "runNumber": "457",
+  "runId": "47040825676",
+  "runNumber": "461",
   "eventName": "schedule"
 }
