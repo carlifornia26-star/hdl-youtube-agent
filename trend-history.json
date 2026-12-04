@@ -2,6 +2,12 @@
   "picks": [
     {
       "date": "2026-12-04",
+      "channel": "1",
+      "term": "Don Toliver",
+      "headline": null
+    },
+    {
+      "date": "2026-12-04",
       "channel": "4",
       "term": "Car",
       "headline": null
@@ -473,13 +479,7 @@
       "channel": "4",
       "term": "Turbulence",
       "headline": null
-    },
-    {
-      "date": "2026-10-18",
-      "channel": "1",
-      "term": "Sertraline",
-      "headline": null
     }
   ],
-  "updated_at": "2026-12-04T02:33:14.722Z"
+  "updated_at": "2026-12-04T04:41:30.826Z"
 }
