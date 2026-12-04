@@ -2,6 +2,12 @@
   "picks": [
     {
       "date": "2026-12-04",
+      "channel": "2",
+      "term": "Taiwan Index",
+      "headline": null
+    },
+    {
+      "date": "2026-12-04",
       "channel": "1",
       "term": "Don Toliver",
       "headline": null
@@ -473,13 +479,7 @@
       "channel": "1",
       "term": "Videos",
       "headline": null
-    },
-    {
-      "date": "2026-10-19",
-      "channel": "4",
-      "term": "Turbulence",
-      "headline": null
     }
   ],
-  "updated_at": "2026-12-04T04:41:30.826Z"
+  "updated_at": "2026-12-04T06:06:32.443Z"
 }
