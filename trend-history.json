@@ -1,6 +1,12 @@
 {
   "picks": [
     {
+      "date": "2026-12-05",
+      "channel": "2",
+      "term": "Twitch",
+      "headline": null
+    },
+    {
       "date": "2026-12-04",
       "channel": "2",
       "term": "Taiwan Index",
@@ -473,13 +479,7 @@
       "channel": "4",
       "term": "Silver Price Today",
       "headline": null
-    },
-    {
-      "date": "2026-10-19",
-      "channel": "1",
-      "term": "Videos",
-      "headline": null
     }
   ],
-  "updated_at": "2026-12-04T06:06:32.443Z"
+  "updated_at": "2026-12-05T14:31:13.117Z"
 }
