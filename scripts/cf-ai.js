@@ -163,7 +163,10 @@ async function run(model, body) {
       const text = await res.text();
       // 4xx = the request itself is invalid (bad target_lang, malformed body, etc.) — retrying
       // an identical request won't change that. 5xx/network = worth the existing retry/backoff.
-      const retryable = !(res.status >= 400 && res.status < 500);
+      // Exceptions: 408 (request timeout) and 429 (rate limit) are transient 4xx - the request
+      // is fine, the service is busy. Run 47672994045 (Dec 6 ch3) died on a single 408 during
+      // main script generation with retryable=false, wasting an otherwise healthy run.
+      const retryable = res.status === 408 || res.status === 429 || !(res.status >= 400 && res.status < 500);
       throw new WorkersAIError(`Workers AI ${model} failed: ${res.status} ${text}`, { retryable });
     }
     const json = await res.json();
