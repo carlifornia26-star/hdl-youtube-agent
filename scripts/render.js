@@ -519,6 +519,11 @@ export async function normalizeLoudness({ videoPath, outPath }) {
   // loudness energy - how much depends on the material - so this is a better-effort
   // repair, NOT a clearance: the unchanged -1.5 dBTP ceiling and -14 LUFS +/-0.5 checks
   // below remain the owning verification and still hard-fail.
+  // 2026-12-06 fix: limit at 192kHz, not 44.1kHz. The 44.1kHz version capped SAMPLE peaks
+  // while inter-sample true peaks escaped the ceiling - run 47661188248 measured
+  // -1.4/-1.2/-1.2 dBTP against ceilings -2.1/-2.25/-2.4 dBFS and failed the unchanged
+  // -1.5 dBTP gate. At 192kHz the limiter sees the inter-sample peaks directly; the final
+  // 44.1kHz AAC encode adds back only ~0.2-0.4 dB of overshoot.
   for (let attempt = 0; measured.true_peak_dbtp > LOUDNESS_TRUE_PEAK && attempt < 3; attempt++) {
     // alimiter's `limit` is a SAMPLE-peak ceiling (linear), not a true-peak target:
     // inter-sample content plus the fresh AAC encode can push the encoded true peak
@@ -529,14 +534,14 @@ export async function normalizeLoudness({ videoPath, outPath }) {
     const limit = Math.pow(10, samplePeakCeilingDb / 20).toFixed(4);
     const temp = outPath + `.peak-fix-${attempt}.mp4`;
     try {
-      await run("ffmpeg", ["-y", "-i", outPath, "-af", `alimiter=limit=${limit}:level=false:attack=1:release=20`, "-c:v", "copy", "-ar", "44100", "-ac", "2", "-c:a", "aac", "-b:a", "192k", temp]);
+      await run("ffmpeg", ["-y", "-i", outPath, "-af", `aresample=192000,alimiter=limit=${limit}:level=false:attack=1:release=20,aresample=44100`, "-c:v", "copy", "-ar", "44100", "-ac", "2", "-c:a", "aac", "-b:a", "192k", temp]);
       await fs.rename(temp, outPath);
     } finally { await fs.rm(temp, { force: true }); }
     measured = await measureLoudness(outPath, "encoded peak correction");
     if (!valid(measured)) throw new Error("Corrected encoded loudness could not be verified");
   }
-  if (measured.true_peak_dbtp > LOUDNESS_TRUE_PEAK) throw new Error("Final encoded true peak exceeds unchanged -1.5 dBTP ceiling");
-  if (Math.abs(measured.integrated_lufs - LOUDNESS_TARGET_LUFS) > 0.5) throw new Error("Final encoded integrated loudness misses unchanged -14 LUFS target");
+  if (measured.true_peak_dbtp > LOUDNESS_TRUE_PEAK) throw new Error(`Final encoded true peak ${measured.true_peak_dbtp} dBTP exceeds unchanged ${LOUDNESS_TRUE_PEAK} dBTP ceiling after ${attempt} correction pass(es) (integrated ${measured.integrated_lufs} LUFS)`);
+  if (Math.abs(measured.integrated_lufs - LOUDNESS_TARGET_LUFS) > 0.5) throw new Error(`Final encoded integrated loudness ${measured.integrated_lufs} LUFS misses unchanged ${LOUDNESS_TARGET_LUFS} LUFS target (true peak ${measured.true_peak_dbtp} dBTP)`);
   return outPath;
 }
 
