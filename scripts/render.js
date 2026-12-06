@@ -45,12 +45,36 @@ export async function assertVideoQuality(filePath, { source = false, orientation
   const acceptedRate = (n) => Number.isFinite(n) && (n >= 60 || (source && Math.abs(n - 60000/1001) < 0.00001));
   const fps = rate(v?.avg_frame_rate);
   const nominal = rate(v?.r_frame_rate);
-  if (!v || !acceptedRate(fps) || !acceptedRate(nominal)) throw new Error(`Video quality gate: ${filePath} requires measured >=60 fps`);
+  if (!v || !acceptedRate(fps) || !acceptedRate(nominal)) throw new Error(`Video quality gate: ${filePath} requires measured >=60 fps (got avg_frame_rate=${v ? v.avg_frame_rate : "no-video-stream"} -> ${fps}, r_frame_rate=${v ? v.r_frame_rate : "n/a"} -> ${nominal}, source=${source})`);
   const w = orientation === "vertical" ? 1080 : orientation === "landscape" ? 1920 : null;
   const h = orientation === "vertical" ? 1920 : orientation === "landscape" ? 1080 : null;
-  if (w ? (v.width < w || v.height < h) : (Math.min(v.width,v.height) < 1080 || Math.max(v.width,v.height) < 1920)) throw new Error(`Video quality gate: ${filePath} insufficient source/output dimensions`);
+  if (w ? (v.width < w || v.height < h) : (Math.min(v.width,v.height) < 1080 || Math.max(v.width,v.height) < 1920)) throw new Error(`Video quality gate: ${filePath} insufficient source/output dimensions (got ${v.width}x${v.height}, source=${source}, orientation=${orientation})`);
   console.log(JSON.stringify({qualityGate:"1080p60",filePath,source,width:v.width,height:v.height,fps,nominal}));
   return v;
+}
+
+// Output-side guarantee for the owner's 2026-11-25 minimum (measured 1080p60+ on upload).
+// Scenes are already built CFR 60 and every later pass is stream-copy, so a final file that
+// still measures under 60 fps is a mux/timebase artifact, not an editorial choice. Instead of
+// failing the whole day's upload at the upload gate, re-encode the video stream once to exact
+// CFR 60 (audio stream-copied) and re-probe. If the re-encode still does not measure >=60, the
+// gate throws with the measured values, unchanged. Sources keep their separate native-60 /
+// native-59.94-class rules in assertVideoQuality - this never touches source acceptance.
+export async function ensureOutputQuality(filePath, { orientation = null } = {}) {
+  try {
+    await assertVideoQuality(filePath, { orientation });
+    return filePath;
+  } catch (firstError) {
+    console.warn(JSON.stringify({finalOutputRepair:true,filePath,reason:firstError.message}));
+    const tmpPath = filePath.replace(/(\.[^./]+)$/, "-fpsrepair$1");
+    try {
+      await run("ffmpeg", ["-y", "-i", filePath, "-map", "0:v", "-map", "0:a?", "-r", String(OUTPUT_FPS), "-fps_mode", "cfr", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-c:a", "copy", tmpPath]);
+      await fs.rename(tmpPath, filePath);
+    } finally { await fs.rm(tmpPath, { force: true }); }
+    await assertVideoQuality(filePath, { orientation });
+    console.log(JSON.stringify({finalOutputRepair:"recovered",filePath}));
+    return filePath;
+  }
 }
 
 const OUTPUT_SAMPLE_RATE = 44100;
