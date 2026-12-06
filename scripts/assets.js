@@ -16,7 +16,7 @@ import { assertVideoQuality } from "./render.js";
 // `index` still seeds which candidate is tried first within the (unused, or full if all are
 // recently used) pool, so multiple scenes sharing a keyword in the SAME video still tend to land
 // on different clips from each other, same as before.
-export async function fetchStockClip(keyword, outPath, { index = 0, avoidIds = new Set(), orientation = "landscape", fallbackKeywords = [] } = {}) {
+async function fetchStockClipForQuery(keyword, outPath, { index = 0, avoidIds = new Set(), orientation = "landscape", fallbackKeywords = [] } = {}) {
   const url = `https://api.pexels.com/videos/search?query=${encodeURIComponent(keyword)}&orientation=${orientation === "vertical" ? "portrait" : "landscape"}&size=large&per_page=80`;
   let res;
   for (let attempt = 1; attempt <= 4; attempt++) {
@@ -41,7 +41,7 @@ export async function fetchStockClip(keyword, outPath, { index = 0, avoidIds = n
     const [next, ...rest] = fallbackKeywords.filter((q) => q && q !== keyword);
     if (next) {
       console.warn(JSON.stringify({illustrativeStockSearch:true,originalQuery:keyword,nextQuery:next,qualityUnchanged:true}));
-      return fetchStockClip(next,outPath,{index,avoidIds,orientation,fallbackKeywords:rest});
+      return fetchStockClipForQuery(next,outPath,{index,avoidIds,orientation,fallbackKeywords:rest});
     }
   }
   if (!results.length) throw new Error(`No native ${minWidth}x${minHeight}@60 Pexels footage for ${keyword}; no low-quality fallback`);
@@ -66,9 +66,39 @@ export async function fetchStockClip(keyword, outPath, { index = 0, avoidIds = n
   }
   if (fallbackKeywords.length) {
     const [next,...rest]=fallbackKeywords.filter(q=>q && q!==keyword);
-    if (next) return fetchStockClip(next,outPath,{index,avoidIds,orientation,fallbackKeywords:rest});
+    if (next) return fetchStockClipForQuery(next,outPath,{index,avoidIds,orientation,fallbackKeywords:rest});
   }
   throw new Error(`No measured native60 stock candidate survived bounded attempts for ${keyword}: ${lastError?.message}`);
+}
+
+
+// Generic, high-availability B-roll queries used ONLY when the scene-specific keyword and the
+// caller-provided fallback chain have all returned nothing usable. The native 1080p60 quality
+// gate is unchanged - only the subject becomes generic scenery instead of aborting the day's
+// upload. Pexels API/auth errors do NOT trigger this path (see isStockAvailabilityError).
+const LAST_RESORT_STOCK_QUERIES = ["ocean waves", "forest path", "mountain landscape", "sunset sky", "calm nature"];
+
+function isStockAvailabilityError(error) {
+  return /No native .* Pexels footage|No measured native60 stock candidate/.test(error.message);
+}
+
+export async function fetchStockClip(keyword, outPath, opts = {}) {
+  try {
+    return await fetchStockClipForQuery(keyword, outPath, opts);
+  } catch (error) {
+    if (!isStockAvailabilityError(error)) throw error;
+    let lastError = error;
+    for (const query of LAST_RESORT_STOCK_QUERIES.filter((q) => q !== keyword)) {
+      console.warn(JSON.stringify({lastResortStockSearch:true,failedQuery:keyword,nextQuery:query,qualityUnchanged:true,reason:lastError.message}));
+      try {
+        return await fetchStockClipForQuery(query, outPath, { ...opts, fallbackKeywords: [] });
+      } catch (retryError) {
+        if (!isStockAvailabilityError(retryError)) throw retryError;
+        lastError = retryError;
+      }
+    }
+    throw new Error(`No native stock footage for ${keyword}, including last-resort generic queries: ${lastError.message}`);
+  }
 }
 
 // Unsplash: free forever, 50 requests/hour on the demo tier — plenty for the ~1 call/day this
