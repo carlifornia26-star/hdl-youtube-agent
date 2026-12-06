@@ -1341,7 +1341,17 @@ ${wordBudget ? `- WORD BUDGET RULE - each scene's line is 4-6 full sentences and
 export async function generateBonusScenes(book, count, existingLines = [], { wordBudget = null } = {}) {
   const prompt = buildBonusScenesPrompt(book, count, existingLines, { wordBudget });
   const maxTokens = topupMaxTokens(count);
-  return requestSceneScript(prompt, count, count, maxTokens, existingLines, "never", CHEAP_SCRIPT_MODEL);
+  // Cheap 8B model first (cost optimization, unchanged). On a hard failure - e.g. the
+  // 2026-12-06 ch2 run where the 8B returned a degenerate "{  <whitespace>" body on all 4
+  // top-up attempts and a 404s cut failed the 510s duration invariant with zero bonus scenes -
+  // fall back once to the main 70b script model, which produced valid schema output on the same
+  // day. Bounded: at most one extra 70b call per attempt, only after the cheap model fails.
+  try {
+    return await requestSceneScript(prompt, count, count, maxTokens, existingLines, "never", CHEAP_SCRIPT_MODEL);
+  } catch (error) {
+    console.warn(JSON.stringify({bonusSceneModelFallback:true,from:CHEAP_SCRIPT_MODEL,to:SCRIPT_MODEL,reason:error.message}));
+    return requestSceneScript(prompt, count, count, maxTokens, existingLines, "never", SCRIPT_MODEL);
+  }
 }
 
 // Trending-news segment (owner request, Sep 23): instead of one "this is trending today" line,
