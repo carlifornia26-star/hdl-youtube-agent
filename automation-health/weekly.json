@@ -1,10 +1,10 @@
 {
-  "checkedAt": "2026-11-30T12:52:45Z",
-  "overallStatus": "failed",
-  "computeStatus": "failure",
+  "checkedAt": "2026-12-07T12:40:45Z",
+  "overallStatus": "success",
+  "computeStatus": "success",
   "keywordsFileStatus": "present",
   "keywordsUpdatedAt": "2026-11-16T10:40:38.285Z",
-  "repositorySha": "17d79616373383e8ea67a1ee1057d78550aa4cfa",
-  "workflowRunId": "46422787475",
-  "workflowRunNumber": "16"
+  "repositorySha": "c5c98f1ee018436c7894d4b191152fa37caa10e9",
+  "workflowRunId": "47821731785",
+  "workflowRunNumber": "17"
 }
