@@ -93,7 +93,10 @@ def main():
                 result = candidate
                 break
             result = None  # retry: garbles observed to be nondeterministic
+            last_rejected = candidate
         if result is None:
+            # Diagnostic only (no behavior change): record what the guard rejected.
+            sys.stderr.write("GUARD_DIAG " + json.dumps({"lang": lang, "line_index": idx, "source": str(line)[:300], "rejected": str(last_rejected)[:300], "rejected_len": len(str(last_rejected))}, ensure_ascii=False) + "\n")
             json.dump({"error": "persistent garbled/untranslated line after retries",
                        "line_index": idx, "lang": lang}, sys.stderr)
             sys.stderr.write("\n")
