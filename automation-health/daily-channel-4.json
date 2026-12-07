@@ -1,15 +1,62 @@
 {
   "channel": "4",
   "status": "failure",
-  "checkedAt": "2026-12-06T09:29:40.490Z",
-  "repositoryCommitSha": "4403c159a1421b4c01d142c3acf0b86be1ef4e45",
-  "captionTracks": null,
+  "checkedAt": "2026-12-07T11:17:10.846Z",
+  "repositoryCommitSha": "3475ee838186bb56d12ed9be21a19a32a45fb1f5",
+  "captionTracks": {
+    "videoId": "b5oCLI3BpAg",
+    "engine": "argos-local",
+    "generatedAt": "2026-12-07T11:16:27.982Z",
+    "expectedLanguages": [
+      "es",
+      "fr",
+      "pt",
+      "de",
+      "hi",
+      "ar",
+      "id",
+      "sw",
+      "ja",
+      "ru",
+      "ko",
+      "zh",
+      "it",
+      "tr",
+      "vi"
+    ],
+    "allLanguagesPresent": false,
+    "englishCaptionOk": true,
+    "shortVideoId": "OoTorQQmbvo",
+    "shortCaptionStatus": {
+      "en": "ok",
+      "es": "ok",
+      "pt": "ok",
+      "hi": "ok"
+    },
+    "status": {
+      "es": "ok",
+      "fr": "ok",
+      "pt": "ok",
+      "de": "ok",
+      "hi": "ok",
+      "ar": "failed:after-retry:translate-captions.py exited 2 for ar: {\"error\": \"persistent garbled/untranslated line after retries\", \"line_index\": 10, \"lang\": \"ar\"}",
+      "id": "ok",
+      "sw": "ok",
+      "ja": "ok",
+      "ru": "ok",
+      "ko": "ok",
+      "zh": "ok",
+      "it": "ok",
+      "tr": "ok",
+      "vi": "ok"
+    }
+  },
   "keywordFile": {
     "updatedAt": "2026-11-16T10:40:38.285Z",
     "week": null
   },
   "workflow": "HDL Daily YouTube Teaser",
-  "runId": "47630640724",
-  "runNumber": "471",
+  "runId": "47795299835",
+  "runNumber": "475",
   "eventName": "schedule"
 }
