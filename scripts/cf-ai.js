@@ -1682,7 +1682,9 @@ async function requestTitle(prompt, maxTokens) {
       title = result.response;
     }
   }
-  return (title || "").trim().replace(/^["']|["']$/g, "");
+  // Strip wrapping quotes AND stray JSON/markup residue ({ } [ ] backticks). The 8B/70b
+  // title models sometimes leak braces: run 47795299835 published "}Traditional ... Practices{".
+  return (title || "").trim().replace(/^[\s"'`{}\[\]]+|[\s"'`{}\[\]]+$/g, "");
 }
 
 // Up to 3 attempts, each with a different style, until the title no longer resembles a recent one.
