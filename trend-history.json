@@ -1,6 +1,12 @@
 {
   "picks": [
     {
+      "date": "2026-12-08",
+      "channel": "1",
+      "term": "Finance Minister",
+      "headline": null
+    },
+    {
       "date": "2026-12-07",
       "channel": "2",
       "term": "Al Qadsiah vs Al-shamal",
@@ -473,13 +479,7 @@
       "channel": "3",
       "term": "Revolut",
       "headline": null
-    },
-    {
-      "date": "2026-10-20",
-      "channel": "2",
-      "term": "Elon Musk",
-      "headline": null
     }
   ],
-  "updated_at": "2026-12-07T17:18:45.632Z"
+  "updated_at": "2026-12-08T14:46:49.842Z"
 }
