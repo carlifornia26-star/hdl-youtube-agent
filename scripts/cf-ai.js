@@ -684,7 +684,7 @@ export function parseScenesText(text, { minItems = 1, maxItems = Infinity } = {}
 
 const SCRIPT_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 const CHEAP_SCRIPT_MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
-async function requestSceneScript(prompt, minItems, maxItems, maxTokens, priorLines = [], ctaMode = "none", model = SCRIPT_MODEL) {
+async function requestSceneScriptOnce(prompt, minItems, maxItems, maxTokens, priorLines = [], ctaMode = "none", model = SCRIPT_MODEL) {
   async function attempt(promptText) {
     const result = await run(model, {
       messages: [{ role: "user", content: promptText }],
@@ -831,6 +831,33 @@ async function requestSceneScript(prompt, minItems, maxItems, maxTokens, priorLi
     );
   }
   return scenes;
+}
+
+// True only for Cloudflare's free-tier daily-neuron exhaustion (HTTP 429, code 4006) -
+// the one failure where downgrading to the cheaper model can still serve the request today.
+function isWorkersQuotaExhausted(err) {
+  const msg = String(err?.message || "");
+  return msg.includes("429") && (msg.includes("4006") || msg.includes("daily free allocation"));
+}
+
+// Free-tier quota fallback (2026-12-08, approved by main): when the 70B script model dies on
+// Cloudflare's daily free-neuron allocation, rerun the same request once on the cheaper 8B
+// model instead of losing the whole day's run (run 48111075732, Dec 8 ch2, died this way
+// before any video was built). Only quota exhaustion downgrades; every other failure keeps
+// the original behavior, and if the 8B model also fails the error propagates and the run
+// still fails loudly.
+async function requestSceneScript(prompt, minItems, maxItems, maxTokens, priorLines = [], ctaMode = "none", model = SCRIPT_MODEL) {
+  try {
+    return await requestSceneScriptOnce(prompt, minItems, maxItems, maxTokens, priorLines, ctaMode, model);
+  } catch (err) {
+    if (model !== CHEAP_SCRIPT_MODEL && isWorkersQuotaExhausted(err)) {
+      console.error(
+        `Script generation: ${model} exhausted the Workers AI free daily allocation (429/4006) - retrying the same request once on ${CHEAP_SCRIPT_MODEL}; if that also fails, the run still fails loudly.`
+      );
+      return await requestSceneScriptOnce(prompt, minItems, maxItems, maxTokens, priorLines, ctaMode, CHEAP_SCRIPT_MODEL);
+    }
+    throw err;
+  }
 }
 
 // Rotates which STRUCTURAL opening technique each day's script uses — this is the direct fix

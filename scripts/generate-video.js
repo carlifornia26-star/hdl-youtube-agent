@@ -897,8 +897,74 @@ async function main() {
   }
 
   // Check the FINAL cut, not only the initial script. Includes news and every topup round.
-  // Keep source text intact: reject a padded cut instead of silently deleting narration.
-  const finalRepeats = repeatedSpokenSentences(built);
+  // One bounded repair before the loud refusal (2026-12-08, approved by main after run
+  // 48143765421 lost the day's ch3 upload to a single repeated sentence): strip the repeated
+  // sentence(s) from the LATER scene and rebuild just the affected scenes (fresh voice and
+  // render, same stock clip), then re-check. Only exact verbatim repeats are touched, first
+  // occurrences always stay, the closing CTA scene is never silently emptied, and any repeat
+  // that survives the repair still refuses the upload below - the gate itself is unchanged.
+  let finalRepeats = repeatedSpokenSentences(built);
+  if (finalRepeats.length) {
+    console.warn(
+      `Final-cut repeat gate: ${finalRepeats.length} verbatim repeat(s) found - attempting one bounded repair pass before refusing the upload. Pairs: ${JSON.stringify(finalRepeats.slice(0, 8).map(({sceneIndex, firstSceneIndex}) => ({sceneIndex, firstSceneIndex})))}`
+    );
+    // Descending order so dropping a scene never shifts the indexes still to process.
+    const affected = [...new Set(finalRepeats.map((r) => r.sceneIndex))].sort((a, b) => b - a);
+    let rebuilt = 0, dropped = 0;
+    for (const sceneIndex of affected) {
+      const scene = built[sceneIndex];
+      if (!scene) continue;
+      const isLast = sceneIndex === built.length - 1;
+      const priorLines = built.slice(0, sceneIndex).map((s) => s.line);
+      const repair = repairRepeatedSentences([scene], { priorLines, protectLast: isLast });
+      const repaired = repair.scenes[0];
+      if (!repaired) {
+        // The scene was nothing but repeated narration: drop it. Never the closing CTA
+        // scene - protectLast keeps its line, so an unrepaired CTA reaches the gate below.
+        if (isLast) continue;
+        console.warn(`Final-cut repeat repair: scene ${sceneIndex} was entirely repeated narration - dropping it.`);
+        built.splice(sceneIndex, 1);
+        dropped++;
+        continue;
+      }
+      if (repaired.line === scene.line) continue; // nothing to repair
+      console.warn(`Final-cut repeat repair: removed repeated sentence(s) from scene ${sceneIndex} - re-synthesizing its voice and re-rendering it (same stock clip).`);
+      const voicePath = path.join(BUILD_DIR, `voice_repair_${sceneIndex}.mp3`);
+      const outPath = path.join(BUILD_DIR, `scene_repair_${sceneIndex}.mp4`);
+      let usableVoicePath = null;
+      let duration = scene.duration;
+      try {
+        await synthesizeVoice(repaired.line, voicePath, narratorVoice);
+        const voiceDuration = await probeDuration(voicePath);
+        duration = Math.min(MAX_SCENE_SECONDS, Math.max(MIN_SCENE_SECONDS, voiceDuration + PADDING_SECONDS));
+        usableVoicePath = voicePath;
+      } catch (e) {
+        console.warn(`Final-cut repeat repair: voice re-synthesis failed for scene ${sceneIndex}, keeping it captions-only:`, e.message);
+        const words = repaired.line.trim().split(/\s+/).filter(Boolean).length;
+        duration = Math.min(MAX_SCENE_SECONDS, Math.max(MIN_SCENE_SECONDS, words / 2.3 + PADDING_SECONDS));
+      }
+      const sceneCaptionStyle = captionStyleForScene(captionStyle, sceneIndex);
+      let rebuiltScene;
+      if (scene.newsCardPath || scene.evidenceCardPath) {
+        const cardForScene = scene.newsCardPath || scene.evidenceCardPath;
+        try {
+          rebuiltScene = await buildNewsScene({ clipPath: scene.clipPath, cardPath: cardForScene, duration, text: repaired.line, outPath, voicePath: usableVoicePath, captionStyle: sceneCaptionStyle });
+        } catch (e) {
+          console.warn("Final-cut repeat repair: card scene failed to render, using a normal scene instead:", e.message);
+          rebuiltScene = await buildScene({ clipPath: scene.clipPath, duration, text: repaired.line, outPath, voicePath: usableVoicePath, captionStyle: sceneCaptionStyle });
+        }
+      } else {
+        rebuiltScene = await buildScene({ clipPath: scene.clipPath, duration, text: repaired.line, outPath, voicePath: usableVoicePath, captionStyle: sceneCaptionStyle });
+      }
+      built[sceneIndex] = { ...repaired, duration, outPath: rebuiltScene.outPath, clipPath: scene.clipPath, voicePath: usableVoicePath };
+      rebuilt++;
+    }
+    if (rebuilt || dropped) {
+      totalSeconds = built.reduce((a, b) => a + b.duration, 0);
+      console.warn(`Final-cut repeat repair: rebuilt ${rebuilt} scene(s), dropped ${dropped} - re-checking the cut.`);
+    }
+    finalRepeats = repeatedSpokenSentences(built);
+  }
   if (finalRepeats.length) {
     throw new Error(`Final narration repeats ${finalRepeats.length} verbatim sentence(s) across the cut; refusing upload. Scene pairs: ${JSON.stringify(finalRepeats.slice(0, 8).map(({sceneIndex, firstSceneIndex}) => ({sceneIndex, firstSceneIndex})))}`);
   }

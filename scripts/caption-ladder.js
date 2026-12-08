@@ -1,8 +1,9 @@
 // Per-line mitigation ladder for deterministic Argos garbles (shared copy of the logic in
 // repair-captions.js, used by the daily pipeline before it declares a language track failed).
-// Normalize the line -> split in halves -> Workers AI m2m100 for that one line only, each
-// result still guarded by looks_garbled(). The guard and the loud failure are unchanged:
-// if the ladder is exhausted it throws and the track is recorded as failed.
+// Normalize the line -> split in halves -> split at clause boundaries -> Workers AI m2m100
+// for that one line only, each result still guarded by looks_garbled(). The guard and the
+// loud failure are unchanged: if the ladder is exhausted it throws and the track is recorded
+// as failed.
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -43,6 +44,25 @@ function splitHalves(line) {
   return [words.slice(0, mid).join(" "), words.slice(mid).join(" ")];
 }
 
+// Split at clause boundaries (after a comma, semicolon or colon) into segments short enough
+// for Argos. Production case (run 48084859031, Dec 8 ch1): a 167-char ar line garbled and
+// its 85-char half garbled too; clause segments are shorter still. Fragments too small to
+// translate alone are merged into the previous segment. Returns null when no usable split
+// exists (single clause, or a segment would be as long as the input).
+export function splitClauses(line) {
+  const raw = line.split(/(?<=[,;:])\s+/).map((p) => p.trim()).filter(Boolean);
+  if (raw.length < 2) return null;
+  const parts = [];
+  for (const p of raw) {
+    if (parts.length && p.split(/\s+/).length < 3) parts[parts.length - 1] += " " + p;
+    else parts.push(p);
+  }
+  if (parts.length < 2) return null;
+  if (parts.some((p) => p.split(/\s+/).length < 2)) return null;
+  if (Math.max(...parts.map((p) => p.length)) >= line.length) return null;
+  return parts;
+}
+
 // Last-resort single-line translation via Workers AI m2m100 (same model + short language
 // codes the daily pipeline's translateMeta uses). Result is garble-checked by the same
 // looks_garbled() guard from scripts/translate-captions.py before it's accepted.
@@ -76,7 +96,8 @@ async function translateLineWorkerAI(line, lang) {
 //    into the Argos results for the rest. Still failing => throw (fail loudly, as before).
 // Translate every line, mitigating each deterministic Argos garble as it surfaces.
 // One line garbling must not doom the rest: work through the failures one at a time
-// (normalize -> split in halves -> Workers AI m2m100 for that line only), then keep
+// (normalize -> split in halves -> split at clause boundaries -> Workers AI m2m100 for that
+// line only), then keep
 // going - a SECOND garbled line (seen in production: ar had two) gets the same
 // treatment. Bounded by MAX_MITIGATIONS so a pathological file fails loudly instead
 // of looping. Lines already translated are never re-sent, so a resolved line can't
@@ -124,6 +145,18 @@ export async function translateLines(lines, lang) {
       work.splice(wi, 1,
         { text: halves[0], out: null, splitTried: true, mergeGroup: group },
         { text: halves[1], out: null, splitTried: true, mergeGroup: group });
+      continue;
+    }
+    // 2b) the line (or a half of it) still garbles: split at clause boundaries into even
+    // shorter segments. All segments of one source line share its mergeGroup, so they
+    // rejoin in order during reassembly. Each segment is marked clauseTried so a garbled
+    // segment moves on to the Workers AI rung instead of splitting forever.
+    const clauses = !work[wi].clauseTried ? splitClauses(normalized) : null;
+    if (clauses) {
+      console.error(`Mitigation ${mitigations}: split at clause boundaries into ${clauses.length} segments, retrying.`);
+      const group = work[wi].mergeGroup ?? nextGroup++;
+      work.splice(wi, 1,
+        ...clauses.map((text) => ({ text, out: null, splitTried: true, clauseTried: true, mergeGroup: group })));
       continue;
     }
     // 3) Workers AI m2m100 for this one line, garble-guarded by the same python guard.
