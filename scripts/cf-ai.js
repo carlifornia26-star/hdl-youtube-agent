@@ -1436,6 +1436,9 @@ export async function translateCaptionsLocal(lines, targetLang) {
         // Exit 2 = a line stayed garbled/untranslated after retries: this TRACK fails.
         // No English-as-translation and no partial track - the caller records the
         // language as an explicit recoverable failure in the caption status.
+        // The GUARD_DIAG line (source + rejected candidate) precedes the JSON error line;
+        // surface it in the job log instead of discarding all but the last stderr line.
+        for (const l of err.split("\n")) if (l.startsWith("GUARD_DIAG ")) console.warn(l.slice(0, 1200));
         let detail = err.trim().split("\n").pop() || "";
         reject(new Error(`translate-captions.py exited ${code} for ${targetLang}: ${detail.slice(0, 300)}`));
       }
