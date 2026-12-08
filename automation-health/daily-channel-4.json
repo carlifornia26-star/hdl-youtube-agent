@@ -1,12 +1,12 @@
 {
   "channel": "4",
-  "status": "failure",
-  "checkedAt": "2026-12-07T11:17:10.846Z",
-  "repositoryCommitSha": "3475ee838186bb56d12ed9be21a19a32a45fb1f5",
+  "status": "success",
+  "checkedAt": "2026-12-08T12:48:35.058Z",
+  "repositoryCommitSha": "ab2377c3af8648a758ad3948cbfd6e7cedf579b5",
   "captionTracks": {
-    "videoId": "b5oCLI3BpAg",
+    "videoId": "ooDVFo4Vn-g",
     "engine": "argos-local",
-    "generatedAt": "2026-12-07T11:16:27.982Z",
+    "generatedAt": "2026-12-08T12:47:41.986Z",
     "expectedLanguages": [
       "es",
       "fr",
@@ -24,9 +24,9 @@
       "tr",
       "vi"
     ],
-    "allLanguagesPresent": false,
+    "allLanguagesPresent": true,
     "englishCaptionOk": true,
-    "shortVideoId": "OoTorQQmbvo",
+    "shortVideoId": "4ZEkpxUllkY",
     "shortCaptionStatus": {
       "en": "ok",
       "es": "ok",
@@ -39,7 +39,7 @@
       "pt": "ok",
       "de": "ok",
       "hi": "ok",
-      "ar": "failed:after-retry:translate-captions.py exited 2 for ar: {\"error\": \"persistent garbled/untranslated line after retries\", \"line_index\": 10, \"lang\": \"ar\"}",
+      "ar": "ok",
       "id": "ok",
       "sw": "ok",
       "ja": "ok",
@@ -52,11 +52,11 @@
     }
   },
   "keywordFile": {
-    "updatedAt": "2026-11-16T10:40:38.285Z",
+    "updatedAt": "2026-12-07T12:40:35.257Z",
     "week": null
   },
   "workflow": "HDL Daily YouTube Teaser",
-  "runId": "47795299835",
-  "runNumber": "475",
+  "runId": "48054634575",
+  "runNumber": "479",
   "eventName": "schedule"
 }
