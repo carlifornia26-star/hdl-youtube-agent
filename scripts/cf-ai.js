@@ -1423,7 +1423,23 @@ export async function translateCaptionsLocal(lines, targetLang) {
   const { spawn } = await import("node:child_process");
   const scriptPath = new URL("./translate-captions.py", import.meta.url);
   const payload = JSON.stringify({ lines, lang: targetLang });
-  const { stdout, stderr } = await new Promise((resolve, reject) => {
+  let result;
+  try {
+    result = await runCaptionTranslator();
+  } catch (e) {
+    if (!e.garbled) throw e;
+    // Garble guard tripped even after its 4 decode attempts. Before failing the whole track,
+    // run the per-line mitigation ladder (normalize -> split -> m2m100 for that line only).
+    // Guard unchanged; if the ladder is exhausted this still throws and the track fails loudly.
+    console.warn(JSON.stringify({captionLadder:true,lang:targetLang,reason:e.message}));
+    const { translateLines } = await import("./caption-ladder.js");
+    const ladderLines = await translateLines(lines, targetLang);
+    console.warn(JSON.stringify({captionLadder:"recovered",lang:targetLang}));
+    return ladderLines;
+  }
+  const { stdout } = result;
+  return finishCaptionResult(stdout);
+  function runCaptionTranslator() { return new Promise((resolve, reject) => {
     const proc = spawn("python3", [scriptPath.pathname], { maxBuffer: 32 * 1024 * 1024 });
     let out = "";
     let err = "";
@@ -1440,16 +1456,19 @@ export async function translateCaptionsLocal(lines, targetLang) {
         // surface it in the job log instead of discarding all but the last stderr line.
         for (const l of err.split("\n")) if (l.startsWith("GUARD_DIAG ")) console.warn(l.slice(0, 1200));
         let detail = err.trim().split("\n").pop() || "";
+        if (code === 2) { reject(Object.assign(new Error(`translate-captions.py exited ${code} for ${targetLang}: ${detail.slice(0, 300)}`), { garbled: true })); return; }
         reject(new Error(`translate-captions.py exited ${code} for ${targetLang}: ${detail.slice(0, 300)}`));
       }
     });
     proc.stdin.end(payload);
-  });
-  const parsed = JSON.parse(stdout);
-  if (!Array.isArray(parsed.lines) || parsed.lines.length !== lines.length) {
-    throw new Error(`translate-captions.py returned ${parsed.lines?.length ?? "no"} lines for ${lines.length} inputs`);
+  }); }
+  function finishCaptionResult(stdout) {
+    const parsed = JSON.parse(stdout);
+    if (!Array.isArray(parsed.lines) || parsed.lines.length !== lines.length) {
+      throw new Error(`translate-captions.py returned ${parsed.lines?.length ?? "no"} lines for ${lines.length} inputs`);
+    }
+    return parsed.lines;
   }
-  return parsed.lines;
 }
 
 export async function translateMeta(title, description, targetLang) {
