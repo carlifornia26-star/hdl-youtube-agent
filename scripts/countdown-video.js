@@ -513,8 +513,24 @@ async function main() {
 
 // Guarded so unit tests can import the pure helpers without starting a build.
 if (process.argv[1] && process.argv[1].endsWith("countdown-video.js")) {
-  main().catch((err) => {
+  main().catch(async (err) => {
     console.error(err);
+    // Make a failed day visible without reading logs: GitHub annotation + run summary page.
+    // Reporting only - no pipeline behaviour changes, the run still fails with exit code 1.
+    try {
+      const msg = String(err?.message || err).split("\n")[0].slice(0, 300);
+      const quota = /4006|daily free allocation|neurons/i.test(String(err?.message || err));
+      const reason = quota
+        ? "Cloudflare Workers AI free daily allowance (10,000 neurons) is used up; resets 00:00 UTC. No video was uploaded."
+        : "The run failed before finishing. Check the step log for the full error.";
+      console.log(`::error title=Series Countdown failed::${reason} (${msg})`);
+      if (process.env.GITHUB_STEP_SUMMARY) {
+        await fs.appendFile(
+          process.env.GITHUB_STEP_SUMMARY,
+          `## Series Countdown (channel 3) FAILED\n\n- Reason: ${reason}\n- First error line: \`${msg}\`\n- Failed at: ${new Date().toISOString()}\n`
+        );
+      }
+    } catch { /* summary is best-effort */ }
     process.exitCode = 1;
   });
 }
