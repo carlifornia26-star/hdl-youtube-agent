@@ -32,9 +32,11 @@ on:
     - cron: "23 3 * * *"  # Channel 1 trigger — 03:23 UTC
     # Channel 2 trigger — resumed. Translations restored 2026-11-06 (local Argos captions, zero neurons).
     - cron: "23 5 * * *"  # Channel 2 trigger — 05:23 UTC
-    # Channel 3 trigger restored 2026-11-22 (owner instruction, WhatsApp 07:06 SAST): channel 3
-    # (@HighDefinitionLearningPublish) returns to this pipeline after direct management Nov 17-22.
-    - cron: "23 7 * * *"  # Channel 3 trigger - 07:23 UTC
+    # Channel 3 trigger REMOVED 2026-12-09 (owner instruction, WhatsApp Dec 9 06:34 SAST):
+    # channel 3 (@HighDefinitionLearningPublish) moved to the series-countdown pipeline
+    # (series-countdown.yml, same 07:23 UTC slot, same 16:00 UTC publish moment). Wellness
+    # teasers continue on channels 1, 2 and 4. Manual dispatch below still accepts channel 3
+    # for this pipeline if ever needed.
 
   workflow_dispatch:
     inputs:
