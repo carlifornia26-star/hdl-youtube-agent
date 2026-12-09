@@ -90,13 +90,16 @@ test("R3: real Argos engine smoke (skipped when argostranslate not installed)", 
   assert.ok(out[0].length > 5);
 });
 
+// Since the mitigation ladder (ab2377c) a guard exit 2 goes through caption-ladder.js; this stub reports
+// line_index 7 for a 2-line input (unusable), so the ladder cannot mitigate and the track still FAILS
+// closed with the guard text. The old "exited 2 for ja" wording no longer exists; the invariant is unchanged.
 test("R3b: persistent garble exits 2 -> track fails, NO English fallback lines returned", async () => {
   writeStub(`#!/bin/sh
 printf '%s' '{"error":"persistent garbled/untranslated line after retries","line_index":7,"lang":"ja"}' >&2
 exit 2
 `);
   await withStubPath(async () => {
-    await assert.rejects(() => translateCaptionsLocal(["one", "two"], "ja"), /exited 2 for ja.*persistent garbled/s);
+    await assert.rejects(() => translateCaptionsLocal(["one", "two"], "ja"), /translate-captions\.py failed for ja without a usable line_index.*persistent garbled/s);
   });
 });
 
