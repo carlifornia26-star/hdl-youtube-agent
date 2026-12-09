@@ -1,62 +1,15 @@
 {
   "channel": "1",
   "status": "failure",
-  "checkedAt": "2026-12-08T15:43:14.909Z",
-  "repositoryCommitSha": "71ec6112c3895cd1e0d727e9b71b28f75a81d0bc",
-  "captionTracks": {
-    "videoId": "0TZd-jv1Eqo",
-    "engine": "argos-local",
-    "generatedAt": "2026-12-08T15:42:21.247Z",
-    "expectedLanguages": [
-      "es",
-      "fr",
-      "pt",
-      "de",
-      "hi",
-      "ar",
-      "id",
-      "sw",
-      "ja",
-      "ru",
-      "ko",
-      "zh",
-      "it",
-      "tr",
-      "vi"
-    ],
-    "allLanguagesPresent": false,
-    "englishCaptionOk": true,
-    "shortVideoId": "9-yD06XYEGA",
-    "shortCaptionStatus": {
-      "en": "ok",
-      "es": "ok",
-      "pt": "ok",
-      "hi": "ok"
-    },
-    "status": {
-      "es": "ok",
-      "fr": "ok",
-      "pt": "ok",
-      "de": "ok",
-      "hi": "ok",
-      "ar": "failed:after-retry:Workers AI m2m100 failed: 429 {\"errors\":[{\"message\":\"AiError: AiError: you have used up your daily free allocation of 10,000 neurons, please upgrade to Cloudfla",
-      "id": "ok",
-      "sw": "ok",
-      "ja": "ok",
-      "ru": "ok",
-      "ko": "ok",
-      "zh": "ok",
-      "it": "ok",
-      "tr": "ok",
-      "vi": "ok"
-    }
-  },
+  "checkedAt": "2026-12-09T17:09:35.180Z",
+  "repositoryCommitSha": "c1e5281464ca346dd0fd11061e7b2550d56da2df",
+  "captionTracks": null,
   "keywordFile": {
     "updatedAt": "2026-12-07T12:40:35.257Z",
     "week": null
   },
   "workflow": "HDL Daily YouTube Teaser",
-  "runId": "48084859031",
-  "runNumber": "480",
+  "runId": "48357504656",
+  "runNumber": "485",
   "eventName": "schedule"
 }
