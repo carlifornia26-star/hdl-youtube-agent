@@ -88,6 +88,21 @@ export async function fetchStockClip(keyword, outPath, opts = {}) {
   } catch (error) {
     if (!isStockAvailabilityError(error)) throw error;
     let lastError = error;
+    // Relevance beats motion (2026-12-09, main): before ANY unrelated scenery, try every query that
+    // is still about this video's own subject (the book's whole stockKeywords list plus its angle),
+    // each with the same native 1080p60 gate. Only when none of them has usable footage do the
+    // generic scenery queries below run, so the day's upload still never aborts over stock.
+    const subjectQueries = [...new Set((opts.subjectKeywords || []).map((q) => String(q || "").trim()).filter(Boolean))]
+      .filter((q) => q !== keyword);
+    for (const query of subjectQueries) {
+      console.warn(JSON.stringify({subjectStockSearch:true,failedQuery:keyword,nextQuery:query,qualityUnchanged:true}));
+      try {
+        return await fetchStockClipForQuery(query, outPath, { ...opts, fallbackKeywords: [] });
+      } catch (retryError) {
+        if (!isStockAvailabilityError(retryError)) throw retryError;
+        lastError = retryError;
+      }
+    }
     for (const query of LAST_RESORT_STOCK_QUERIES.filter((q) => q !== keyword)) {
       console.warn(JSON.stringify({lastResortStockSearch:true,failedQuery:keyword,nextQuery:query,qualityUnchanged:true,reason:lastError.message}));
       try {
