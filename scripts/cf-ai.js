@@ -1,6 +1,6 @@
 import fetch from "node-fetch";
 
-const BASE = (accountId) => `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run`;
+const BASE = (accountId) => process.env.CF_AI_TEST_BASE_URL || `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run`; // env override is for offline tests only
 
 // Workers AI occasionally returns transient 500s (e.g. internal error code 3043) that
 // succeed on retry — this is a known, documented-nowhere flakiness on Cloudflare's side,
@@ -11,11 +11,41 @@ const BASE = (accountId) => `https://api.cloudflare.com/client/v4/accounts/${acc
 // call and gets the exact same rejection, burning ~1s+2s of backoff and two extra HTTP calls
 // per failure for nothing. Mark 4xx errors non-retryable so withRetry gives up immediately.
 class WorkersAIError extends Error {
-  constructor(message, { retryable }) {
+  constructor(message, { retryable, quotaExhausted = false }) {
     super(message);
     this.retryable = retryable;
+    this.quotaExhausted = quotaExhausted;
   }
 }
+
+// 4006 = the free daily neuron allocation is gone. Nothing (retry, other model, other call)
+// can bring it back before 00:00 UTC, so the first one fails the run: it is logged ONCE with
+// the neurons this run had spent, and every later call in the process fails instantly without
+// touching the network (main, 2026-12-09: run 484 sent ~25 refused calls into an empty pool).
+// Neuron estimate = logged tokens x Cloudflare's published per-model rates (approximation).
+let POOL_EXHAUSTED_ERROR = null;
+const NEURONS_PER_M_TOKENS = { llama70b: [26668, 204805], llama8b: [4119, 34868] };
+export function estimateRunNeurons(byModel = AI_CALL_AGGREGATE.byModel) {
+  let n = 0;
+  for (const [model, a] of Object.entries(byModel)) {
+    const r = /70b/i.test(model) ? NEURONS_PER_M_TOKENS.llama70b : NEURONS_PER_M_TOKENS.llama8b;
+    n += (a.promptTokens * r[0] + a.completionTokens * r[1]) / 1e6;
+  }
+  return Math.round(n);
+}
+function isQuota4006(status, text) {
+  return status === 429 && (String(text).includes("4006") || String(text).includes("daily free allocation"));
+}
+function markPoolExhausted(model, text) {
+  if (POOL_EXHAUSTED_ERROR) return POOL_EXHAUSTED_ERROR;
+  const spent = estimateRunNeurons();
+  const msg = `Workers AI pool exhausted (429/4006) on ${model}: this run had spent about ${spent} neurons from ${AI_CALL_AGGREGATE.calls} successful call(s) (estimated from logged tokens). Read the dashboard counter now for the account-wide figure. The daily allocation cannot be recovered by a retry or another model; it resets 00:00 UTC. Failing the run now. API said: ${String(text).slice(0, 160)}`;
+  console.error(msg);
+  console.log(`::error title=Workers AI pool exhausted::${msg.slice(0, 400)}`);
+  POOL_EXHAUSTED_ERROR = new WorkersAIError(msg, { retryable: false, quotaExhausted: true });
+  return POOL_EXHAUSTED_ERROR;
+}
+export function resetPoolExhaustedForTests() { POOL_EXHAUSTED_ERROR = null; }
 
 
 // ---------------------------------------------------------------------------
@@ -148,6 +178,7 @@ async function withRetry(label, fn, attempts = 3) {
 }
 
 async function run(model, body) {
+  if (POOL_EXHAUSTED_ERROR) throw POOL_EXHAUSTED_ERROR;
   return withRetry(`Workers AI ${model}`, async () => {
     const accountId = process.env.CF_ACCOUNT_ID;
     const token = process.env.CF_API_TOKEN;
@@ -161,6 +192,7 @@ async function run(model, body) {
     });
     if (!res.ok) {
       const text = await res.text();
+      if (isQuota4006(res.status, text)) throw markPoolExhausted(model, text);
       // 4xx = the request itself is invalid (bad target_lang, malformed body, etc.) — retrying
       // an identical request won't change that. 5xx/network = worth the existing retry/backoff.
       // Exceptions: 408 (request timeout) and 429 (rate limit) are transient 4xx - the request
@@ -878,24 +910,11 @@ function isWorkersQuotaExhausted(err) {
   return msg.includes("429") && (msg.includes("4006") || msg.includes("daily free allocation"));
 }
 
-// Free-tier quota fallback (2026-12-08, approved by main): when the 70B script model dies on
-// Cloudflare's daily free-neuron allocation, rerun the same request once on the cheaper 8B
-// model instead of losing the whole day's run (run 48111075732, Dec 8 ch2, died this way
-// before any video was built). Only quota exhaustion downgrades; every other failure keeps
-// the original behavior, and if the 8B model also fails the error propagates and the run
-// still fails loudly.
+// Free-tier quota exhaustion (429/4006) now fails the run at once (main, 2026-12-09): the
+// 2026-12-08 retry-on-8B fallback is removed because the 8B draws on the same empty pool
+// (run 484 sent ~25 refused calls). run() throws a quotaExhausted error that propagates.
 async function requestSceneScript(prompt, minItems, maxItems, maxTokens, priorLines = [], ctaMode = "none", model = SCRIPT_MODEL) {
-  try {
-    return await requestSceneScriptOnce(prompt, minItems, maxItems, maxTokens, priorLines, ctaMode, model);
-  } catch (err) {
-    if (model !== CHEAP_SCRIPT_MODEL && isWorkersQuotaExhausted(err)) {
-      console.error(
-        `Script generation: ${model} exhausted the Workers AI free daily allocation (429/4006) - retrying the same request once on ${CHEAP_SCRIPT_MODEL}; if that also fails, the run still fails loudly.`
-      );
-      return await requestSceneScriptOnce(prompt, minItems, maxItems, maxTokens, priorLines, ctaMode, CHEAP_SCRIPT_MODEL);
-    }
-    throw err;
-  }
+  return requestSceneScriptOnce(prompt, minItems, maxItems, maxTokens, priorLines, ctaMode, model);
 }
 
 // Rotates which STRUCTURAL opening technique each day's script uses — this is the direct fix
@@ -1350,7 +1369,7 @@ Strict rules:
       : ""
   }${trendRule}${modeBlock}${renderGroundingBlock(grounding)}${renderRevisionRule(avoidClaims)}`;
 
-  return requestSceneScript(prompt, SCRIPT_MIN_SCENES, SCRIPT_MAX_SCENES, 6000, [], "finalOnly");
+  return requestSceneScript(prompt, SCRIPT_MIN_SCENES, SCRIPT_MAX_SCENES, 4500, [], "finalOnly");
 }
 
 // Builds a compact "already covered" list from previously generated scene lines (main script
@@ -1417,6 +1436,7 @@ export async function generateBonusScenes(book, count, existingLines = [], { wor
   try {
     return await requestSceneScript(prompt, count, count, maxTokens, existingLines, "never", CHEAP_SCRIPT_MODEL);
   } catch (error) {
+    if (error?.quotaExhausted) throw error;
     console.warn(JSON.stringify({bonusSceneModelFallback:true,from:CHEAP_SCRIPT_MODEL,to:SCRIPT_MODEL,reason:error.message}));
     return requestSceneScript(prompt, count, count, maxTokens, existingLines, "never", SCRIPT_MODEL);
   }

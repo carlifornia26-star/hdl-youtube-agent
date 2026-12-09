@@ -847,6 +847,7 @@ async function main() {
     try {
       bonusScenes = await tryBonusRound();
     } catch (e) {
+      if (e?.quotaExhausted) throw e; // empty daily pool: fail the run now, no retry/next round
       // One bounded retry on hard generation failure (2026-11-10): the Nov 9 ch3 run lost
       // its only top-up round to a degenerate model response (unparseable whitespace),
       // leaving the cut 201s short with no second chance. One extra call, only on hard
@@ -855,6 +856,7 @@ async function main() {
       try {
         bonusScenes = await tryBonusRound();
       } catch (e2) {
+        if (e2?.quotaExhausted) throw e2;
         // One hard-failed round must not forfeit the remaining round(s) (2026-11-12): the
         // Nov 12 ch3 run lost top-up round 1 of 2 to malformed model JSON and broke out,
         // so round 2 never ran and the cut failed the duration invariant at 334s. A failed

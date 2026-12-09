@@ -179,7 +179,7 @@ async function generateCountdownScript({ format, shows, genre, monthName, year }
   async function call(model) {
     const result = await runWorkersAi(model, {
       messages: [{ role: "user", content: prompt }],
-      max_tokens: 6000,
+      max_tokens: 3200,
       response_format: { type: "json_schema", json_schema: schema },
     });
     let scenes = result?.response;
@@ -189,16 +189,9 @@ async function generateCountdownScript({ format, shows, genre, monthName, year }
     return scenes.map((s) => ({ line: String(s.line || "").trim(), visual: String(s.visual || "").trim() }))
       .filter((s) => s.line);
   }
-  try {
-    return await call(SCRIPT_MODEL);
-  } catch (err) {
-    // Same free-tier quota fallback main approved 2026-12-08 for the wellness pipeline.
-    if (isWorkersQuotaExhausted(err)) {
-      console.error(`Countdown script: ${SCRIPT_MODEL} hit the Workers AI free daily allocation (429/4006) - one retry on ${CHEAP_SCRIPT_MODEL}; if that also fails the run fails loudly.`);
-      return await call(CHEAP_SCRIPT_MODEL);
-    }
-    throw err;
-  }
+  // Quota exhaustion (429/4006) fails the run at once from runWorkersAi (main, 2026-12-09):
+  // the 8B retry is gone because it draws on the same empty pool.
+  return call(SCRIPT_MODEL);
 }
 
 // Verbatim-repeat gate, same semantics as the main pipeline (repeatedSpokenSentences):
