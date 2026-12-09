@@ -1,0 +1,520 @@
+// Series-countdown daily pipeline for channel 3 (owner instruction 2026-12-09, WhatsApp:
+// "Lets do that for one of the YouTube channels also pay attention to the thumbnail and lets
+// change the name...make those changes for channel 3 and it should always be up to date and
+// do research"). Faceless "best series" countdown videos built from CURRENT public data
+// (Wikipedia + TVMaze, see countdown-research.js) - no baked-in list.
+//
+// Content-rights stance (reported to main 2026-12-09): NO copyrighted series footage,
+// posters or trailers anywhere. Visuals are Pexels/Unsplash stock matched to each show's
+// genre/mood plus text overlays; series names, networks, ratings and premiere dates are
+// factual metadata (facts are not copyrightable); all narration is original commentary
+// written by the model from verified data. That keeps the channel clear of Content ID
+// claims - there is no third-party audiovisual content in the cut to match against.
+//
+// Owner rules preserved from the main pipeline: >= 8 minutes (duration invariant fails
+// loudly), English captions required before publish, translated caption debt still
+// schedules but fails the run loudly (owner 2026-11-10), 1080p60 output via render.js.
+import fs from "node:fs/promises";
+import path from "node:path";
+import { researchSeries } from "./countdown-research.js";
+import {
+  translateCaptionsLocal,
+  translateMeta,
+  VIDEO_LANGS,
+  normalizeSpokenSentence,
+  repairRepeatedSentences,
+  wordCount,
+  logAiUsageSummary,
+  runWorkersAi,
+  isWorkersQuotaExhausted,
+} from "./cf-ai.js";
+import { fetchStockClip, fetchUnsplashPhoto, unsplashAttributionLine } from "./assets.js";
+import { synthesizeVoice, pickTodaysVoice } from "./voice.js";
+import {
+  probeDuration,
+  buildScene,
+  concatScenes,
+  extractQcStills,
+  normalizeLoudness,
+  mixBackgroundMusic,
+  generateThumbnail,
+  tagVideoMetadata,
+  tagThumbnailMetadata,
+  buildSrt,
+  pickTodaysCaptionStyle,
+  captionStyleForScene,
+} from "./render.js";
+import { fetchBackgroundMusic } from "./music.js";
+import { loadUsedMusicTitles, saveUsedMusicTitles } from "./music-history.js";
+import { loadUsedClipIds, saveUsedClipIds } from "./scene-history.js";
+import { exceedsVoicelessThreshold } from "./voiceless-gate.js";
+import { uploadVideo, uploadThumbnail, uploadCaptionTrack, publishVideo, createPlaylist, addVideoToPlaylist } from "./youtube.js";
+import { appendVideoEntry } from "./manifest.js";
+
+const BUILD_DIR = path.resolve("build");
+const STATE_PATH = path.resolve("countdown-state.json");
+const CHANNEL_ID = process.env.CHANNEL_ID || "3";
+
+// Owner rule (2026-11-25): 8 minutes minimum, fails loudly below it. Same invariant as the
+// main pipeline's TARGET_MIN_SECONDS.
+const TARGET_MIN_SECONDS = 480;
+const MIN_SCENE_SECONDS = 4;
+const MAX_SCENE_SECONDS = 45;
+const PADDING_SECONDS = 0.3;
+
+const SCRIPT_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+const CHEAP_SCRIPT_MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
+
+// Same mapping the main pipeline keeps in generate-video.js: YouTube rejects bare "zh".
+const YT_LOCALE_MAP = { zh: "zh-Hans" };
+
+// Countdown formats. Rotated by day so the channel doesn't post the identical listicle
+// every day, and steered away from series already featured recently (state below).
+const FORMATS = [
+  {
+    id: "top10-year",
+    title: (month, year) => `Top 10 Best Series of ${year} So Far (${month} Update)`,
+    brief: "the 10 best series of the year so far, ranked - biggest critical and audience hits first",
+    thumbKeyword: "dark living room television glow",
+    number: "TOP 10",
+  },
+  {
+    id: "genre-spotlight",
+    title: (month, year, genre) => `Top 10 ${genre} Series You Need to Watch in ${year}`,
+    brief: "the 10 best series of ONE dominant genre this year - pick the genre with the strongest verified candidates in the pool",
+    thumbKeyword: "cinema seats red dark",
+    number: "TOP 10",
+  },
+  {
+    id: "fresh-picks",
+    title: (month, year) => `10 New Series Everyone Will Be Talking About in ${month}`,
+    brief: "the 10 most notable NEW premieres of the last few months - freshness first, then quality",
+    thumbKeyword: "person holding remote tv night",
+    number: "NEW",
+  },
+];
+
+async function loadState() {
+  try {
+    return JSON.parse(await fs.readFile(STATE_PATH, "utf8"));
+  } catch {
+    return { usedSeries: [], lastFormatIds: [], videos: [] };
+  }
+}
+
+export function pickFormat(state) {
+  const dayOfYear = Math.floor((Date.now() - new Date(new Date().getUTCFullYear(), 0, 0)) / 86400000);
+  // Avoid the format used yesterday (and the day before) when the pool allows it.
+  for (let offset = 0; offset < FORMATS.length; offset++) {
+    const f = FORMATS[(dayOfYear + offset) % FORMATS.length];
+    if (!state.lastFormatIds.slice(-2).includes(f.id)) return f;
+  }
+  return FORMATS[dayOfYear % FORMATS.length];
+}
+
+// Pick today's 10 shows out of the verified pool, honoring the format and the recent-use
+// history (a show already featured in the last 20 videos is skipped while alternatives exist).
+export function selectShows(format, pool, state) {
+  const recent = new Set(state.usedSeries.slice(-200).map((s) => s.toLowerCase()));
+  let candidates = pool.filter((s) => !recent.has(s.name.toLowerCase()));
+  if (candidates.length < 10) candidates = pool; // relax: better a repeat than a short list
+  if (format.id === "genre-spotlight") {
+    const counts = {};
+    for (const s of candidates.slice(0, 25)) for (const g of s.genres) counts[g] = (counts[g] || 0) + 1;
+    const genre = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0];
+    const inGenre = candidates.filter((s) => s.genres.includes(genre));
+    if (genre && inGenre.length >= 10) return { shows: inGenre.slice(0, 10), genre };
+  }
+  if (format.id === "fresh-picks") {
+    const cutoff = Date.now() - 120 * 86400000;
+    const fresh = candidates.filter((s) => s.premiered && new Date(s.premiered).getTime() >= cutoff);
+    if (fresh.length >= 10) return { shows: fresh.slice(0, 10), genre: null };
+  }
+  return { shows: candidates.slice(0, 10), genre: null };
+}
+
+// One JSON-schema call builds the whole script: intro, two scenes per show (rank reveal,
+// then the "why it earns the spot" detail), outro. Rank counts DOWN from 10 to 1 - the
+// verified pool order (rating-desc) is the ranking; the model writes the words, not the facts.
+async function generateCountdownScript({ format, shows, genre, monthName, year }) {
+  const showList = shows
+    .map((s, i) => {
+      const rank = shows.length - i;
+      return `#${rank}: "${s.name}" (${s.network || "network unknown"}, premiered ${s.premiered || "unknown"}, ` +
+        `TVMaze rating ${s.rating ?? "unrated"}, genres: ${s.genres.join("/") || "n/a"}, status: ${s.status || "?"})\n` +
+        `  Verified summary: ${s.summary || "none"}`;
+    })
+    .join("\n");
+  const prompt =
+    `You write the narration for a faceless YouTube countdown video. TODAY'S VIDEO: ${format.title(monthName, year, genre)}.\n` +
+    `Angle: ${format.brief}.\n\n` +
+    `VERIFIED SHOW DATA (this is the entire factual basis - never invent facts, dates, ratings, networks or plot claims beyond it):\n${showList}\n\n` +
+    `RULES:\n` +
+    `- Output exactly ${1 + shows.length * 2 + 1} scenes: 1 intro, then TWO scenes per show (counting DOWN from #${shows.length} to #1), then 1 outro.\n` +
+    `- Scene 1 (intro, 40-60 words): a sharp hook about this countdown and exactly what the viewer gets. No greeting, no channel name.\n` +
+    `- For each show, scene A (25-45 words): the rank reveal - "#N. Show Name." plus one punchy hook line about it. Scene B (55-75 words): why it earns the rank - grounded ONLY in the verified summary/network/rating above. Original commentary, your own words.\n` +
+    `- Final scene (outro, 30-50 words): which of the ten to start with tonight, then a natural subscribe-for-the-next-countdown line. This is the ONLY scene that may ask for anything.\n` +
+    `- Never repeat a sentence or a 6+ word phrase across scenes. Never start two scenes the same way. Never mention any rank except in its own reveal scene.\n` +
+    `- Each scene's "visual": a short, concrete, literally-filmable stock-footage query matching the show's GENRE AND MOOD (people, places, objects, atmosphere) - never the show's name, actors, or anything that would require copyrighted footage.\n` +
+    `- Spoken-word English, present tense, no markdown, no stage directions.`;
+  const schema = {
+    type: "object",
+    properties: {
+      scenes: {
+        type: "array",
+        minItems: 1 + shows.length * 2 + 1,
+        maxItems: 1 + shows.length * 2 + 1,
+        items: {
+          type: "object",
+          properties: {
+            line: { type: "string" },
+            visual: { type: "string" },
+          },
+          required: ["line", "visual"],
+        },
+      },
+    },
+    required: ["scenes"],
+  };
+  async function call(model) {
+    const result = await runWorkersAi(model, {
+      messages: [{ role: "user", content: prompt }],
+      max_tokens: 6000,
+      response_format: { type: "json_schema", json_schema: schema },
+    });
+    let scenes = result?.response;
+    if (typeof scenes === "string") scenes = JSON.parse(scenes);
+    if (scenes?.scenes) scenes = scenes.scenes;
+    if (!Array.isArray(scenes)) throw new Error("Countdown script: no scenes array in model output");
+    return scenes.map((s) => ({ line: String(s.line || "").trim(), visual: String(s.visual || "").trim() }))
+      .filter((s) => s.line);
+  }
+  try {
+    return await call(SCRIPT_MODEL);
+  } catch (err) {
+    // Same free-tier quota fallback main approved 2026-12-08 for the wellness pipeline.
+    if (isWorkersQuotaExhausted(err)) {
+      console.error(`Countdown script: ${SCRIPT_MODEL} hit the Workers AI free daily allocation (429/4006) - one retry on ${CHEAP_SCRIPT_MODEL}; if that also fails the run fails loudly.`);
+      return await call(CHEAP_SCRIPT_MODEL);
+    }
+    throw err;
+  }
+}
+
+// Verbatim-repeat gate, same semantics as the main pipeline (repeatedSpokenSentences):
+// later exact repeats (>= 12 words normalized) refuse the upload. The pre-build repair
+// (repairRepeatedSentences) strips them first; this is the hard backstop.
+export function repeatedSpokenSentences(scenes, { minWords = 12 } = {}) {
+  const seen = new Map(), flags = [];
+  for (const [sceneIndex, scene] of scenes.entries()) {
+    for (const raw of String(scene.line || "").split(/(?<=[.!?])\s+/)) {
+      const text = normalizeSpokenSentence(raw);
+      if (text.split(" ").filter(Boolean).length < minWords) continue;
+      if (seen.has(text)) flags.push({ sceneIndex, firstSceneIndex: seen.get(text) });
+      else seen.set(text, sceneIndex);
+    }
+  }
+  return flags;
+}
+
+// Return the next exact 16:00 UTC publish slot, same rule as the main pipeline: a late
+// render holds private for tomorrow's slot instead of going public at an arbitrary time.
+function computeScheduledPublishAt() {
+  const hour = Number(process.env.PUBLISH_HOUR_UTC);
+  const minute = Number(process.env.PUBLISH_MINUTE_UTC);
+  if (!Number.isInteger(hour) || !Number.isInteger(minute)) {
+    throw new Error("Missing or invalid fixed publish target; refusing an unscheduled public upload");
+  }
+  const now = new Date();
+  const target = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), hour, minute, 0));
+  if (target.getTime() <= now.getTime()) {
+    console.warn(`Missed ${target.toISOString()}; holding private until the next daily target.`);
+    target.setUTCDate(target.getUTCDate() + 1);
+  }
+  return target.toISOString();
+}
+
+async function main() {
+  const now = new Date();
+  const monthName = now.toLocaleString("en-US", { month: "long", timeZone: "UTC" });
+  const year = now.getUTCFullYear();
+  await fs.mkdir(BUILD_DIR, { recursive: true });
+
+  const state = await loadState();
+  const format = pickFormat(state);
+  console.log(`Countdown format today: ${format.id}`);
+
+  // 1) Research: verified current series data. No verified pool, no video - fail loudly.
+  const pool = await researchSeries({ year });
+  if (pool.length < 10) {
+    throw new Error(`Research returned only ${pool.length} verified series - refusing to build a countdown on thin data.`);
+  }
+  const { shows, genre } = selectShows(format, pool, state);
+  console.log(`Selected shows: ${shows.map((s) => s.name).join(" | ")}`);
+
+  // 2) Script (Workers AI, JSON schema, quota fallback to the 8B model).
+  let scenes = await generateCountdownScript({ format, shows, genre, monthName, year });
+  const repair = repairRepeatedSentences(scenes);
+  if (repair.removedSentences || repair.removedScenes) {
+    console.warn(`Repeat repair: removed ${repair.removedSentences} duplicate sentence(s), dropped ${repair.removedScenes} empty scene(s) before build.`);
+    scenes = repair.scenes;
+  }
+  const totalWords = scenes.reduce((a, s) => a + wordCount(s.line), 0);
+  console.log(`Script: ${scenes.length} scenes, ${totalWords} words.`);
+
+  // 3) Build scenes: stock clip + narration + burned captions, same render path as the
+  // main pipeline (1080p60 output is enforced inside render.js).
+  const narratorVoice = pickTodaysVoice(now, Number(CHANNEL_ID) - 1);
+  const captionStyle = pickTodaysCaptionStyle(now, Number(CHANNEL_ID) - 1);
+  const recentlyUsedIds = await loadUsedClipIds();
+  const avoidIds = new Set(recentlyUsedIds);
+  const newlyUsedIds = [];
+  const built = [];
+  for (const [index, scene] of scenes.entries()) {
+    const clipPath = path.join(BUILD_DIR, `clip_${index}.mp4`);
+    const voicePath = path.join(BUILD_DIR, `voice_${index}.mp3`);
+    const outPath = path.join(BUILD_DIR, `scene_${index}.mp4`);
+    const keyword = scene.visual || "television screen dark room";
+    const { id: clipId } = await fetchStockClip(keyword, clipPath, { index, avoidIds, fallbackKeywords: ["watching tv", "television"] });
+    avoidIds.add(clipId);
+    newlyUsedIds.push(clipId);
+    let usableVoicePath = null;
+    let duration = MIN_SCENE_SECONDS;
+    try {
+      await synthesizeVoice(scene.line, voicePath, narratorVoice);
+      const voiceDuration = await probeDuration(voicePath);
+      duration = Math.min(MAX_SCENE_SECONDS, Math.max(MIN_SCENE_SECONDS, voiceDuration + PADDING_SECONDS));
+      usableVoicePath = voicePath;
+    } catch (e) {
+      console.warn(`Voice synthesis failed for scene ${index}, falling back to captions-only:`, e.message);
+      const words = wordCount(scene.line);
+      duration = Math.min(MAX_SCENE_SECONDS, Math.max(MIN_SCENE_SECONDS, words / 2.3 + PADDING_SECONDS));
+    }
+    const sceneCaptionStyle = captionStyleForScene(captionStyle, index);
+    const builtScene = await buildScene({ clipPath, duration, text: scene.line, outPath, voicePath: usableVoicePath, captionStyle: sceneCaptionStyle });
+    built.push({ ...scene, duration, outPath: builtScene.outPath, clipPath, voicePath: usableVoicePath });
+  }
+
+  // 4) Hard gates before assembly: verbatim repeats refuse the upload; duration invariant.
+  const repeats = repeatedSpokenSentences(built);
+  if (repeats.length) {
+    throw new Error(`Countdown narration repeats ${repeats.length} verbatim sentence(s); refusing upload. Pairs: ${JSON.stringify(repeats.slice(0, 8))}`);
+  }
+  let totalSeconds = built.reduce((a, b) => a + b.duration, 0);
+  if (totalSeconds < TARGET_MIN_SECONDS) {
+    throw new Error(`Duration invariant violated: ${Math.round(totalSeconds)}s under ${TARGET_MIN_SECONDS}s - failing instead of publishing a short video.`);
+  }
+  const voicelessCount = built.filter((b) => !b.voicePath).length;
+  if (exceedsVoicelessThreshold(voicelessCount, built.length)) {
+    throw new Error(`Voice synthesis failed for ${voicelessCount}/${built.length} scenes - holding the video PRIVATE.`);
+  }
+  console.log(`Total runtime ~${Math.round(totalSeconds / 60)} min (${built.length} scenes).`);
+
+  // 5) Assemble: concat, QC stills, loudness, music bed, final master (main pipeline order).
+  const listFile = path.join(BUILD_DIR, "concat.txt");
+  const finalPath = path.join(BUILD_DIR, "final.mp4");
+  await concatScenes(built.map((b) => b.outPath), listFile, finalPath);
+  try {
+    await extractQcStills({ videoPath: finalPath, outDir: path.join(BUILD_DIR, "qc"), count: 5 });
+  } catch (e) {
+    console.warn("QC still extraction failed (non-fatal):", e.message);
+  }
+  let uploadPath = finalPath;
+  try {
+    const normalizedPath = path.join(BUILD_DIR, "final_normalized.mp4");
+    await normalizeLoudness({ videoPath: uploadPath, outPath: normalizedPath });
+    uploadPath = normalizedPath;
+  } catch (e) {
+    console.warn("Loudness normalization failed, uploading un-normalized audio:", e.message);
+  }
+  let musicTrack = null;
+  const recentMusicTitles = await loadUsedMusicTitles();
+  try {
+    const musicPath = path.join(BUILD_DIR, "music.mp3");
+    musicTrack = await fetchBackgroundMusic(musicPath, { channel: CHANNEL_ID, recentTitles: recentMusicTitles });
+    const musicOutPath = path.join(BUILD_DIR, "final_with_music.mp4");
+    await mixBackgroundMusic({ videoPath: uploadPath, musicPath, outPath: musicOutPath });
+    uploadPath = musicOutPath;
+    await saveUsedMusicTitles([...recentMusicTitles, musicTrack.title]);
+  } catch (e) {
+    console.warn("Background music failed, uploading without it:", e.message);
+  }
+  const finalMasterPath = path.join(BUILD_DIR, "final_mastered.mp4");
+  await normalizeLoudness({ videoPath: uploadPath, outPath: finalMasterPath });
+  uploadPath = finalMasterPath;
+
+  // 6) Title, description, tags, localizations.
+  const enTitle = format.title(monthName, year, genre);
+  const rankedList = shows
+    .map((s, i) => `#${shows.length - i} ${s.name} - ${s.network || "streaming"}${s.rating ? ` (rating ${s.rating})` : ""}`)
+    .join("\n");
+  const enDescription =
+    `${format.title(monthName, year, genre)} - a faceless countdown built from current public data.\n\n` +
+    `${rankedList}\n\n` +
+    `Rankings and metadata verified against Wikipedia and TVMaze on ${now.toISOString().slice(0, 10)}. ` +
+    `No copyrighted clips or posters are used in this video - all footage is licensed stock.\n\n` +
+    `#BestSeries #Top10 #WhatToWatch #${year}`;
+  const tags = ["best series " + year, "top 10 series", "what to watch", "countdown", "streaming", ...shows.map((s) => s.name)];
+  const localizations = {};
+  for (const lang of VIDEO_LANGS) {
+    const ytLang = YT_LOCALE_MAP[lang] ?? lang;
+    try {
+      const t = await translateMeta(enTitle, enDescription.slice(0, 2000), lang);
+      localizations[ytLang] = { title: t.title, description: t.description };
+    } catch (e) {
+      console.warn(`Translation failed for ${lang}, skipping:`, e.message);
+    }
+  }
+
+  // 7) Thumbnail (owner: "pay attention to the thumbnail"): bold format title top, huge
+  // yellow rank callout bottom, over a mood-matched Unsplash still. Falls back to a Pexels
+  // frame grab if Unsplash fails; a thumbnail failure never blocks the run (YouTube auto-thumb).
+  let thumbPath = null;
+  let attributionSuffix = "";
+  try {
+    const photoPath = path.join(BUILD_DIR, "thumb_src.jpg");
+    const photo = await fetchUnsplashPhoto(format.thumbKeyword, photoPath, 0);
+    if (photo) attributionSuffix = `\n\n${unsplashAttributionLine(photo)}`;
+    thumbPath = await generateThumbnail({
+      imagePath: photoPath,
+      outPath: path.join(BUILD_DIR, "thumbnail.jpg"),
+      titleText: enTitle,
+      numberText: format.number,
+    });
+    console.log("Thumbnail generated:", thumbPath);
+  } catch (e) {
+    console.warn("Thumbnail generation failed, YouTube auto-thumbnail will be used:", e.message);
+  }
+
+  // 8) Upload PRIVATE, then thumbnail + playlist while private.
+  try {
+    await tagVideoMetadata({ videoPath: uploadPath, title: enTitle, comment: enDescription, keywords: tags.join(", ") });
+  } catch (e) {
+    console.warn("Video metadata tagging failed, uploading untagged:", e.message);
+  }
+  const uploaded = await uploadVideo({
+    videoPath: uploadPath,
+    title: enTitle,
+    description: enDescription + attributionSuffix,
+    tags,
+    localizations,
+    categoryId: "24", // Entertainment
+    privacyStatus: "private",
+  });
+  console.log(`Uploaded (private, not yet public): https://youtube.com/watch?v=${uploaded.id}`);
+  if (thumbPath) {
+    try {
+      await tagThumbnailMetadata({ imagePath: thumbPath, title: enTitle, keywords: tags });
+      await uploadThumbnail({ videoId: uploaded.id, imagePath: thumbPath });
+    } catch (e) {
+      console.warn("Thumbnail upload failed, publishing with YouTube's auto-generated thumbnail instead:", e.message);
+    }
+  }
+  try {
+    const playlistsPath = path.resolve("playlists-3.json");
+    let playlists = {};
+    try { playlists = JSON.parse(await fs.readFile(playlistsPath, "utf8")); } catch { /* first run */ }
+    if (!playlists.countdown) {
+      const pl = await createPlaylist({ title: "Best Series Countdown", description: enDescription.slice(0, 300), localizations: {} });
+      playlists.countdown = pl.id;
+      await fs.writeFile(playlistsPath, JSON.stringify(playlists, null, 2) + "\n");
+      console.log(`Created countdown playlist: https://youtube.com/playlist?list=${pl.id}`);
+    }
+    await addVideoToPlaylist({ playlistId: playlists.countdown, videoId: uploaded.id });
+    console.log(`Added to playlist: https://youtube.com/playlist?list=${playlists.countdown}`);
+  } catch (e) {
+    console.warn("Playlist step failed, continuing:", e.message);
+  }
+
+  // 9) Captions. English is the publication gate (missing en = hold private, fail loudly).
+  // Translated tracks go through translateCaptionsLocal (Argos + the mitigation ladder);
+  // missing translations record caption debt: the video still schedules (owner 2026-11-10)
+  // and the run fails loudly afterwards.
+  const enLines = built.map((b) => b.line);
+  let englishCaptionOk = false;
+  const captionStatus = {};
+  try {
+    const enSrtPath = path.join(BUILD_DIR, "captions_en.srt");
+    await fs.writeFile(enSrtPath, buildSrt(built, enLines));
+    await uploadCaptionTrack({ videoId: uploaded.id, language: "en", srtPath: enSrtPath, name: "English" });
+    englishCaptionOk = true;
+    captionStatus.en = "ok";
+  } catch (e) {
+    captionStatus.en = `failed: ${e.message}`;
+    console.error("English caption track failed:", e.message);
+  }
+  for (const lang of VIDEO_LANGS) {
+    const ytLang = YT_LOCALE_MAP[lang] ?? lang;
+    try {
+      const translated = await translateCaptionsLocal(enLines, lang);
+      const srtPath = path.join(BUILD_DIR, `captions_${lang}.srt`);
+      await fs.writeFile(srtPath, buildSrt(built, translated));
+      await uploadCaptionTrack({ videoId: uploaded.id, language: ytLang, srtPath, name: lang });
+      captionStatus[lang] = "ok";
+      console.log(`Caption track ${lang}: uploaded.`);
+    } catch (e) {
+      captionStatus[lang] = `failed: ${e.message}`;
+      console.warn(`Caption track ${lang} failed (recorded as debt):`, e.message);
+    }
+  }
+  try {
+    await fs.writeFile("captions-status.json", JSON.stringify({
+      videoId: uploaded.id,
+      engine: "argos-local",
+      generatedAt: new Date().toISOString(),
+      expectedLanguages: VIDEO_LANGS,
+      allLanguagesPresent: englishCaptionOk && VIDEO_LANGS.every((l) => captionStatus[l] === "ok"),
+      englishCaptionOk,
+      shortVideoId: null,
+      shortCaptionStatus: {},
+      status: captionStatus,
+    }, null, 2) + "\n");
+  } catch (e) {
+    console.warn("Could not write captions-status.json:", e.message);
+  }
+
+  // 10) Publish gate + schedule (owner rules unchanged).
+  if (!englishCaptionOk) {
+    throw new Error("Caption publication gate: missing the English caption track. Held PRIVATE with no publishAt.");
+  }
+  const missingCaptions = VIDEO_LANGS.filter((l) => captionStatus[l] !== "ok");
+  if (missingCaptions.length) {
+    console.error(
+      `Caption debt (scheduling anyway per owner instruction 2026-11-10): main missing [${missingCaptions.join(", ")}]. ` +
+      `Recorded in captions-status.json for separate repair; this run still fails loudly so the debt stays visible.`
+    );
+    process.exitCode = 1;
+  }
+  const publishAt = computeScheduledPublishAt();
+  await publishVideo({ videoId: uploaded.id, publishAt });
+
+  // 11) State + manifest (committed/pushed by the workflow).
+  await appendVideoEntry({
+    video_id: uploaded.id,
+    short_video_id: null,
+    book_slug: "series-countdown",
+    page_url: null,
+    title: enTitle,
+    description: enDescription.slice(0, 500),
+    thumbnail_url: null,
+    duration_seconds: Math.round(totalSeconds),
+    published_at: publishAt,
+  });
+  state.usedSeries.push(...shows.map((s) => s.name));
+  state.lastFormatIds.push(format.id);
+  state.videos.unshift({ videoId: uploaded.id, title: enTitle, format: format.id, publishAt, shows: shows.map((s) => s.name) });
+  state.videos = state.videos.slice(0, 60);
+  await fs.writeFile(STATE_PATH, JSON.stringify(state, null, 2) + "\n");
+
+  await saveUsedClipIds([...recentlyUsedIds, ...newlyUsedIds]);
+  logAiUsageSummary();
+  console.log("Done.");
+}
+
+// Guarded so unit tests can import the pure helpers without starting a build.
+if (process.argv[1] && process.argv[1].endsWith("countdown-video.js")) {
+  main().catch((err) => {
+    console.error(err);
+    process.exitCode = 1;
+  });
+}

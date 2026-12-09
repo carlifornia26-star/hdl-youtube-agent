@@ -1916,3 +1916,9 @@ Answer as JSON: choice = the number of the term (1-${candidates.length}) or 0 fo
   if (!Number.isInteger(choice) || choice < 1 || choice > candidates.length) return null;
   return { index: choice - 1, fit: Number.isFinite(fit) ? fit : 0, tieIn: String(parsed.tie_in || "").trim().slice(0, 240) };
                     }
+
+// Exported for the channel-3 series-countdown pipeline (scripts/countdown-video.js,
+// 2026-12-09): the raw Workers AI call (retry + telemetry included) and the free-tier
+// daily-quota detector, so the countdown script gets the same downgrade path as the
+// wellness pipeline without duplicating the logic.
+export { run as runWorkersAi, isWorkersQuotaExhausted };
