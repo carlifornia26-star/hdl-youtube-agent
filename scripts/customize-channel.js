@@ -22,7 +22,25 @@ const KEYWORDS_MAX = 500; // brandingSettings.channel.keywords hard cap (Studio'
 // channels rotate through the same 7-book catalog (see catalog.js), so the same keyword set
 // applies to every channel. Multi-word phrases are quoted, same convention YouTube's own Studio
 // UI uses, so "artificial intelligence" is kept together instead of matching as two loose words.
-function buildChannelKeywords() {
+function buildChannelKeywords(channelId) {
+  // Channel 3 (The Series Countdown) is a series-ranking channel, not the HDL book catalog,
+  // so it gets its own keyword set — the publisher/book terms below would mislabel it.
+  if (channelId === "UCnztvaX109VBsFuKEJLmVZg") {
+    const phrases = [
+      "series countdown",
+      "best series 2026",
+      "top 10 series",
+      "tv series ranking",
+      "best tv shows",
+      "what to watch",
+      "new series 2026",
+      "series recommendations",
+      "binge worthy series",
+      "The Series Countdown",
+    ];
+    return phrases.map((p) => (p.includes(" ") ? `"${p}"` : p)).join(" ");
+  }
+
   const seen = new Set();
   const phrases = [];
 
@@ -251,7 +269,7 @@ async function main() {
   // whether the localizations block above succeeded or failed bisection — it's a separate API
   // field, so one failing shouldn't block the other from being set.
   console.log("\nSetting channel keywords...");
-  const keywords = buildChannelKeywords();
+  const keywords = buildChannelKeywords(channelId);
   console.log(`Keywords (${keywords.length}/${KEYWORDS_MAX} chars): ${keywords}`);
   try {
     await setChannelKeywords({ channelId, keywords, currentBranding: channel.brandingSettings });
