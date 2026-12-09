@@ -292,6 +292,44 @@ export function repairRepeatedSentences(scenes, { minWords = 12, priorLines = []
   return { scenes: out, removedSentences, removedScenes };
 }
 
+// One bounded regeneration of the closing call-to-action line (2026-12-09, approved by main
+// after run 48307080368 refused an upload because the closing scene was a verbatim repeat of
+// an earlier scene). ONE call on the small 8B model, never a loop. Returns { line, model } or
+// null when the output fails any check (the caller then fails the run exactly as before).
+// Checks: at least CLOSING_LINE_MIN_WORDS words, the exact book title once, the brand once, no
+// urgency phrases, and no sentence already spoken earlier in the video.
+export const CLOSING_LINE_MIN_WORDS = 8;
+export async function regenerateClosingLine(book, priorLines = [], oldLine = "") {
+  const model = "@cf/meta/llama-3.1-8b-instruct-fast";
+  const prompt = `Write the closing line of a YouTube video about "${book.angle}". It is ONE or TWO plain, calm sentences (at most 45 words total) saying the full ebook "${book.title}" is available on the High Definition Learning Group website. Say "High Definition Learning Group" exactly once and the exact title "${book.title}" exactly once. No urgency, no pressure, no questions. Do not reuse this wording: ${JSON.stringify(String(oldLine).slice(0, 400))}. Reply with ONLY the narration text, no quotes, no labels.`;
+  let result;
+  try {
+    result = await run(model, { messages: [{ role: "user", content: prompt }], max_tokens: 120 });
+  } catch (e) {
+    console.warn(`Closing line regeneration: ${model} call failed (${String(e.message).slice(0, 160)}) - not regenerating.`);
+    return null;
+  }
+  let line = typeof result?.response === "string" ? result.response : "";
+  line = line.replace(/^["'\s]+|["'\s]+$/g, "").replace(/\s+/g, " ").trim();
+  const words = line.split(" ").filter(Boolean).length;
+  const count = (hay, needle) => (hay.toLowerCase().split(needle.toLowerCase()).length - 1);
+  const spokenBefore = new Set();
+  for (const l of priorLines) String(l || "").split(/(?<=[.!?])\s+/).forEach((x) => spokenBefore.add(normalizeSpokenSentence(x)));
+  const repeats = line.split(/(?<=[.!?])\s+/).some((x) => spokenBefore.has(normalizeSpokenSentence(x)));
+  const urgent = URGENCY_PATTERNS.some((re) => re.test(line));
+  const problems = [];
+  if (words < CLOSING_LINE_MIN_WORDS) problems.push(`only ${words} words (floor ${CLOSING_LINE_MIN_WORDS})`);
+  if (count(line, book.title) !== 1) problems.push("title not exactly once");
+  if (count(line, "High Definition Learning Group") !== 1) problems.push("brand not exactly once");
+  if (urgent) problems.push("urgency phrase");
+  if (repeats) problems.push("repeats an earlier sentence");
+  if (problems.length) {
+    console.warn(`Closing line regeneration: rejected output from ${model}: ${problems.join("; ")}. Old line: ${JSON.stringify(oldLine)} | Rejected new line: ${JSON.stringify(line)}`);
+    return null;
+  }
+  return { line, model };
+}
+
 // Catches the "tells me to go buy the book constantly" retention killer: the prompt's CTA
 // CONCENTRATION RULE tells the model buy/visit-the-website language belongs in exactly one
 // scene, but nothing used to VERIFY that — an LLM instruction with no check behind it fails
