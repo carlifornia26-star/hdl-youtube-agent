@@ -272,7 +272,12 @@ async function main() {
   const keywords = buildChannelKeywords(channelId);
   console.log(`Keywords (${keywords.length}/${KEYWORDS_MAX} chars): ${keywords}`);
   try {
-    await setChannelKeywords({ channelId, keywords, currentBranding: channel.brandingSettings });
+    // Refetch branding right before each brandingSettings write: channels.update replaces the
+    // WHOLE brandingSettings.channel object, so a snapshot taken at run start would re-send
+    // stale fields (e.g. country would clobber the keywords set seconds earlier, or a manual
+    // Studio edit made after the run started). Fresh read each time keeps every field current.
+    const brandingForKeywords = (await getMyChannelBranding()).brandingSettings;
+    await setChannelKeywords({ channelId, keywords, currentBranding: brandingForKeywords });
     console.log("API accepted the keywords update — verifying by reading the channel back from YouTube...");
     const verifyChannel = await getMyChannelBranding();
     const saved = verifyChannel.brandingSettings?.channel?.keywords || "";
@@ -306,7 +311,8 @@ async function main() {
   console.log("\nSetting channel country...");
   const country = (process.env.CHANNEL_COUNTRY || "US").toUpperCase();
   try {
-    await setChannelCountry({ channelId, country, currentBranding: channel.brandingSettings });
+    const brandingForCountry = (await getMyChannelBranding()).brandingSettings;
+    await setChannelCountry({ channelId, country, currentBranding: brandingForCountry });
     const verifyChannel = await getMyChannelBranding();
     const savedCountry = verifyChannel.brandingSettings?.channel?.country || "";
     if (savedCountry !== country) {
