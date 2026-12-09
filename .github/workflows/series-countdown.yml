@@ -1,0 +1,156 @@
+name: HDL Series Countdown (channel 3)
+
+# Channel 3's daily video, moved off the wellness teaser pipeline 2026-12-09 per owner
+# instruction (WhatsApp Dec 9 06:34 SAST: "make those changes for channel 3 and it should
+# always be up to date and do research"). Faceless "best series" countdown videos built from
+# same-day public data (Wikipedia + TVMaze) - see scripts/countdown-video.js for the design
+# and the footage-rights stance (stock + text only, no copyrighted series footage).
+#
+# Takes over channel 3's slot: the "23 7 * * *" cron was removed from daily-video.yml when
+# this workflow was added. Same publish moment as every other channel (16:00 UTC), same
+# runner serialization (shared Workers AI free allowance), same secrets naming for channel 3.
+
+on:
+  schedule:
+    - cron: "23 7 * * *" # Channel 3 trigger - 07:23 UTC (moved from daily-video.yml 2026-12-09)
+  workflow_dispatch: # manual run always builds channel 3
+
+concurrency:
+  group: hdl-daily-video
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-upload:
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout latest repository state
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Show repository version being used
+        run: |
+          set -euo pipefail
+          echo "Repository SHA: $(git rev-parse HEAD)"
+          git log -1 --pretty=format:'%h %ci %s'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install ffmpeg
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Install dependencies
+        env:
+          # onnxruntime-node (transitive via kokoro-js): no GPU on runners, skip CUDA download.
+          npm_config_onnxruntime_node_install_cuda: skip
+        run: |
+          set -euo pipefail
+          npm ci
+
+      # Same local Argos caption translation as the main pipeline - zero Workers AI neurons.
+      - name: Cache Argos translation models
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/argos-translate
+          key: argos-models-en15-v1
+
+      - name: Install Argos translation engine + 15 language pairs
+        run: |
+          set -euo pipefail
+          pip install --user argostranslate
+          for lang in es fr pt de hi ar id sw ja ru ko zh it tr vi; do
+            argospm install "translate-en_${lang}" || echo "argospm install failed for ${lang} (that language's captions will be skipped with a warning)"
+          done
+
+      - name: Generate + upload today's countdown video
+        run: |
+          set -euo pipefail
+          echo "Channel: 3 (series countdown)"
+          echo "Repository SHA: $(git rev-parse HEAD)"
+          node scripts/countdown-video.js
+        env:
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
+
+          YT_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID_3 }}
+          YT_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET_3 }}
+          YT_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN_3 }}
+
+          FISH_API_KEY: ${{ secrets.FISH_API_KEY }}
+          FISH_VOICE_ID: ${{ secrets.FISH_VOICE_ID }}
+
+          DRY_RUN_PRIVATE: ${{ vars.DRY_RUN_PRIVATE }}
+          CHANNEL_ID: "3"
+          SKIP_TRANSLATIONS: ""
+          PUBLISH_HOUR_UTC: "16"
+          PUBLISH_MINUTE_UTC: "0"
+
+      - name: Upload run artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: countdown-run-${{ github.run_number }}-ch3
+          # Same rule as the main pipeline: build/ (rendered videos) is NOT uploaded (public
+          # repo); only the small QC stills and caption status.
+          path: |
+            build/qc/
+            captions-status.json
+          retention-days: 3
+          if-no-files-found: ignore
+
+      - name: Commit updated countdown state
+        if: always()
+        run: |
+          set -euo pipefail
+
+          git config user.name "hdl-daily-video-bot"
+          git config user.email "actions@users.noreply.github.com"
+
+          git add \
+            countdown-state.json \
+            videos-manifest-3.json \
+            used-clips-3.json \
+            used-music-3.json \
+            playlists-3.json \
+            captions-status.json \
+            2>/dev/null || true
+
+          if git diff --cached --quiet; then
+            echo "No repository state changes to commit."
+            exit 0
+          fi
+
+          git commit -m "Update series-countdown state (channel 3) [skip ci]"
+
+          for attempt in 1 2 3; do
+            echo "Git push attempt $attempt..."
+            if git push; then
+              echo "Git push succeeded."
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Push failed. Synchronizing with origin/main..."
+              git fetch origin main
+              git rebase origin/main || {
+                echo "Rebase failed."
+                exit 1
+              }
+            fi
+          done
+          echo "Git push failed after 3 attempts."
+          exit 1
