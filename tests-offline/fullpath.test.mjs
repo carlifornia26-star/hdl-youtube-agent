@@ -23,9 +23,15 @@ process.env.CF_API_TOKEN = "fixture-token";
 process.env.UNSPLASH_ACCESS_KEY = "fixture-unsplash-key";
 process.env.HDL_CHANNEL_2_URL = "";
 
-const clipBuf = fs.readFileSync(path.join(ASSETS, "clip.mp4"));
-const photoBuf = fs.readFileSync(path.join(ASSETS, "photo.jpg"));
-const musicBuf = fs.readFileSync(path.join(ASSETS, "sincerely.mp3"));
+// This harness needs binary fixtures (clip.mp4, photo.jpg, sincerely.mp3) that are not in the repo.
+// Without them it SKIPS with a message instead of failing, so a clean checkout stays green and a
+// red suite always means a real regression. Provide them via FIXTURE_ASSETS to run it.
+const FIXTURE_FILES = ["clip.mp4", "photo.jpg", "sincerely.mp3"];
+const MISSING_FIXTURES = FIXTURE_FILES.filter((f) => !fs.existsSync(path.join(ASSETS, f)));
+const readFixture = (f) => (MISSING_FIXTURES.length ? Buffer.alloc(0) : fs.readFileSync(path.join(ASSETS, f)));
+const clipBuf = readFixture("clip.mp4");
+const photoBuf = readFixture("photo.jpg");
+const musicBuf = readFixture("sincerely.mp3");
 
 const logs = { error: [], warn: [] };
 for (const level of ["error", "warn"]) {
@@ -136,6 +142,7 @@ const mockFetch = async (url, opts = {}) => {
 };
 
 before(async () => {
+  if (MISSING_FIXTURES.length) return;
   // Real network is allowed ONLY here: one-time Kokoro model download + synth warm-up,
   // so the fixture run itself can prove zero external calls.
   // "voiceless" mode mocks voice.js entirely (deterministic forced failures), so no real
@@ -145,7 +152,7 @@ before(async () => {
   await voice.synthesizeVoice("Warming up the local speech model for an offline fixture run.", path.join(ASSETS, "warm.mp3"));
 }, { timeout: 600000 });
 
-test(`offline full video path, ${MODE} fixtures`, async (t) => {
+test(`offline full video path, ${MODE} fixtures`, { skip: MISSING_FIXTURES.length ? `fixtures missing in ${ASSETS}: ${MISSING_FIXTURES.join(", ")} (set FIXTURE_ASSETS to run this harness)` : false }, async (t) => {
   mock.module("node-fetch", { defaultExport: mockFetch });
   mock.module(path.join(REPO, "scripts", "youtube.js"), { namedExports: ytMock });
   if (MODE === "voiceless") {
