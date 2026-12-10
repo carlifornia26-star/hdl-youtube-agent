@@ -194,6 +194,82 @@ async function generateCountdownScript({ format, shows, genre, monthName, year }
   return call(SCRIPT_MODEL);
 }
 
+// --- Word floor + one expansion call (main approved 2026-12-10) -------------------------------
+// The first scheduled run (48422020127) got a 464-word script (about 21 words/scene) against a
+// prompt asking for 25-75, which is only 233s of narration against the 480s invariant. The
+// duration invariant only fires after every clip and voice line is built, so check words first.
+export const COUNTDOWN_MIN_TOTAL_WORDS = 900; // ~2 words/s measured (464 words = 233s) -> 480s needs ~950
+// Per-scene minimum words by role: 0 intro, last outro, then reveal (odd) / "why" (even) per show.
+export function sceneRole(index, count) {
+  if (index === 0) return { role: "intro", min: 40, max: 60 };
+  if (index === count - 1) return { role: "outro", min: 30, max: 50 };
+  return index % 2 === 1 ? { role: "reveal", min: 25, max: 45 } : { role: "why", min: 55, max: 75 };
+}
+export function findShortScenes(scenes) {
+  const short = [];
+  scenes.forEach((s, i) => {
+    const { role, min, max } = sceneRole(i, scenes.length);
+    const words = wordCount(s.line);
+    if (words < min) short.push({ index: i, role, words, min, max });
+  });
+  return short;
+}
+export function countdownNeedsExpansion(scenes) {
+  const total = scenes.reduce((a, s) => a + wordCount(s.line), 0);
+  return total < COUNTDOWN_MIN_TOTAL_WORDS || findShortScenes(scenes).length > 0;
+}
+export async function expandShortCountdownScenes({ scenes, shows, format, genre, monthName, year }) {
+  const short = findShortScenes(scenes);
+  const shortList = short.map((s) => `- Scene ${s.index + 1} (${s.role}): currently ${s.words} words, must be ${s.min}-${s.max} words`).join("\n");
+  const showList = shows.map((s, i) => `#${shows.length - i}: "${s.name}" - verified summary: ${s.summary || "none"}`).join("\n");
+  const prompt =
+    `You are fixing the narration of a faceless YouTube countdown video (${format.title(monthName, year, genre)}). ` +
+    `Below is the current script as JSON. Several scenes are too short. Return the COMPLETE script again with exactly ${scenes.length} scenes in the same order, ` +
+    `keeping every scene that is long enough unchanged, and rewriting ONLY the short ones to the required length.\n\n` +
+    `SCENES TO LENGTHEN:\n${shortList || "(none individually, but the whole script is too short: lengthen the reveal and why scenes toward their upper range)"}\n\n` +
+    `Facts must come ONLY from this verified data; never invent facts, dates, ratings, networks or plot claims:\n${showList}\n\n` +
+    `Rules: same scene order and ranks; never repeat a sentence or a 6+ word phrase across scenes; no markdown, no stage directions; keep each scene's "visual" field as it is; only the final scene may ask the viewer for anything.\n\n` +
+    `CURRENT SCRIPT:\n${JSON.stringify({ scenes: scenes.map((s) => ({ line: s.line, visual: s.visual })) })}`;
+  const schema = {
+    type: "object",
+    properties: { scenes: { type: "array", minItems: scenes.length, maxItems: scenes.length,
+      items: { type: "object", properties: { line: { type: "string" }, visual: { type: "string" } }, required: ["line", "visual"] } } },
+    required: ["scenes"],
+  };
+  const result = await runWorkersAi(SCRIPT_MODEL, { messages: [{ role: "user", content: prompt }], max_tokens: 3200, response_format: { type: "json_schema", json_schema: schema } });
+  let out = result?.response;
+  if (typeof out === "string") out = JSON.parse(out);
+  if (out?.scenes) out = out.scenes;
+  if (!Array.isArray(out) || out.length !== scenes.length) throw new Error(`Countdown expansion returned ${Array.isArray(out) ? out.length : "no"} scenes, expected ${scenes.length}`);
+  return out.map((s, i) => ({ line: String(s.line || "").trim() || scenes[i].line, visual: String(s.visual || "").trim() || scenes[i].visual }));
+}
+
+// Subject-relevant stock queries from the show genres (relevance beats motion): tried by
+// fetchStockClip (same native 1080p60 gate) before any generic scenery.
+const GENRE_STOCK_QUERIES = {
+  crime: ["detective investigation", "police car night", "city street at night"],
+  drama: ["people talking in a living room", "city street at night", "window rain"],
+  comedy: ["friends laughing", "people laughing at a party", "friends talking in a cafe"],
+  thriller: ["dark corridor", "city street at night", "man walking in the rain"],
+  "science-fiction": ["futuristic city", "space stars", "neon lights city"],
+  fantasy: ["misty forest", "castle landscape", "mountain mist"],
+  horror: ["dark corridor", "foggy forest night", "old house at night"],
+  romance: ["couple walking", "sunset couple", "people at a cafe"],
+  action: ["car chase", "city skyline", "helicopter city"],
+  adventure: ["mountain hiking", "drone landscape", "ocean boat"],
+  history: ["old library books", "historic building", "old city street"],
+  war: ["soldiers silhouette", "smoke battlefield", "historic building"],
+  mystery: ["foggy street night", "dark corridor", "detective investigation"],
+  family: ["family at home", "children playing", "family dinner"],
+};
+export function genreStockQueries(shows, genre = null) {
+  const names = [genre, ...shows.flatMap((s) => s.genres || [])].filter(Boolean).map((g) => String(g).toLowerCase());
+  const counts = new Map();
+  for (const n of names) if (GENRE_STOCK_QUERIES[n]) counts.set(n, (counts.get(n) || 0) + 1);
+  const ordered = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([g]) => g);
+  return [...new Set(ordered.flatMap((g) => GENRE_STOCK_QUERIES[g]).concat(["television screen", "living room evening"]))];
+}
+
 // Verbatim-repeat gate, same semantics as the main pipeline (repeatedSpokenSentences):
 // later exact repeats (>= 12 words normalized) refuse the upload. The pre-build repair
 // (repairRepeatedSentences) strips them first; this is the hard backstop.
@@ -247,6 +323,22 @@ async function main() {
 
   // 2) Script (Workers AI, JSON schema, quota fallback to the 8B model).
   let scenes = await generateCountdownScript({ format, shows, genre, monthName, year });
+  if (countdownNeedsExpansion(scenes)) {
+    const before = scenes.reduce((a, s) => a + wordCount(s.line), 0);
+    const shortScenes = findShortScenes(scenes);
+    console.warn(`Countdown script is short (${before} words, ${shortScenes.length} scene(s) under their minimum); one expansion call.`);
+    try {
+      scenes = await expandShortCountdownScenes({ scenes, shows, format, genre, monthName, year });
+    } catch (err) {
+      if (err?.quotaExhausted) throw err;
+      throw new Error(`Countdown script too short (${before} words) and the one expansion call failed: ${err.message}`);
+    }
+    const after = scenes.reduce((a, s) => a + wordCount(s.line), 0);
+    console.log(`Countdown expansion: ${before} -> ${after} words; scenes still under minimum: ${findShortScenes(scenes).length}.`);
+    if (after < COUNTDOWN_MIN_TOTAL_WORDS) {
+      throw new Error(`Countdown script still too short after one expansion: ${after} words under ${COUNTDOWN_MIN_TOTAL_WORDS} (about ${Math.round(after / 2)}s of narration vs ${TARGET_MIN_SECONDS}s needed). Failing before building any clips.`);
+    }
+  }
   const repair = repairRepeatedSentences(scenes);
   if (repair.removedSentences || repair.removedScenes) {
     console.warn(`Repeat repair: removed ${repair.removedSentences} duplicate sentence(s), dropped ${repair.removedScenes} empty scene(s) before build.`);
@@ -263,12 +355,13 @@ async function main() {
   const avoidIds = new Set(recentlyUsedIds);
   const newlyUsedIds = [];
   const built = [];
+  const stockSubjectQueries = genreStockQueries(shows, genre);
   for (const [index, scene] of scenes.entries()) {
     const clipPath = path.join(BUILD_DIR, `clip_${index}.mp4`);
     const voicePath = path.join(BUILD_DIR, `voice_${index}.mp3`);
     const outPath = path.join(BUILD_DIR, `scene_${index}.mp4`);
     const keyword = scene.visual || "television screen dark room";
-    const { id: clipId } = await fetchStockClip(keyword, clipPath, { index, avoidIds, fallbackKeywords: ["watching tv", "television"] });
+    const { id: clipId } = await fetchStockClip(keyword, clipPath, { index, avoidIds, subjectKeywords: stockSubjectQueries, fallbackKeywords: ["watching tv", "television"] });
     avoidIds.add(clipId);
     newlyUsedIds.push(clipId);
     let usableVoicePath = null;
