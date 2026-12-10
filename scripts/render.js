@@ -362,12 +362,12 @@ export async function renderNewsCard({ headline, source, dateText, outPath }) {
 // a dark gradient, a small label, the scene's own phrase. Nothing here can contradict the topic,
 // and it needs no network and no stock. Same output contract as a stock clip (1920x1080 or
 // 1080x1920, CFR 60, silent) so buildScene loops and captions it like any other scene.
-const NEUTRAL_PALETTES = [
-  { bg: "0x0B1E33", accent: "0x2E6DA4" },
-  { bg: "0x14161A", accent: "0x55606E" },
-  { bg: "0x0F1F1A", accent: "0x2F6E5A" },
-  { bg: "0x1A1226", accent: "0x5B4B8A" },
-];
+// One palette, not one per scene: a video that mixed four card colours looked like four different
+// videos stitched together, and the landscape and vertical renders of the SAME scene came out in
+// different colours. Both orientations now read these two constants, so a card is the same card
+// wherever it is rendered.
+const NEUTRAL_CARD_BG = "0x0B1E33";
+const NEUTRAL_CARD_ACCENT = "0x6FA8DC";
 
 export async function renderNeutralSceneClip({ text, outPath, variant = 0, durationSeconds = 10, orientation = "landscape", label = "HDL GROUP" }) {
   const [w, h] = orientation === "vertical" ? [1080, 1920] : [1920, 1080];
@@ -377,7 +377,7 @@ export async function renderNeutralSceneClip({ text, outPath, variant = 0, durat
   await fs.writeFile(bodyFile, wrapForCard(text, orientation === "vertical" ? 24 : 30, orientation === "vertical" ? 4 : 3));
   await fs.writeFile(labelFile, String(label || "").trim().toUpperCase().slice(0, 40));
 
-  const pal = NEUTRAL_PALETTES[Math.abs(variant) % NEUTRAL_PALETTES.length];
+  const pal = { bg: NEUTRAL_CARD_BG, accent: NEUTRAL_CARD_ACCENT };
   const F = escapeFilterPath;
   const fontSize = orientation === "vertical" ? 54 : 66;
   const left = Math.round(w * 0.12);
