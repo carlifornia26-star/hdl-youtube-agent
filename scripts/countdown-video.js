@@ -286,19 +286,26 @@ export function repeatedSpokenSentences(scenes, { minWords = 12 } = {}) {
   return flags;
 }
 
-// Return the next exact 16:00 UTC publish slot, same rule as the main pipeline: a late
-// render holds private for tomorrow's slot instead of going public at an arbitrary time.
-function computeScheduledPublishAt() {
+// Return the next exact UTC publish slot, or null when today's slot has already passed.
+// Rule (main, 2026-12-10): a missed slot publishes PUBLIC immediately instead of holding private
+// for tomorrow's 16:00, and says loudly that it was missed and why. Late runs are almost always a
+// late GitHub cron start (the countdown's 07:23 slot started at 22:36 UTC on 2026-12-09), so the
+// log carries the event name and run start. On-time runs are unchanged (scheduled private+publishAt).
+export function computeScheduledPublishAt(nowMs = Date.now()) {
   const hour = Number(process.env.PUBLISH_HOUR_UTC);
   const minute = Number(process.env.PUBLISH_MINUTE_UTC);
-  if (!Number.isInteger(hour) || !Number.isInteger(minute)) {
+  if (!Number.isInteger(hour) || hour < 0 || hour > 23 ||
+      !Number.isInteger(minute) || minute < 0 || minute > 59) {
     throw new Error("Missing or invalid fixed publish target; refusing an unscheduled public upload");
   }
-  const now = new Date();
+  const now = new Date(nowMs);
   const target = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), hour, minute, 0));
   if (target.getTime() <= now.getTime()) {
-    console.warn(`Missed ${target.toISOString()}; holding private until the next daily target.`);
-    target.setUTCDate(target.getUTCDate() + 1);
+    const lateMin = Math.round((now.getTime() - target.getTime()) / 60000);
+    const msg = `PUBLISH SLOT MISSED: today's target ${target.toISOString()} passed ${lateMin} min before upload finished (now ${now.toISOString()}, event ${process.env.GITHUB_EVENT_NAME || "unknown"}, workflow run started ${process.env.GITHUB_RUN_STARTED_AT || "unknown"}). Publishing PUBLIC immediately instead of holding for tomorrow (rule 2026-12-10).`;
+    console.warn(msg);
+    console.log(`::warning title=Publish slot missed::${msg.slice(0, 400)}`);
+    return null;
   }
   return target.toISOString();
 }
@@ -572,7 +579,7 @@ async function main() {
     process.exitCode = 1;
   }
   const publishAt = computeScheduledPublishAt();
-  await publishVideo({ videoId: uploaded.id, publishAt });
+  await publishVideo({ videoId: uploaded.id, publishAt, allowImmediate: !publishAt });
 
   // 11) State + manifest (committed/pushed by the workflow).
   await appendVideoEntry({
@@ -584,11 +591,11 @@ async function main() {
     description: enDescription.slice(0, 500),
     thumbnail_url: null,
     duration_seconds: Math.round(totalSeconds),
-    published_at: publishAt,
+    published_at: publishAt || new Date().toISOString(),
   });
   state.usedSeries.push(...shows.map((s) => s.name));
   state.lastFormatIds.push(format.id);
-  state.videos.unshift({ videoId: uploaded.id, title: enTitle, format: format.id, publishAt, shows: shows.map((s) => s.name) });
+  state.videos.unshift({ videoId: uploaded.id, title: enTitle, format: format.id, publishAt: publishAt || new Date().toISOString(), shows: shows.map((s) => s.name) });
   state.videos = state.videos.slice(0, 60);
   await fs.writeFile(STATE_PATH, JSON.stringify(state, null, 2) + "\n");
 
