@@ -356,6 +356,45 @@ export async function renderNewsCard({ headline, source, dateText, outPath }) {
   return { outPath, width: fullW, height: fullH };
 }
 
+// Neutral last-resort scene (2026-12-10, main): when no footage about the video's own subject
+// exists at native 1080p60, the scene must not borrow a specific image from an unrelated subject
+// (that is how a Bitcoin video ended up on ocean waves). This renders a typographic card instead:
+// a dark gradient, a small label, the scene's own phrase. Nothing here can contradict the topic,
+// and it needs no network and no stock. Same output contract as a stock clip (1920x1080 or
+// 1080x1920, CFR 60, silent) so buildScene loops and captions it like any other scene.
+const NEUTRAL_PALETTES = [
+  { bg: "0x0B1E33", accent: "0x2E6DA4" },
+  { bg: "0x14161A", accent: "0x55606E" },
+  { bg: "0x0F1F1A", accent: "0x2F6E5A" },
+  { bg: "0x1A1226", accent: "0x5B4B8A" },
+];
+
+export async function renderNeutralSceneClip({ text, outPath, variant = 0, durationSeconds = 10, orientation = "landscape", label = "HDL GROUP" }) {
+  const [w, h] = orientation === "vertical" ? [1080, 1920] : [1920, 1080];
+  const dir = path.dirname(outPath);
+  const bodyFile = path.join(dir, `neutral_${variant}_body.txt`);
+  const labelFile = path.join(dir, `neutral_${variant}_label.txt`);
+  await fs.writeFile(bodyFile, wrapForCard(text, orientation === "vertical" ? 24 : 30, orientation === "vertical" ? 4 : 3));
+  await fs.writeFile(labelFile, String(label || "").trim().toUpperCase().slice(0, 40));
+
+  const pal = NEUTRAL_PALETTES[Math.abs(variant) % NEUTRAL_PALETTES.length];
+  const F = escapeFilterPath;
+  const fontSize = orientation === "vertical" ? 54 : 66;
+  const left = Math.round(w * 0.12);
+  const graph =
+    `color=c=${pal.bg}:s=${w}x${h}:r=${OUTPUT_FPS}:d=${durationSeconds},` +
+    `drawbox=x=0:y=0:w=iw:h=ih:color=${pal.accent}@0.10:t=fill,` +
+    `vignette=PI/4.5,` +
+    `drawbox=x=${left}:y=${Math.round(h * 0.30)}:w=${Math.round(w * 0.18)}:h=6:color=${pal.accent}:t=fill,` +
+    `drawtext=fontfile=${CAPTION_FONT}:textfile='${F(labelFile)}':fontcolor=white@0.55:fontsize=${Math.round(fontSize * 0.45)}:x=${left}:y=${Math.round(h * 0.255)}:expansion=none,` +
+    `drawtext=fontfile=${CAPTION_FONT}:textfile='${F(bodyFile)}':fontcolor=white:fontsize=${fontSize}:line_spacing=22:x=${left}:y=${Math.round(h * 0.35)}:expansion=none,` +
+    `fade=t=in:st=0:d=0.6,fade=t=out:st=${Math.max(0, durationSeconds - 0.6)}:d=0.6,format=yuv420p`;
+  await run("ffmpeg", ["-y", "-f", "lavfi", "-i", graph, "-t", String(durationSeconds), "-r", String(OUTPUT_FPS), "-fps_mode", "cfr", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", outPath]);
+  await assertVideoQuality(outPath, { orientation });
+  console.log(JSON.stringify({ neutralCard: true, outPath, variant, orientation }));
+  return { outPath, width: w, height: h };
+}
+
 // drawtext/textfile paths sit inside single quotes in a filtergraph — escape the characters that
 // would break out of that (the build dir path is normally plain, this is just a safety net).
 function escapeFilterPath(p) {
