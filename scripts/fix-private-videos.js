@@ -9,18 +9,15 @@
 //                        daily slot from PUBLISH_HOUR_UTC/PUBLISH_MINUTE_UTC
 //   PUBLISH_HOUR_UTC     default 16 - fixed daily publish moment (matches daily-video.yml)
 //   PUBLISH_MINUTE_UTC   default 0
-import { getYoutubeClient, publishVideo } from "./youtube.js";
+import { getYoutubeClient, publishVideo, nextSafePublishTarget, MIN_PUBLISH_LEAD_MS } from "./youtube.js";
 
+// Same rule as the pipelines: the next fixed slot that is at least the lead time away. A slot less
+// than ten minutes out is skipped, because a scheduling write that close can cross the slot and a
+// past publishAt makes YouTube publish immediately.
 function nextDailySlot() {
-  const hour = Number(process.env.PUBLISH_HOUR_UTC ?? 16);
-  const minute = Number(process.env.PUBLISH_MINUTE_UTC ?? 0);
-  if (!Number.isInteger(hour) || hour < 0 || hour > 23 || !Number.isInteger(minute) || minute < 0 || minute > 59) {
-    throw new Error("Invalid PUBLISH_HOUR_UTC/PUBLISH_MINUTE_UTC");
-  }
-  const now = new Date();
-  const target = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), hour, minute, 0));
-  if (target.getTime() <= now.getTime()) target.setUTCDate(target.getUTCDate() + 1);
-  return target;
+  const iso = nextSafePublishTarget(Date.now(), []);
+  if (!iso) throw new Error("Invalid or missing PUBLISH_HOUR_UTC/PUBLISH_MINUTE_UTC");
+  return new Date(iso);
 }
 
 async function main() {
@@ -33,8 +30,8 @@ async function main() {
 
   const publishAt = process.env.PUBLISH_AT ? new Date(process.env.PUBLISH_AT) : nextDailySlot();
   if (!Number.isFinite(publishAt.getTime())) throw new Error(`Invalid PUBLISH_AT: ${process.env.PUBLISH_AT}`);
-  if (publishAt.getTime() <= Date.now()) {
-    throw new Error(`PUBLISH_AT ${publishAt.toISOString()} is in the past - videos stay scheduled ahead, never late/immediate.`);
+  if (publishAt.getTime() - Date.now() < MIN_PUBLISH_LEAD_MS) {
+    throw new Error(`PUBLISH_AT ${publishAt.toISOString()} is past or inside the ${MIN_PUBLISH_LEAD_MS / 60000}-minute lead time - videos stay scheduled ahead, never late/immediate.`);
   }
   const publishAtIso = publishAt.toISOString();
   console.log(`Target schedule: ${publishAtIso} for ${ids.length} video(s): ${ids.join(", ")}`);

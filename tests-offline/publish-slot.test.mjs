@@ -64,7 +64,7 @@ test("both pipelines wire claimed slots and hold both the long video and the Sho
   // long + Short share the one computed slot, both non-immediate
   const shortCall = gen.slice(gen.indexOf("publishVideo({ videoId: shortVideoId"));
   assert.match(shortCall.slice(0, 200), /publishAt, allowImmediate: !publishAt/);
-  assert.match(cnt, /computeScheduledPublishAt\(Date\.now\(\), \(state\.videos \|\| \[\]\)/);
+  assert.match(cnt, /computeScheduledPublishAt\(Date\.now\(\), claimedPublishSlots\)/);
   assert.match(cnt, /allowImmediate: !publishAt/);
   for (const src of [gen, cnt]) assert.doesNotMatch(src, /Publishing PUBLIC immediately/);
 });

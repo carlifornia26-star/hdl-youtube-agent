@@ -631,8 +631,9 @@ async function main() {
     );
     process.exitCode = 1;
   }
-  const publishAt = computeScheduledPublishAt(Date.now(), (state.videos || []).map((v) => v.publishAt).filter(Boolean));
-  await publishVideo({ videoId: uploaded.id, publishAt, allowImmediate: !publishAt });
+  const claimedPublishSlots = (state.videos || []).map((v) => v.publishAt).filter(Boolean);
+  const publishAt = computeScheduledPublishAt(Date.now(), claimedPublishSlots);
+  await publishVideo({ videoId: uploaded.id, publishAt, allowImmediate: !publishAt, claimedSlots: claimedPublishSlots });
 
   // 11) State + manifest (committed/pushed by the workflow).
   await appendVideoEntry({

@@ -1938,9 +1938,9 @@ async function main() {
     console.warn("Could not read claimed publish slots from the manifest; continuing with none:", e.message);
   }
   const publishAt = computeScheduledPublishAt(Date.now(), claimedPublishSlots);
-  await publishVideo({ videoId: uploaded.id, publishAt, allowImmediate: !publishAt });
+  await publishVideo({ videoId: uploaded.id, publishAt, allowImmediate: !publishAt, claimedSlots: claimedPublishSlots });
   if (shortVideoId) {
-    await publishVideo({ videoId: shortVideoId, publishAt, allowImmediate: !publishAt });
+    await publishVideo({ videoId: shortVideoId, publishAt, allowImmediate: !publishAt, claimedSlots: claimedPublishSlots });
   }
 
   // 7c) Short captions, part 2 — the remaining languages, attempted only after both videos are
