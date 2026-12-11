@@ -222,26 +222,37 @@ export async function expandShortCountdownScenes({ scenes, shows, format, genre,
   const short = findShortScenes(scenes);
   const shortList = short.map((s) => `- Scene ${s.index + 1} (${s.role}): currently ${s.words} words, must be ${s.min}-${s.max} words`).join("\n");
   const showList = shows.map((s, i) => `#${shows.length - i}: "${s.name}" - verified summary: ${s.summary || "none"}`).join("\n");
+  // Delta, not a full restatement. The first form asked for the COMPLETE script back and needed
+  // more than the 3200-token ceiling: run 48681342544 returned completion_tokens=3200 and died on
+  // "Unterminated string in JSON at position 15269", so the expansion never landed. Only the
+  // rewritten scenes come back now, which is roughly half the output for the same result.
   const prompt =
-    `You are fixing the narration of a faceless YouTube countdown video (${format.title(monthName, year, genre)}). ` +
-    `Below is the current script as JSON. Several scenes are too short. Return the COMPLETE script again with exactly ${scenes.length} scenes in the same order, ` +
-    `keeping every scene that is long enough unchanged, and rewriting ONLY the short ones to the required length.\n\n` +
+    `You are lengthening the narration of a faceless YouTube countdown video (${format.title(monthName, year, genre)}). ` +
+    `Return ONLY the scenes listed below, rewritten to their required length, as JSON {"updates":[{"index":<1-based scene number>,"line":"<narration>"}]}. ` +
+    `Do not return scenes that are not listed, and return no other field: every other scene is kept exactly as it is.\n\n` +
     `SCENES TO LENGTHEN:\n${shortList || "(none individually, but the whole script is too short: lengthen the reveal and why scenes toward their upper range)"}\n\n` +
     `Facts must come ONLY from this verified data; never invent facts, dates, ratings, networks or plot claims:\n${showList}\n\n` +
-    `Rules: same scene order and ranks; never repeat a sentence or a 6+ word phrase across scenes; no markdown, no stage directions; keep each scene's "visual" field as it is; only the final scene may ask the viewer for anything.\n\n` +
-    `CURRENT SCRIPT:\n${JSON.stringify({ scenes: scenes.map((s) => ({ line: s.line, visual: s.visual })) })}`;
+    `Rules: never repeat a sentence or a 6+ word phrase across scenes; no markdown, no stage directions, no scene numbers inside the line; keep each scene about the show it already names; only the final scene may ask the viewer for anything.\n\n` +
+    `CURRENT SCRIPT (context only - rewrite only the listed scenes):\n${JSON.stringify({ scenes: scenes.map((s, i) => ({ index: i + 1, role: sceneRole(i, scenes.length).role, line: s.line })) })}`;
   const schema = {
     type: "object",
-    properties: { scenes: { type: "array", minItems: scenes.length, maxItems: scenes.length,
-      items: { type: "object", properties: { line: { type: "string" }, visual: { type: "string" } }, required: ["line", "visual"] } } },
-    required: ["scenes"],
+    properties: { updates: { type: "array", minItems: 1, maxItems: scenes.length,
+      items: { type: "object", properties: { index: { type: "integer" }, line: { type: "string" } }, required: ["index", "line"] } } },
+    required: ["updates"],
   };
-  const result = await runWorkersAi(SCRIPT_MODEL, { messages: [{ role: "user", content: prompt }], max_tokens: 3200, response_format: { type: "json_schema", json_schema: schema } });
+  const result = await runWorkersAi(SCRIPT_MODEL, { messages: [{ role: "user", content: prompt }], max_tokens: 4500, response_format: { type: "json_schema", json_schema: schema } });
   let out = result?.response;
   if (typeof out === "string") out = JSON.parse(out);
-  if (out?.scenes) out = out.scenes;
-  if (!Array.isArray(out) || out.length !== scenes.length) throw new Error(`Countdown expansion returned ${Array.isArray(out) ? out.length : "no"} scenes, expected ${scenes.length}`);
-  return out.map((s, i) => ({ line: String(s.line || "").trim() || scenes[i].line, visual: String(s.visual || "").trim() || scenes[i].visual }));
+  const updates = Array.isArray(out?.updates) ? out.updates : Array.isArray(out) ? out : null;
+  if (!updates || !updates.length) throw new Error("Countdown expansion returned no rewritten scenes");
+  const merged = scenes.map((s) => ({ ...s }));
+  for (const update of updates) {
+    const index = Number(update?.index) - 1;
+    if (!Number.isInteger(index) || index < 0 || index >= merged.length) continue;
+    const line = String(update.line || "").trim();
+    if (line) merged[index] = { ...merged[index], line };
+  }
+  return merged;
 }
 
 // Subject-relevant stock queries from the show genres (relevance beats motion): tried by
