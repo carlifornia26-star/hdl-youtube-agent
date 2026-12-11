@@ -329,12 +329,6 @@ jobs:
           # 2026-12-11 (main): one-run A/B of the small-call 8B script path. Diagnostic only -
           # the published script is unchanged. Remove this line once the comparison is judged.
           SMALLCALL_COMPARE: "1"
-          # 2026-12-11 (main): one-run A/B of the small-call 8B script path. Diagnostic only -
-          # the published script is unchanged. Remove this line once the comparison is judged.
-          SMALLCALL_COMPARE: "1"
-          # 2026-12-11 (main): one-run A/B of the small-call 8B script path. Diagnostic only -
-          # the published script is unchanged. Remove this line once the comparison is judged.
-          SMALLCALL_COMPARE: "1"
           CHANNEL_ID: ${{ steps.resolve.outputs.channel }}
           # Translations restored on all channels 2026-11-06: caption tracks now translate
           # locally via Argos (zero Workers AI neurons), so channel 2 no longer needs to run
