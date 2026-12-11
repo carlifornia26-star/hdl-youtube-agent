@@ -12,7 +12,7 @@ name: HDL Series Countdown (channel 3)
 
 on:
   schedule:
-    - cron: "23 7 * * *" # Channel 3 trigger - 07:23 UTC (moved from daily-video.yml 2026-12-09)
+    - cron: "0 18 * * *" # Channel 3 trigger - 18:00 UTC (third run in the 8h spacing, 2026-12-11)
   workflow_dispatch: # manual run always builds channel 3
 
 concurrency:
