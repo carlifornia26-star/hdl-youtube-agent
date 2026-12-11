@@ -321,9 +321,14 @@ export function repeatedSpokenSentences(scenes, { minWords = 12 } = {}) {
 // day (owner rule 2026-11-10, restated 2026-11-14 - "that's the one, it never changes"), so a render
 // that finishes after today's slot stages for the NEXT 16:00 UTC instead of going public on
 // completion (main, 2026-12-11: the publish time is fixed and the render time bends around it, never
-// the other way round). The miss is still logged loudly, with the event name and run start, because
-// a late run is a scheduling fault worth seeing - it just no longer decides the publish time.
-export function computeScheduledPublishAt(nowMs = Date.now()) {
+// the other way round). Publishing immediately is never a fallback.
+//
+// claimedSlots: publish times already taken by another video on this channel (manifest / state
+// published_at). If the chosen slot is already claimed, the video moves to the following fixed slot
+// rather than doubling up at the same moment. A miss is still logged loudly, with the event name and
+// run start, because a late run is a scheduling fault worth seeing - it just no longer decides the
+// publish time.
+export function computeScheduledPublishAt(nowMs = Date.now(), claimedSlots = []) {
   const hour = Number(process.env.PUBLISH_HOUR_UTC);
   const minute = Number(process.env.PUBLISH_MINUTE_UTC);
   if (!Number.isInteger(hour) || hour < 0 || hour > 23 ||
@@ -331,17 +336,31 @@ export function computeScheduledPublishAt(nowMs = Date.now()) {
     throw new Error("Missing or invalid fixed publish target; refusing an unscheduled public upload");
   }
   const now = new Date(nowMs);
-  const todayTarget = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), hour, minute, 0));
-  if (todayTarget.getTime() <= now.getTime()) {
-    const lateMin = Math.round((now.getTime() - todayTarget.getTime()) / 60000);
-    const next = new Date(todayTarget.getTime() + 24 * 60 * 60 * 1000);
-    const msg = `PUBLISH SLOT MISSED: today's target ${todayTarget.toISOString()} passed ${lateMin} min before upload finished (now ${now.toISOString()}, event ${process.env.GITHUB_EVENT_NAME || "unknown"}, workflow run started ${process.env.GITHUB_RUN_STARTED_AT || "unknown"}). Staging for the next fixed slot ${next.toISOString()} instead of publishing now (rule 2026-12-11).`;
+  let target = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), hour, minute, 0));
+  // Exactly at the slot is on time: that video publishes now. Only a target strictly in the past is
+  // a miss.
+  if (target.getTime() < now.getTime()) {
+    const lateMin = Math.round((now.getTime() - target.getTime()) / 60000);
+    const missed = target;
+    target = new Date(target.getTime() + 24 * 60 * 60 * 1000);
+    const msg = `PUBLISH SLOT MISSED: today's target ${missed.toISOString()} passed ${lateMin} min before upload finished (now ${now.toISOString()}, event ${process.env.GITHUB_EVENT_NAME || "unknown"}, workflow run started ${process.env.GITHUB_RUN_STARTED_AT || "unknown"}). Staging for the next fixed slot ${target.toISOString()} instead of publishing now (rule 2026-12-11).`;
     console.warn(msg);
     console.log(`::warning title=Publish slot missed::${msg.slice(0, 400)}`);
-    return next.toISOString();
   }
-  return todayTarget.toISOString();
+  const claimed = new Set(
+    (Array.isArray(claimedSlots) ? claimedSlots : [])
+      .map((s) => Date.parse(s))
+      .filter((t) => Number.isFinite(t))
+      .map((t) => new Date(t).toISOString())
+  );
+  while (claimed.has(target.toISOString())) {
+    const next = new Date(target.getTime() + 24 * 60 * 60 * 1000);
+    console.warn(`PUBLISH SLOT ALREADY CLAIMED: ${target.toISOString()} already holds another video on this channel; staging for ${next.toISOString()} instead of doubling up.`);
+    target = next;
+  }
+  return target.toISOString();
 }
+
 
 
 async function main() {
@@ -612,7 +631,7 @@ async function main() {
     );
     process.exitCode = 1;
   }
-  const publishAt = computeScheduledPublishAt();
+  const publishAt = computeScheduledPublishAt(Date.now(), (state.videos || []).map((v) => v.publishAt).filter(Boolean));
   await publishVideo({ videoId: uploaded.id, publishAt, allowImmediate: !publishAt });
 
   // 11) State + manifest (committed/pushed by the workflow).
