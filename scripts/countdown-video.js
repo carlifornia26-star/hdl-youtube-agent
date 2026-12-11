@@ -136,7 +136,18 @@ export function selectShows(format, pool, state) {
 // One JSON-schema call builds the whole script: intro, two scenes per show (rank reveal,
 // then the "why it earns the spot" detail), outro. Rank counts DOWN from 10 to 1 - the
 // verified pool order (rating-desc) is the ranking; the model writes the words, not the facts.
-async function generateCountdownScript({ format, shows, genre, monthName, year }) {
+// The prompt the generator actually gets. Exported so the word-budget rules can be tested
+// offline without a model call.
+//
+// Why the word rules are spelled out this way (2026-12-11, main): both scheduled runs produced
+// 461-464 words over 22 scenes, about 21 words a scene, against a prompt that asked for 25-75.
+// The teaser path in cf-ai.js hit the same thing in November (16-24 words/scene against 40-55
+// instructed) and the fix there was to state sentence counts, a hard per-scene minimum and an
+// explicit total, with "count your words" - the model does not honour a range alone. Same shape
+// here. The total is 950 words (about 480s of narration at the measured ~2 words/s), so this
+// targets the intended runtime rather than lengthening the video.
+export const COUNTDOWN_SCRIPT_TARGET_WORDS = 950;
+export function buildCountdownScriptPrompt({ format, shows, genre, monthName, year }) {
   const showList = shows
     .map((s, i) => {
       const rank = shows.length - i;
@@ -145,18 +156,24 @@ async function generateCountdownScript({ format, shows, genre, monthName, year }
         `  Verified summary: ${s.summary || "none"}`;
     })
     .join("\n");
-  const prompt =
+  return (
     `You write the narration for a faceless YouTube countdown video. TODAY'S VIDEO: ${format.title(monthName, year, genre)}.\n` +
     `Angle: ${format.brief}.\n\n` +
     `VERIFIED SHOW DATA (this is the entire factual basis - never invent facts, dates, ratings, networks or plot claims beyond it):\n${showList}\n\n` +
     `RULES:\n` +
     `- Output exactly ${1 + shows.length * 2 + 1} scenes: 1 intro, then TWO scenes per show (counting DOWN from #${shows.length} to #1), then 1 outro.\n` +
-    `- Scene 1 (intro, 40-60 words): a sharp hook about this countdown and exactly what the viewer gets. No greeting, no channel name.\n` +
-    `- For each show, scene A (25-45 words): the rank reveal - "#N. Show Name." plus one punchy hook line about it. Scene B (55-75 words): why it earns the rank - grounded ONLY in the verified summary/network/rating above. Original commentary, your own words.\n` +
-    `- Final scene (outro, 30-50 words): which of the ten to start with tonight, then a natural subscribe-for-the-next-countdown line. This is the ONLY scene that may ask for anything.\n` +
+    `- WORD BUDGET RULE: each scene's line is written as full spoken sentences and MUST reach its minimum word count - count your words, because a short two-sentence scene fails this requirement. Together these ${1 + shows.length * 2 + 1} scenes MUST total at least ${COUNTDOWN_SCRIPT_TARGET_WORDS} words of spoken narration (about eight minutes read aloud).\n` +
+    `- Scene 1 (intro): 2-3 full sentences, 40-60 words, never under 40. A sharp hook about this countdown and exactly what the viewer gets. No greeting, no channel name.\n` +
+    `- For each show, scene A (the rank reveal): 2 full sentences, 25-45 words, never under 25 - "#N. Show Name." and then one sentence on why it is worth watching. Scene B (why it earns the rank): 4-5 full sentences, 55-75 words, never under 55 - grounded ONLY in the verified summary/network/rating above, in your own words.\n` +
+    `- Final scene (outro): 2 sentences, 30-50 words, never under 30. Which of the ten to start with tonight, then a natural subscribe-for-the-next-countdown line. This is the ONLY scene that may ask for anything.\n` +
     `- Never repeat a sentence or a 6+ word phrase across scenes. Never start two scenes the same way. Never mention any rank except in its own reveal scene.\n` +
     `- Each scene's "visual": a short, concrete, literally-filmable stock-footage query matching the show's GENRE AND MOOD (people, places, objects, atmosphere) - never the show's name, actors, or anything that would require copyrighted footage.\n` +
-    `- Spoken-word English, present tense, no markdown, no stage directions.`;
+    `- Spoken-word English, present tense, no markdown, no stage directions.`
+  );
+}
+
+export async function generateCountdownScript({ format, shows, genre, monthName, year }) {
+  const prompt = buildCountdownScriptPrompt({ format, shows, genre, monthName, year });
   const schema = {
     type: "object",
     properties: {
@@ -179,7 +196,10 @@ async function generateCountdownScript({ format, shows, genre, monthName, year }
   async function call(model) {
     const result = await runWorkersAi(model, {
       messages: [{ role: "user", content: prompt }],
-      max_tokens: 3200,
+      // 4500, not 3200: the word-budget prompt asks for ~950-1100 words, which with the JSON
+      // envelope and 22 visual fields sits close enough to 3200 to risk a truncated response.
+      // Same ceiling the teaser path uses on this model.
+      max_tokens: 4500,
       response_format: { type: "json_schema", json_schema: schema },
     });
     let scenes = result?.response;

@@ -1,7 +1,7 @@
 // Countdown word floor + subject stock queries (pure functions, no network).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sceneRole, findShortScenes, countdownNeedsExpansion, genreStockQueries, COUNTDOWN_MIN_TOTAL_WORDS } from "../scripts/countdown-video.js";
+import { sceneRole, findShortScenes, countdownNeedsExpansion, genreStockQueries, COUNTDOWN_MIN_TOTAL_WORDS, COUNTDOWN_SCRIPT_TARGET_WORDS, buildCountdownScriptPrompt, generateCountdownScript } from "../scripts/countdown-video.js";
 
 const words = (n) => Array.from({ length: n }, (_, i) => `w${i}`).join(" ");
 const script = (counts) => counts.map((n) => ({ line: words(n), visual: "v" }));
@@ -85,4 +85,42 @@ test("a truncated expansion response fails clearly instead of silently keeping t
   const shows = Array.from({ length: 10 }, (_, i) => ({ name: `Show${i}`, summary: "s", genres: [] }));
   await assert.rejects(expandShortCountdownScenes({ scenes: script(Array(22).fill(21)), shows, format: { title: () => "T" }, genre: null, monthName: "December", year: 2026 }), /Unterminated|JSON/);
   server.close();
+});
+
+const tenShows = () => Array.from({ length: 10 }, (_, i) => ({ name: `Show${i}`, network: "Net", premiered: "2020-01-01", rating: 7 + i / 10, genres: ["Drama"], status: "Running", summary: `summary ${i}` }));
+
+test("generator prompt states sentence counts, hard per-scene minimums and a total budget", () => {
+  const p = buildCountdownScriptPrompt({ shows: tenShows(), format: { title: () => "T", brief: "b" }, genre: null, monthName: "December", year: 2026 });
+  assert.match(p, /WORD BUDGET RULE/);
+  assert.ok(p.includes(`at least ${COUNTDOWN_SCRIPT_TARGET_WORDS} words`));
+  assert.match(p, /count your words/);
+  assert.match(p, /4-5 full sentences, 55-75 words, never under 55/);
+  assert.match(p, /2 full sentences, 25-45 words, never under 25/);
+  assert.match(p, /2-3 full sentences, 40-60 words, never under 40/);
+  assert.match(p, /2 sentences, 30-50 words, never under 30/);
+  assert.ok(!/one punchy hook line/.test(p), "the brevity framing that undershot on both scheduled runs is gone");
+  assert.equal(p.match(/Output exactly 22 scenes/)[0], "Output exactly 22 scenes");
+});
+
+test("the generator call asks for 4500 tokens and sends the budget prompt", async () => {
+  process.env.CF_ACCOUNT_ID = "a"; process.env.CF_API_TOKEN = "t";
+  // every scene at its role minimum + 5, so the total clears the floor and nothing is short
+  const scenes = Array.from({ length: 22 }, (_, i) => { const { min, max } = sceneRole(i, 22); return { line: words(Math.min(max, min + 5)), visual: "v" }; });
+  let n = 0, maxTokens = 0, prompt = "";
+  const server = http.createServer((req, res) => {
+    let b = ""; req.on("data", (d) => (b += d)); req.on("end", () => {
+      n++; const j = JSON.parse(b); maxTokens = j.max_tokens; prompt = j.messages[0].content;
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ success: true, result: { response: { scenes }, usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } } }));
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  process.env.CF_AI_TEST_BASE_URL = `http://127.0.0.1:${server.address().port}`;
+  const out = await generateCountdownScript({ shows: tenShows(), format: { title: () => "T", brief: "b" }, genre: null, monthName: "December", year: 2026 });
+  server.close();
+  assert.equal(n, 1);
+  assert.equal(maxTokens, 4500);
+  assert.match(prompt, /WORD BUDGET RULE/);
+  assert.equal(out.length, 22);
+  assert.ok(!countdownNeedsExpansion(out), "a script at the instructed length needs no repair call");
 });
