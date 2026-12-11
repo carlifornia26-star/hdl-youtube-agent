@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { pickTodaysBook, pickTodaysBookForChannel } from "./catalog.js";
-import { generateScript, generateBonusScenes, topupScenesForRound, generateTrendExplainer, translateMeta, translateCaptionsLocal, VIDEO_LANGS, pickTodaysFormat, sanitizeScenePauses, generateCuriosityTitle, generateNumberTitle, pickTitleStyleIndex, pickTodaysStoryMode, shiftStoryMode, getTodaysGroundingItems, getTodaysEvidenceItem, lintUnsupportedClaims, regenerateClosingLine, sceneWordStats, wordCount, logAiUsageSummary, normalizeSpokenSentence, repairRepeatedSentences } from "./cf-ai.js";
+import { runWorkersAi, generateScript, generateBonusScenes, topupScenesForRound, generateTrendExplainer, translateMeta, translateCaptionsLocal, VIDEO_LANGS, pickTodaysFormat, sanitizeScenePauses, generateCuriosityTitle, generateNumberTitle, pickTitleStyleIndex, pickTodaysStoryMode, shiftStoryMode, getTodaysGroundingItems, getTodaysEvidenceItem, lintUnsupportedClaims, regenerateClosingLine, sceneWordStats, wordCount, logAiUsageSummary, normalizeSpokenSentence, repairRepeatedSentences } from "./cf-ai.js";
 import { fetchStockClip, fetchUnsplashPhoto, unsplashAttributionLine } from "./assets.js";
 import { loadUsedClipIds, saveUsedClipIds } from "./scene-history.js";
 import { synthesizeVoice, pickTodaysVoice } from "./voice.js";
@@ -553,6 +553,38 @@ async function main() {
     console.log(
       `Script word stats (main script): scenes=${ws.scenes} totalWords=${ws.totalWords} mean=${ws.mean.toFixed(1)} median=${ws.median} min=${ws.min} max=${ws.max} words/scene (prompt instructs 40-55)`
     );
+  }
+
+  // Small-call comparison (2026-12-11, main): with SMALLCALL_COMPARE=1, write the same script a
+  // second time through the one-scene-per-call plain-text path on the cheap 8B, on this run's own
+  // book and format, and log both side by side. Diagnostic only - the published script stays the
+  // one generated above, and every failure here is swallowed so it can never cost the day's upload.
+  // Cost: about 40 small calls, roughly 150 neurons on the 8B.
+  if (process.env.SMALLCALL_COMPARE === "1") {
+    try {
+      const { compareScriptsForRun, TEASER_MIN_SCENES } = await import("./teaser-smallcall.js");
+      const comparison = await compareScriptsForRun({
+        book,
+        format,
+        productionScenes: scenes,
+        stats: sceneWordStats,
+        sceneCount: Math.max(TEASER_MIN_SCENES, Math.min(46, scenes.length || TEASER_MIN_SCENES)),
+        callModel: async (prompt) => {
+          const r = await runWorkersAi("@cf/meta/llama-3.1-8b-instruct-fast", { messages: [{ role: "user", content: prompt }], max_tokens: 400 });
+          return r?.response ?? "";
+        },
+      });
+      const p = comparison.production.stats, c = comparison.candidate.stats;
+      console.log(
+        `SMALLCALL_COMPARE stats: production scenes=${p.scenes} words=${p.totalWords} mean=${p.mean.toFixed(1)} min=${p.min} | ` +
+        `candidate scenes=${c.scenes} words=${c.totalWords} mean=${c.mean.toFixed(1)} min=${c.min} | calls=${comparison.deltas.calls} delta_words=${comparison.deltas.words} ` +
+        `under_45=${comparison.candidate.calls.filter((x) => x.words < 45).length}`
+      );
+      console.log(`SMALLCALL_COMPARE candidate_script ${JSON.stringify(comparison.candidate.scenes.map((x) => x.line))}`);
+      console.log(`SMALLCALL_COMPARE production_script ${JSON.stringify(comparison.production.scenes.map((x) => x.line))}`);
+    } catch (e) {
+      console.warn("Small-call comparison failed (non-fatal, upload continues):", e.message);
+    }
   }
 
   // Claims lint: heuristic check that every study-flavoured claim or specific number in the
