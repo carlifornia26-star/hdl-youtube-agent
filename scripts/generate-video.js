@@ -391,11 +391,12 @@ async function loadDailyKeywordsFile() {
   }
 }
 
-// Return the next exact UTC publish slot, or null when today's slot has already passed.
-// Rule (main, 2026-12-10): a missed slot publishes PUBLIC immediately instead of holding private
-// for tomorrow's 16:00, and says loudly that it was missed and why. Late runs are almost always a
-// late GitHub cron start (the countdown's 07:23 slot started at 22:36 UTC on 2026-12-09), so the
-// log carries the event name and run start. On-time runs are unchanged (scheduled private+publishAt).
+// Return the next exact UTC publish slot. Never null: the publish time is fixed at 16:00 UTC every
+// day (owner rule 2026-11-10, restated 2026-11-14 - "that's the one, it never changes"), so a render
+// that finishes after today's slot stages for the NEXT 16:00 UTC instead of going public on
+// completion (main, 2026-12-11: the publish time is fixed and the render time bends around it, never
+// the other way round). The miss is still logged loudly, with the event name and run start, because
+// a late run is a scheduling fault worth seeing - it just no longer decides the publish time.
 export function computeScheduledPublishAt(nowMs = Date.now()) {
   const hour = Number(process.env.PUBLISH_HOUR_UTC);
   const minute = Number(process.env.PUBLISH_MINUTE_UTC);
@@ -404,16 +405,18 @@ export function computeScheduledPublishAt(nowMs = Date.now()) {
     throw new Error("Missing or invalid fixed publish target; refusing an unscheduled public upload");
   }
   const now = new Date(nowMs);
-  const target = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), hour, minute, 0));
-  if (target.getTime() <= now.getTime()) {
-    const lateMin = Math.round((now.getTime() - target.getTime()) / 60000);
-    const msg = `PUBLISH SLOT MISSED: today's target ${target.toISOString()} passed ${lateMin} min before upload finished (now ${now.toISOString()}, event ${process.env.GITHUB_EVENT_NAME || "unknown"}, workflow run started ${process.env.GITHUB_RUN_STARTED_AT || "unknown"}). Publishing PUBLIC immediately instead of holding for tomorrow (rule 2026-12-10).`;
+  const todayTarget = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), hour, minute, 0));
+  if (todayTarget.getTime() <= now.getTime()) {
+    const lateMin = Math.round((now.getTime() - todayTarget.getTime()) / 60000);
+    const next = new Date(todayTarget.getTime() + 24 * 60 * 60 * 1000);
+    const msg = `PUBLISH SLOT MISSED: today's target ${todayTarget.toISOString()} passed ${lateMin} min before upload finished (now ${now.toISOString()}, event ${process.env.GITHUB_EVENT_NAME || "unknown"}, workflow run started ${process.env.GITHUB_RUN_STARTED_AT || "unknown"}). Staging for the next fixed slot ${next.toISOString()} instead of publishing now (rule 2026-12-11).`;
     console.warn(msg);
     console.log(`::warning title=Publish slot missed::${msg.slice(0, 400)}`);
-    return null;
+    return next.toISOString();
   }
-  return target.toISOString();
+  return todayTarget.toISOString();
 }
+
 
 function loadFixedWeeklyKeywords(weeklyData) {
   return (weeklyData?.fixed || []).map((t) => String(t || "").trim()).filter(Boolean);
