@@ -1,12 +1,12 @@
 {
   "channel": "1",
-  "status": "success",
-  "checkedAt": "2026-12-12T09:27:41.732Z",
-  "repositoryCommitSha": "35afae498773c1729c9e72c4a0d8b9577eedc757",
+  "status": "failure",
+  "checkedAt": "2026-12-12T17:49:25.834Z",
+  "repositoryCommitSha": "b585db7f2e70f62e81aaeff8e137d353ec2a0a26",
   "captionTracks": {
-    "videoId": "VE7zvWUr2yM",
+    "videoId": "5JIphbiRu70",
     "engine": "argos-local",
-    "generatedAt": "2026-12-12T09:27:06.472Z",
+    "generatedAt": "2026-12-12T17:49:25.365Z",
     "expectedLanguages": [
       "es",
       "fr",
@@ -24,31 +24,31 @@
       "tr",
       "vi"
     ],
-    "allLanguagesPresent": true,
+    "allLanguagesPresent": false,
     "englishCaptionOk": true,
-    "shortVideoId": "eEJz-JRRtXs",
+    "shortVideoId": "9IL3-fCQPFo",
     "shortCaptionStatus": {
-      "en": "ok",
-      "es": "ok",
-      "pt": "ok",
-      "hi": "ok"
+      "en": "failed:YouTube quota already exhausted this run; skipping caption.",
+      "es": "failed:YouTube quota already exhausted this run; skipping caption.",
+      "pt": "failed:YouTube quota already exhausted this run; skipping caption.",
+      "hi": "failed:YouTube quota already exhausted this run; skipping caption."
     },
     "status": {
       "es": "ok",
       "fr": "ok",
-      "pt": "ok",
-      "de": "ok",
-      "hi": "ok",
-      "ar": "ok",
-      "id": "ok",
-      "sw": "ok",
-      "ja": "ok",
-      "ru": "ok",
-      "ko": "ok",
-      "zh": "ok",
-      "it": "ok",
-      "tr": "ok",
-      "vi": "ok"
+      "pt": "failed:after-retry:YouTube quota already exhausted this run; skipping caption.",
+      "de": "failed:after-retry:YouTube quota already exhausted this run; skipping caption.",
+      "hi": "failed:after-retry:YouTube quota already exhausted this run; skipping caption.",
+      "ar": "failed:after-retry:YouTube quota already exhausted this run; skipping caption.",
+      "id": "failed:after-retry:YouTube quota already exhausted this run; skipping caption.",
+      "sw": "failed:after-retry:YouTube quota already exhausted this run; skipping caption.",
+      "ja": "failed:after-retry:YouTube quota already exhausted this run; skipping caption.",
+      "ru": "failed:after-retry:YouTube quota already exhausted this run; skipping caption.",
+      "ko": "failed:after-retry:YouTube quota already exhausted this run; skipping caption.",
+      "zh": "failed:after-retry:YouTube quota already exhausted this run; skipping caption.",
+      "it": "failed:after-retry:YouTube quota already exhausted this run; skipping caption.",
+      "tr": "failed:after-retry:YouTube quota already exhausted this run; skipping caption.",
+      "vi": "failed:after-retry:YouTube quota already exhausted this run; skipping caption."
     }
   },
   "keywordFile": {
@@ -56,7 +56,7 @@
     "week": null
   },
   "workflow": "HDL Daily YouTube Teaser",
-  "runId": "48953160566",
-  "runNumber": "492",
-  "eventName": "workflow_dispatch"
+  "runId": "48999350246",
+  "runNumber": "493",
+  "eventName": "schedule"
 }
