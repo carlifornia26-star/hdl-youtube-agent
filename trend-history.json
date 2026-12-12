@@ -1,6 +1,12 @@
 {
   "picks": [
     {
+      "date": "2026-12-12",
+      "channel": "1",
+      "term": "Airport",
+      "headline": null
+    },
+    {
       "date": "2026-12-08",
       "channel": "1",
       "term": "Finance Minister",
@@ -473,13 +479,7 @@
       "channel": "4",
       "term": "Orionid Meteor Shower",
       "headline": null
-    },
-    {
-      "date": "2026-10-20",
-      "channel": "3",
-      "term": "Revolut",
-      "headline": null
     }
   ],
-  "updated_at": "2026-12-08T14:46:49.842Z"
+  "updated_at": "2026-12-12T08:39:26.133Z"
 }
