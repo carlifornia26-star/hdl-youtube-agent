@@ -633,7 +633,19 @@ async function main() {
   }
   const claimedPublishSlots = (state.videos || []).map((v) => v.publishAt).filter(Boolean);
   const publishAt = computeScheduledPublishAt(Date.now(), claimedPublishSlots);
-  await publishVideo({ videoId: uploaded.id, publishAt, allowImmediate: !publishAt, claimedSlots: claimedPublishSlots });
+  const publishResult = await publishVideo({
+    videoId: uploaded.id,
+    publishAt,
+    allowImmediate: !publishAt,
+    claimedSlots: claimedPublishSlots,
+  });
+  // Record what YouTube actually confirmed, not the selector's original target: youtube.js may have
+  // moved the write to a later slot, and a state file that disagrees with YouTube makes the next
+  // run's collision check wrong.
+  const confirmedPublishAt = publishResult?.publishAt || null;
+  if (!confirmedPublishAt) {
+    throw new Error(`YouTube did not confirm a schedule for ${uploaded.id}; refusing to record an unconfirmed publish time.`);
+  }
 
   // 11) State + manifest (committed/pushed by the workflow).
   await appendVideoEntry({
@@ -645,11 +657,11 @@ async function main() {
     description: enDescription.slice(0, 500),
     thumbnail_url: null,
     duration_seconds: Math.round(totalSeconds),
-    published_at: publishAt || new Date().toISOString(),
+    published_at: confirmedPublishAt,
   });
   state.usedSeries.push(...shows.map((s) => s.name));
   state.lastFormatIds.push(format.id);
-  state.videos.unshift({ videoId: uploaded.id, title: enTitle, format: format.id, publishAt: publishAt || new Date().toISOString(), shows: shows.map((s) => s.name) });
+  state.videos.unshift({ videoId: uploaded.id, title: enTitle, format: format.id, publishAt: confirmedPublishAt, shows: shows.map((s) => s.name) });
   state.videos = state.videos.slice(0, 60);
   await fs.writeFile(STATE_PATH, JSON.stringify(state, null, 2) + "\n");
 

@@ -201,8 +201,8 @@ test("publication gate: English fail-closed on main+Short, translated-track debt
   // English stays fail-closed on BOTH videos: a missing en track holds both private.
   assert.throws(() => check(false, langs, good, "short-id", ["es", "pt", "hi"], short, { exitCode: 0 }, silent), /Both held PRIVATE with no publishAt/);
   assert.throws(() => check(true, langs, good, "short-id", ["es", "pt", "hi"], { ...short, en: "failed" }, { exitCode: 0 }, silent), /Both held PRIVATE with no publishAt/);
-  assert.ok(gv.indexOf("// CAPTION_PUBLICATION_GATE_END") < gv.indexOf("await publishVideo({ videoId: uploaded.id"));
-  assert.ok(gv.indexOf("// CAPTION_PUBLICATION_GATE_END") < gv.indexOf("await publishVideo({ videoId: shortVideoId"));
+  assert.ok(gv.indexOf("// CAPTION_PUBLICATION_GATE_END") < gv.indexOf("const pairTarget = computeScheduledPublishAt"));
+  assert.ok(gv.indexOf("// CAPTION_PUBLICATION_GATE_END") < gv.indexOf("publishAt: confirmedPublishAt || pairTarget"));
   // All three upload paths (main, localized Short, fallback Short) must be unscheduled.
   const uploads = [...gv.matchAll(/await uploadVideo\(\{([\s\S]*?)\n\s*\}\);/g)];
   assert.equal(uploads.length, 3);

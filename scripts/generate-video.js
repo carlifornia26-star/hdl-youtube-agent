@@ -10,7 +10,7 @@ import { fetchBackgroundMusic, attributionLine } from "./music.js";
 import { loadUsedMusicTitles, saveUsedMusicTitles } from "./music-history.js";
 import { buildScene, buildNewsScene, renderNewsCard, renderEvidenceCard, extractQcStills, concatScenes, buildSrt, generateThumbnail, probeDuration, mixBackgroundMusic, normalizeLoudness, pickTodaysCaptionStyle, captionStyleForScene, tagVideoMetadata, tagThumbnailMetadata } from "./render.js";
 import { exiftool } from "exiftool-vendored";
-import { uploadVideo, uploadCaptionTrack, uploadThumbnail, addVideoToPlaylist, publishVideo, checkVideoTrainability, isQuotaLatched } from "./youtube.js";
+import { uploadVideo, uploadCaptionTrack, uploadThumbnail, addVideoToPlaylist, publishVideo, getYoutubeClient, checkVideoTrainability, isQuotaLatched } from "./youtube.js";
 import { appendVideoEntry, loadRecentTitles, loadManifest } from "./manifest.js";
 import { buildDailyCommunityPost } from "./community-post.js";
 import { pickTodaysTrend, fetchTopHeadline, fetchTopHeadlines, buildNewsSceneLine } from "./daily-trend.js";
@@ -1937,10 +1937,48 @@ async function main() {
   } catch (e) {
     console.warn("Could not read claimed publish slots from the manifest; continuing with none:", e.message);
   }
-  const publishAt = computeScheduledPublishAt(Date.now(), claimedPublishSlots);
-  await publishVideo({ videoId: uploaded.id, publishAt, allowImmediate: !publishAt, claimedSlots: claimedPublishSlots });
+  // One slot for the pair. The long video and its Short are placed together or not at all: the slot
+  // is decided once and locked, so the ten-minute cutoff cannot push one of them to a different day
+  // than the other. What gets persisted below is the timestamp YouTube actually confirmed, read
+  // back from the API - not the target we aimed at and not the render time.
+  const pairTarget = computeScheduledPublishAt(Date.now(), claimedPublishSlots);
+  const longResult = await publishVideo({
+    videoId: uploaded.id,
+    publishAt: pairTarget,
+    allowImmediate: !pairTarget,
+    claimedSlots: claimedPublishSlots,
+    lockPublishAt: Boolean(pairTarget),
+  });
+  let confirmedPublishAt = longResult?.publishAt || null;
   if (shortVideoId) {
-    await publishVideo({ videoId: shortVideoId, publishAt, allowImmediate: !publishAt, claimedSlots: claimedPublishSlots });
+    try {
+      const shortResult = await publishVideo({
+        videoId: shortVideoId,
+        publishAt: confirmedPublishAt || pairTarget,
+        allowImmediate: false,
+        claimedSlots: claimedPublishSlots,
+        lockPublishAt: Boolean(confirmedPublishAt || pairTarget),
+      });
+      if (!confirmedPublishAt && shortResult?.publishAt) confirmedPublishAt = shortResult.publishAt;
+    } catch (e) {
+      // Half a pair is worse than none. Take the long video's schedule back off, then fail loudly
+      // so the run is red and both videos sit private for inspection.
+      console.error(`Short could not be placed at ${confirmedPublishAt || pairTarget}: ${e.message}. Trying to leave both videos private.`);
+      try {
+        const yt = getYoutubeClient();
+        await yt.videos.update({
+          part: ["status"],
+          requestBody: { id: uploaded.id, status: { privacyStatus: "private", publishAt: null } },
+        });
+        console.error(`Cleared the schedule on ${uploaded.id}; both videos are private.`);
+      } catch (e2) {
+        console.error(`Could not clear the schedule on ${uploaded.id} (${e2.message}); it is scheduled at ${confirmedPublishAt} while the Short is private. This needs a human.`);
+      }
+      throw e;
+    }
+  }
+  if (!confirmedPublishAt) {
+    throw new Error(`YouTube did not confirm a schedule for ${uploaded.id}; refusing to record an unconfirmed publish time.`);
   }
 
   // 7c) Short captions, part 2 — the remaining languages, attempted only after both videos are
@@ -1992,7 +2030,7 @@ async function main() {
       claims_flagged: claimFlags.length, // claims-lint result at ship time (see lint step above)
       duration_seconds: Math.round(totalSeconds),
       duration_target_met: totalSeconds >= TARGET_MIN_SECONDS,
-      published_at: new Date().toISOString(),
+      published_at: confirmedPublishAt,
     });
     console.log("videos-manifest.json updated.");
   } catch (e) {

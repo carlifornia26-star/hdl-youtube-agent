@@ -60,10 +60,11 @@ test("both pipelines wire claimed slots and hold both the long video and the Sho
   const gen = readFileSync(new URL("../scripts/generate-video.js", import.meta.url), "utf8");
   const cnt = readFileSync(new URL("../scripts/countdown-video.js", import.meta.url), "utf8");
   assert.match(gen, /computeScheduledPublishAt\(Date\.now\(\), claimedPublishSlots\)/);
-  assert.match(gen, /allowImmediate: !publishAt/);
+  assert.match(gen, /allowImmediate: !pairTarget/);
   // long + Short share the one computed slot, both non-immediate
-  const shortCall = gen.slice(gen.indexOf("publishVideo({ videoId: shortVideoId"));
-  assert.match(shortCall.slice(0, 200), /publishAt, allowImmediate: !publishAt/);
+  const shortCall = gen.slice(gen.indexOf("const shortResult = await publishVideo("));
+  assert.match(shortCall.slice(0, 400), /publishAt: confirmedPublishAt \|\| pairTarget/);
+  assert.match(shortCall.slice(0, 400), /lockPublishAt: Boolean\(confirmedPublishAt \|\| pairTarget\)/);
   assert.match(cnt, /computeScheduledPublishAt\(Date\.now\(\), claimedPublishSlots\)/);
   assert.match(cnt, /allowImmediate: !publishAt/);
   for (const src of [gen, cnt]) assert.doesNotMatch(src, /Publishing PUBLIC immediately/);

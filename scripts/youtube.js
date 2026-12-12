@@ -244,23 +244,39 @@ export function revalidatePublishAt(candidate, nowMs = Date.now(), claimedSlots 
   return next;
 }
 
+// The pair variant: a slot decided once for the long video and its Short. It is validated, never
+// moved - if it is no longer placeable, both stay private rather than splitting across two days.
+function lockedPublishTarget(candidate, claimedSlots = [], nowMs = Date.now()) {
+  const t = Date.parse(candidate);
+  const claimed = new Set((Array.isArray(claimedSlots) ? claimedSlots : []).map((v) => Date.parse(v)).filter((x) => Number.isFinite(x)));
+  if (!Number.isFinite(t) || t - nowMs < MIN_PUBLISH_LEAD_MS || claimed.has(t)) {
+    throw new Error(
+      `Locked publish target ${candidate} is past, inside the ${MIN_PUBLISH_LEAD_MS / 60000}-minute lead time, or already claimed; ` +
+        `refusing to move this video to a different slot than its pair - it stays private.`
+    );
+  }
+  return new Date(t).toISOString();
+}
+
 // `publishAt`, if given, is an ISO timestamp in the future — the video is set to `private` with
 // that scheduled publish time instead of `public` immediately, and YouTube itself flips it public
 // at that exact instant. This exists so the video's actual live-to-viewers timestamp is a fixed
 // daily wall-clock moment (see PUBLISH_HOUR_UTC/PUBLISH_MINUTE_UTC in daily-video.yml) instead of
 // "whenever this run happens to finish rendering". The daily pipeline never falls back to
 // immediate publication; the explicit one-off repair command may opt into immediate publish.
-export async function publishVideo({ videoId, publishAt, allowImmediate = false, claimedSlots = [], youtubeClient = null }) {
+export async function publishVideo({ videoId, publishAt, allowImmediate = false, claimedSlots = [], lockPublishAt = false, youtubeClient = null }) {
   if (process.env.DRY_RUN_PRIVATE === "true") {
     console.log(`DRY_RUN_PRIVATE set — leaving ${videoId} private, not publishing.`);
-    return;
+    return { scheduled: false, publishAt: null, confirmed: false };
   }
   const youtube = youtubeClient || client();
 
   // Recompute the target here and again immediately before every write and every retry below: a
   // schedule request that carries a timestamp which has gone past (or that crosses the slot while
   // the request is in flight) makes YouTube publish the video immediately.
-  let target = publishAt ? revalidatePublishAt(publishAt, Date.now(), claimedSlots) : null;
+  let target = publishAt
+    ? (lockPublishAt ? lockedPublishTarget(publishAt, claimedSlots) : revalidatePublishAt(publishAt, Date.now(), claimedSlots))
+    : null;
   const scheduledMode = Boolean(target);
   if (!scheduledMode && !allowImmediate) throw new Error(`Missing or unsafe publish target ${publishAt}; leaving ${videoId} private.`);
 
@@ -271,7 +287,7 @@ export async function publishVideo({ videoId, publishAt, allowImmediate = false,
       const st = pre.data.items?.[0]?.status;
       if (st?.privacyStatus === "private" && st?.publishAt && new Date(st.publishAt).getTime() === new Date(target).getTime()) {
         console.log(`Scheduled (confirmed at upload): https://youtube.com/watch?v=${videoId} goes public at ${st.publishAt}`);
-        return;
+        return { scheduled: true, publishAt: st.publishAt, confirmed: true };
       }
     } catch (err) {
       latchIfQuota(err);
@@ -285,12 +301,17 @@ export async function publishVideo({ videoId, publishAt, allowImmediate = false,
     // Fresh check at the moment of this write, so a retry can never resend a timestamp that has
     // since gone past or fallen inside the lead time.
     if (scheduledMode) {
-      const writeTarget = revalidatePublishAt(target, Date.now(), claimedSlots);
-      if (!writeTarget) {
-        throw new Error(`Publish target ${target} is no longer safe at write time and no fixed slot is configured; leaving ${videoId} private.`);
+      if (lockPublishAt) {
+        // The pair's slot is held: re-validate, never move.
+        lockedPublishTarget(target, claimedSlots);
+      } else {
+        const writeTarget = revalidatePublishAt(target, Date.now(), claimedSlots);
+        if (!writeTarget) {
+          throw new Error(`Publish target ${target} is no longer safe at write time and no fixed slot is configured; leaving ${videoId} private.`);
+        }
+        if (writeTarget !== target) console.warn(`publishVideo: retargeting ${videoId} from ${target} to ${writeTarget} at write time.`);
+        target = writeTarget;
       }
-      if (writeTarget !== target) console.warn(`publishVideo: retargeting ${videoId} from ${target} to ${writeTarget} at write time.`);
-      target = writeTarget;
     }
     try {
       const status = scheduledMode
@@ -322,7 +343,7 @@ export async function publishVideo({ videoId, publishAt, allowImmediate = false,
       if (scheduledMode) {
         if (liveStatus === "private" && new Date(livePublishAt).getTime() === new Date(target).getTime()) {
           console.log(`Scheduled (confirmed): https://youtube.com/watch?v=${videoId} goes public at ${livePublishAt}`);
-          return;
+          return { scheduled: true, publishAt: livePublishAt, confirmed: true };
         }
         lastErr = new Error(
           `videos.update for ${videoId} (scheduled) returned 200 OK but status is "${liveStatus}"/publishAt "${livePublishAt}", not the expected private+publishAt.`
@@ -333,7 +354,7 @@ export async function publishVideo({ videoId, publishAt, allowImmediate = false,
 
       if (liveStatus === "public") {
         console.log(`Published (confirmed public): https://youtube.com/watch?v=${videoId}`);
-        return;
+        return { scheduled: false, publishAt: null, confirmed: true };
       }
 
       // Accepted (200 OK) but did not actually take — this is the failure mode that looks
