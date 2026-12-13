@@ -104,17 +104,17 @@ test("generator prompt states sentence counts, hard per-scene minimums and a tot
 
 test("the generator splits into bounded calls that fit the response timeout", async () => {
   process.env.CF_ACCOUNT_ID = "a"; process.env.CF_API_TOKEN = "t";
-  let calls = 0; const maxTokens = []; const prompts = [];
+  let calls = 0; const maxTokens = []; const prompts = []; let offset = 0;
   const server = http.createServer((req, res) => {
     let b = ""; req.on("data", (d) => (b += d)); req.on("end", () => {
       calls++; const j = JSON.parse(b); maxTokens.push(j.max_tokens); prompts.push(j.messages[0].content);
       const want = j.response_format.json_schema.properties.scenes.maxItems;
       // every scene at its role minimum + 5 for its position in the FULL 22-scene script
       const scenes = Array.from({ length: want }, (_, k) => {
-        const globalIndex = calls === 1 ? k : 11 + k;
-        const { min, max } = sceneRole(globalIndex, 22);
+        const { min, max } = sceneRole(offset + k, 22);
         return { line: words(Math.min(max, min + 5)), visual: "v" };
       });
+      offset += want;
       res.setHeader("content-type", "application/json");
       res.end(JSON.stringify({ success: true, result: { response: { scenes }, usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } } }));
     });
@@ -123,13 +123,14 @@ test("the generator splits into bounded calls that fit the response timeout", as
   process.env.CF_AI_TEST_BASE_URL = `http://127.0.0.1:${server.address().port}`;
   const out = await generateCountdownScript({ shows: tenShows(), format: { title: () => "T", brief: "b" }, genre: null, monthName: "December", year: 2026 });
   server.close();
-  assert.equal(calls, 2, "ten shows split into two bounded calls");
+  assert.equal(calls, 4, "ten shows split into four bounded calls of three shows each");
   for (const m of maxTokens) assert.equal(m, 3200, "each call asks for 3200 tokens, not 4500");
   assert.match(prompts[0], /WORD BUDGET RULE/);
   assert.match(prompts[0], /1 intro, then TWO scenes per show/);
   assert.doesNotMatch(prompts[0], /1 outro/);
-  assert.match(prompts[1], /then 1 outro/);
-  assert.doesNotMatch(prompts[1], /1 intro/);
+  assert.match(prompts[3], /then 1 outro/);
+  assert.doesNotMatch(prompts[3], /1 intro/);
+  for (const p of prompts) assert.match(p, /"visual": 2-4 words only/);
   assert.equal(out.length, 22);
   assert.ok(!countdownNeedsExpansion(out), "a script at the instructed length needs no repair call");
 });

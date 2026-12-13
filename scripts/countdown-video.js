@@ -147,7 +147,10 @@ export function selectShows(format, pool, state) {
 // here. The total is 950 words (about 480s of narration at the measured ~2 words/s), so this
 // targets the intended runtime rather than lengthening the video.
 export const COUNTDOWN_SCRIPT_TARGET_WORDS = 950;
-export const COUNTDOWN_SCRIPT_CHUNK_SHOWS = 5;
+// Three shows per call, not five. At five (11 scenes) the model's output varied between about
+// 10k and 16k characters for the same ask and truncated at whatever cap was set - the cap was never
+// what bounded it. Seven scenes is roughly half of the one response that did come back clean.
+export const COUNTDOWN_SCRIPT_CHUNK_SHOWS = 3;
 
 export function buildCountdownScriptPrompt({
   format,
@@ -193,7 +196,7 @@ export function buildCountdownScriptPrompt({
       ? `- Final scene (outro): 2 sentences, 30-50 words, never under 30. Which of the ten to start with tonight, then a natural subscribe-for-the-next-countdown line. This is the ONLY scene that may ask for anything.\n`
       : "") +
     `- Never repeat a sentence or a 6+ word phrase across scenes. Never start two scenes the same way. Never mention any rank except in its own reveal scene.\n` +
-    `- Each scene's "visual": a short, concrete, literally-filmable stock-footage query matching the show's GENRE AND MOOD (people, places, objects, atmosphere) - never the show's name, actors, or anything that would require copyrighted footage.\n` +
+    `- Each scene's "visual": 2-4 words only, a literally-filmable stock-footage subject matching the show's genre and mood (for example "neon city night", "foggy forest path") - never the show's name, actors, or anything that would require copyrighted footage.\n` +
     `- Spoken-word English, present tense, no markdown, no stage directions.`
   );
 }
