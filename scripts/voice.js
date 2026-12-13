@@ -84,7 +84,7 @@ async function synthesizeVoiceKokoro(text, outPath, voice) {
   const tts = await getKokoro();
   const speed = Number(process.env.KOKORO_SPEED || 0.92);
   const audio = await tts.generate(text, { voice, speed });
-  assertSaneSamples(audio.audio, "Kokoro TTS");
+  assertSaneSamples(audio.audio, `Kokoro TTS (${String(text).length} chars, ${String(text).split(/\s+/).filter(Boolean).length} words)`);
   // Writes real WAV bytes regardless of outPath's .mp3 extension — ffmpeg/ffprobe read the
   // actual container format from the file's contents, not its name, so this is safe as-is.
   await audio.save(outPath);

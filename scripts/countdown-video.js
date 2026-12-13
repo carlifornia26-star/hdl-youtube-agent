@@ -287,6 +287,73 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
   return all;
 }
 
+// --- Clamp to the role maximum (main, 2026-12-13) -------------------------------------------
+// The model honours the minimums and ignores the maximums: run 49098375507 came back with 6494
+// words over 22 scenes, about 295 a scene against an instruction of 25-75, which is roughly 54
+// minutes of narration against a 480-second target. Tuning the prompt and the chunk size did not
+// change that (it overshot a seven-scene ask by the same factor), so the ceiling is enforced here
+// instead: every scene is cut back to its role maximum at a sentence boundary, and the whole script
+// is refused before a single clip is fetched if it still exceeds COUNTDOWN_MAX_TOTAL_WORDS.
+export const COUNTDOWN_MAX_TOTAL_WORDS = 1100;
+
+export function clampLineToWords(line, maxWords) {
+  const text = String(line || "").trim();
+  if (wordCount(text) <= maxWords) return text;
+  const sentences = text.match(/[^.!?]+[.!?]+["')\]]?|[^.!?]+$/g) || [text];
+  const kept = [];
+  let used = 0;
+  for (const sentence of sentences) {
+    const w = wordCount(sentence);
+    if (used + w > maxWords) break;
+    kept.push(sentence.trim());
+    used += w;
+  }
+  if (kept.length) return kept.join(" ").trim();
+  // No whole sentence fits (a single monster sentence): fall back to a hard word cut.
+  return text.split(/\s+/).slice(0, maxWords).join(" ").replace(/[,;:]$/, "") + ".";
+}
+
+// Returns the clamped scenes plus what changed, so the caller can log it. Two passes: cut every
+// scene back to its role maximum, then take whole sentences off the longest scenes until the total
+// fits COUNTDOWN_MAX_TOTAL_WORDS - never pushing a scene below its role minimum. The per-role maxima
+// sum to more than the total budget, so the second pass is what actually holds the runtime.
+export function clampScenesToRoleMax(scenes) {
+  const before = scenes.reduce((a, s) => a + wordCount(s.line), 0);
+  let changed = 0;
+  const clamped = scenes.map((scene, index) => {
+    const { max } = sceneRole(index, scenes.length);
+    const line = clampLineToWords(scene.line, max);
+    if (line !== String(scene.line || "").trim()) changed++;
+    return { ...scene, line };
+  });
+
+  let total = clamped.reduce((a, s) => a + wordCount(s.line), 0);
+  while (total > COUNTDOWN_MAX_TOTAL_WORDS) {
+    // Longest scene that still has a sentence to spare above its role minimum.
+    let pick = -1;
+    let pickWords = 0;
+    clamped.forEach((scene, index) => {
+      const { min } = sceneRole(index, clamped.length);
+      const words = wordCount(scene.line);
+      if (words <= min) return;
+      const sentences = String(scene.line).match(/[^.!?]+[.!?]+["')\]]?|[^.!?]+$/g) || [];
+      if (sentences.length < 2) return;
+      if (words > pickWords) { pick = index; pickWords = words; }
+    });
+    if (pick < 0) break;
+    const sentences = String(clamped[pick].line).match(/[^.!?]+[.!?]+["')\]]?|[^.!?]+$/g) || [];
+    const dropped = sentences.pop().trim();
+    const nextLine = sentences.join(" ").trim();
+    if (!nextLine || wordCount(nextLine) < sceneRole(pick, clamped.length).min) break;
+    clamped[pick] = { ...clamped[pick], line: nextLine };
+    changed++;
+    total -= wordCount(dropped);
+  }
+
+  const after = clamped.reduce((a, s) => a + wordCount(s.line), 0);
+  return { scenes: clamped, before, after, changed };
+}
+
 // --- Word floor + one expansion call (main approved 2026-12-10) -------------------------------
 // The first scheduled run (48422020127) got a 464-word script (about 21 words/scene) against a
 // prompt asking for 25-75, which is only 233s of narration against the 480s invariant. The
@@ -477,7 +544,20 @@ async function main() {
     console.warn(`Repeat repair: removed ${repair.removedSentences} duplicate sentence(s), dropped ${repair.removedScenes} empty scene(s) before build.`);
     scenes = repair.scenes;
   }
-  const totalWords = scenes.reduce((a, s) => a + wordCount(s.line), 0);
+  // Ceiling enforcement, before any clip is fetched: the model ignores the per-scene maxima, so
+  // the script is cut back to them here and refused outright if it is still too long.
+  const clamped = clampScenesToRoleMax(scenes);
+  if (clamped.changed) {
+    console.warn(`Clamped ${clamped.changed} scene(s) to their role maximum: ${clamped.before} -> ${clamped.after} words.`);
+  }
+  scenes = clamped.scenes;
+  const totalWords = clamped.after;
+  if (totalWords > COUNTDOWN_MAX_TOTAL_WORDS) {
+    throw new Error(
+      `Countdown script still ${totalWords} words after clamping to role maxima, over the ${COUNTDOWN_MAX_TOTAL_WORDS}-word ceiling - ` +
+        `refusing to build (about ${Math.round(totalWords / 2)}s of narration against ${TARGET_MIN_SECONDS}s). No clip was fetched.`
+    );
+  }
   console.log(`Script: ${scenes.length} scenes, ${totalWords} words.`);
 
   // 3) Build scenes: stock clip + narration + burned captions, same render path as the
@@ -561,6 +641,17 @@ async function main() {
   const finalMasterPath = path.join(BUILD_DIR, "final_mastered.mp4");
   await normalizeLoudness({ videoPath: uploadPath, outPath: finalMasterPath });
   uploadPath = finalMasterPath;
+
+  // The duration invariant, asserted on the assembled master itself rather than only on the sum of
+  // the per-scene estimates, and before the upload call. A video that fails here is never uploaded.
+  const masterSeconds = await probeDuration(finalMasterPath);
+  console.log(`Assembled master: ${masterSeconds.toFixed(1)}s against the ${TARGET_MIN_SECONDS}s invariant.`);
+  if (!(masterSeconds >= TARGET_MIN_SECONDS)) {
+    throw new Error(
+      `Duration invariant violated on the assembled master: ${masterSeconds.toFixed(1)}s under ${TARGET_MIN_SECONDS}s - ` +
+        `refusing to upload (scene estimate said ${Math.round(totalSeconds)}s).`
+    );
+  }
 
   // 6) Title, description, tags, localizations.
   const enTitle = format.title(monthName, year, genre);

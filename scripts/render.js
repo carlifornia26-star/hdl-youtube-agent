@@ -1,13 +1,43 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import path from "node:path";
+import os from "node:os";
 import fs from "node:fs/promises";
 import { exiftool } from "exiftool-vendored";
 
 const execFileAsync = promisify(execFile);
 const MAX_BUFFER = 64 * 1024 * 1024; // 64MB
-function run(cmd, args) {
-  return execFileAsync(cmd, args, { maxBuffer: MAX_BUFFER });
+
+// Linux caps a single argv entry at 128KB (MAX_ARG_STRLEN); over that, exec fails with E2BIG and no
+// useful message. Run 49098375507 died that way on 2026-12-13 after the countdown script came back
+// seven times too long. Filter graphs are the only arguments that can grow with content, so they are
+// moved into a script file when they get large, and anything else that large is refused by name.
+export const MAX_SPAWN_ARG_CHARS = 100_000;
+
+export async function prepareSpawnArgs(cmd, args, tmpDir = os.tmpdir()) {
+  const out = [...args];
+  for (let i = 0; i < out.length; i++) {
+    const a = String(out[i]);
+    if (a.length <= MAX_SPAWN_ARG_CHARS) continue;
+    const flag = out[i - 1];
+    if (flag === "-filter_complex" || flag === "-vf" || flag === "-filter_script") {
+      const scriptFlag = flag === "-filter_complex" ? "-filter_complex_script" : "-filter_script:v";
+      const file = path.join(tmpDir, `hdl-filter-${process.pid}-${i}.txt`);
+      await fs.writeFile(file, a);
+      out[i - 1] = scriptFlag;
+      out[i] = file;
+      console.warn(`spawn arg guard: ${a.length}-char filter graph written to ${scriptFlag} file instead of argv`);
+      continue;
+    }
+    throw new Error(
+      `spawn arg guard: argument ${i} to ${cmd} is ${a.length} chars, over the ${MAX_SPAWN_ARG_CHARS} cap - refusing to spawn rather than fail with E2BIG`
+    );
+  }
+  return out;
+}
+
+async function run(cmd, args) {
+  return execFileAsync(cmd, await prepareSpawnArgs(cmd, args), { maxBuffer: MAX_BUFFER });
 }
 
 export async function probeDuration(filePath) {
