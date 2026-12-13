@@ -203,7 +203,11 @@ export function buildCountdownScriptPrompt({
 // 2026-12-13 runs each failed with three consecutive 408s exactly two minutes apart, after
 // research had already succeeded. Splitting keeps each request to about half the output, and each
 // call logs its payload size and elapsed time so the next timeout is a number, not a surprise.
-export const COUNTDOWN_SCRIPT_CALL_MAX_TOKENS = 2200;
+// 3200, not 2200: the first split run (2026-12-13 08:38Z) proved the timeout is no longer the
+// binding constraint - call 1 returned 11 scenes in 31.5s against a 120s ceiling - but call 2 was
+// cut off at the 2200-token cap with "Unterminated string in JSON at position 10306". The cap has
+// to fit the chunk's words, not the other way round.
+export const COUNTDOWN_SCRIPT_CALL_MAX_TOKENS = 3200;
 export async function generateCountdownScript({ format, shows, genre, monthName, year, callModel = runWorkersAi }) {
   const chunks = [];
   for (let i = 0; i < shows.length; i += COUNTDOWN_SCRIPT_CHUNK_SHOWS) {
@@ -242,22 +246,39 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
       },
       required: ["scenes"],
     };
-    const startedAt = Date.now();
-    const result = await callModel(SCRIPT_MODEL, {
-      messages: [{ role: "user", content: prompt }],
-      max_tokens: COUNTDOWN_SCRIPT_CALL_MAX_TOKENS,
-      response_format: { type: "json_schema", json_schema: schema },
-    });
-    const elapsedMs = Date.now() - startedAt;
-    let scenes = result?.response;
-    if (typeof scenes === "string") scenes = JSON.parse(scenes);
-    if (scenes?.scenes) scenes = scenes.scenes;
-    if (!Array.isArray(scenes)) throw new Error("Countdown script: no scenes array in model output");
-    const parsed = scenes.map((s) => ({ line: String(s.line || "").trim(), visual: String(s.visual || "").trim() })).filter((s) => s.line);
-    console.log(
-      `Countdown script call ${index + 1}/${chunks.length}: prompt_chars=${prompt.length} max_tokens=${COUNTDOWN_SCRIPT_CALL_MAX_TOKENS} ` +
-        `scenes_requested=${sceneCount} scenes_returned=${parsed.length} elapsed_ms=${elapsedMs}`
-    );
+    // One retry per chunk, and only for a truncated or malformed response: the model's output
+    // length varies run to run, so a cut-off response is worth one more ask at the same budget.
+    // Timeouts and quota errors are not retried here - the caller's error path owns those.
+    let parsed = null;
+    for (let attempt = 1; attempt <= 2 && !parsed; attempt++) {
+      const startedAt = Date.now();
+      const result = await callModel(SCRIPT_MODEL, {
+        messages: [{ role: "user", content: prompt }],
+        max_tokens: COUNTDOWN_SCRIPT_CALL_MAX_TOKENS,
+        response_format: { type: "json_schema", json_schema: schema },
+      });
+      const elapsedMs = Date.now() - startedAt;
+      let scenes = result?.response;
+      let parseError = null;
+      try {
+        if (typeof scenes === "string") scenes = JSON.parse(scenes);
+        if (scenes?.scenes) scenes = scenes.scenes;
+        if (!Array.isArray(scenes)) throw new Error("no scenes array in model output");
+        parsed = scenes.map((s) => ({ line: String(s.line || "").trim(), visual: String(s.visual || "").trim() })).filter((s) => s.line);
+      } catch (err) {
+        parseError = err;
+        parsed = null;
+      }
+      console.log(
+        `Countdown script call ${index + 1}/${chunks.length} attempt ${attempt}: prompt_chars=${prompt.length} ` +
+          `max_tokens=${COUNTDOWN_SCRIPT_CALL_MAX_TOKENS} scenes_requested=${sceneCount} ` +
+          `scenes_returned=${parsed ? parsed.length : 0} elapsed_ms=${elapsedMs}` +
+          (parseError ? ` parse_error=${JSON.stringify(parseError.message).slice(0, 120)}` : "")
+      );
+      if (!parsed && attempt === 2) {
+        throw new Error(`Countdown script call ${index + 1}/${chunks.length} returned unusable JSON twice: ${parseError.message}`);
+      }
+    }
     all.push(...parsed);
   }
   return all;

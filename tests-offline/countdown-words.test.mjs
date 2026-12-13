@@ -124,7 +124,7 @@ test("the generator splits into bounded calls that fit the response timeout", as
   const out = await generateCountdownScript({ shows: tenShows(), format: { title: () => "T", brief: "b" }, genre: null, monthName: "December", year: 2026 });
   server.close();
   assert.equal(calls, 2, "ten shows split into two bounded calls");
-  for (const m of maxTokens) assert.equal(m, 2200, "each call asks for 2200 tokens, not 4500");
+  for (const m of maxTokens) assert.equal(m, 3200, "each call asks for 3200 tokens, not 4500");
   assert.match(prompts[0], /WORD BUDGET RULE/);
   assert.match(prompts[0], /1 intro, then TWO scenes per show/);
   assert.doesNotMatch(prompts[0], /1 outro/);
