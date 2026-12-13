@@ -102,14 +102,19 @@ test("generator prompt states sentence counts, hard per-scene minimums and a tot
   assert.equal(p.match(/Output exactly 22 scenes/)[0], "Output exactly 22 scenes");
 });
 
-test("the generator call asks for 4500 tokens and sends the budget prompt", async () => {
+test("the generator splits into bounded calls that fit the response timeout", async () => {
   process.env.CF_ACCOUNT_ID = "a"; process.env.CF_API_TOKEN = "t";
-  // every scene at its role minimum + 5, so the total clears the floor and nothing is short
-  const scenes = Array.from({ length: 22 }, (_, i) => { const { min, max } = sceneRole(i, 22); return { line: words(Math.min(max, min + 5)), visual: "v" }; });
-  let n = 0, maxTokens = 0, prompt = "";
+  let calls = 0; const maxTokens = []; const prompts = [];
   const server = http.createServer((req, res) => {
     let b = ""; req.on("data", (d) => (b += d)); req.on("end", () => {
-      n++; const j = JSON.parse(b); maxTokens = j.max_tokens; prompt = j.messages[0].content;
+      calls++; const j = JSON.parse(b); maxTokens.push(j.max_tokens); prompts.push(j.messages[0].content);
+      const want = j.response_format.json_schema.properties.scenes.maxItems;
+      // every scene at its role minimum + 5 for its position in the FULL 22-scene script
+      const scenes = Array.from({ length: want }, (_, k) => {
+        const globalIndex = calls === 1 ? k : 11 + k;
+        const { min, max } = sceneRole(globalIndex, 22);
+        return { line: words(Math.min(max, min + 5)), visual: "v" };
+      });
       res.setHeader("content-type", "application/json");
       res.end(JSON.stringify({ success: true, result: { response: { scenes }, usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } } }));
     });
@@ -118,9 +123,21 @@ test("the generator call asks for 4500 tokens and sends the budget prompt", asyn
   process.env.CF_AI_TEST_BASE_URL = `http://127.0.0.1:${server.address().port}`;
   const out = await generateCountdownScript({ shows: tenShows(), format: { title: () => "T", brief: "b" }, genre: null, monthName: "December", year: 2026 });
   server.close();
-  assert.equal(n, 1);
-  assert.equal(maxTokens, 4500);
-  assert.match(prompt, /WORD BUDGET RULE/);
+  assert.equal(calls, 2, "ten shows split into two bounded calls");
+  for (const m of maxTokens) assert.equal(m, 2200, "each call asks for 2200 tokens, not 4500");
+  assert.match(prompts[0], /WORD BUDGET RULE/);
+  assert.match(prompts[0], /1 intro, then TWO scenes per show/);
+  assert.doesNotMatch(prompts[0], /1 outro/);
+  assert.match(prompts[1], /then 1 outro/);
+  assert.doesNotMatch(prompts[1], /1 intro/);
   assert.equal(out.length, 22);
   assert.ok(!countdownNeedsExpansion(out), "a script at the instructed length needs no repair call");
+});
+
+test("the per-call prompt is bounded: summaries are trimmed and the payload stays small", () => {
+  const long = Array.from({ length: 10 }, (_, i) => ({ name: `Show${i}`, network: "Net", premiered: "2020-01-01", rating: 7, genres: ["Drama"], status: "Running", summary: "x".repeat(2000) }));
+  const p = buildCountdownScriptPrompt({ shows: long.slice(0, 5), format: { title: () => "T", brief: "b" }, genre: null, monthName: "December", year: 2026, includeIntro: true, includeOutro: false, rankStart: 10, targetWords: 475 });
+  assert.ok(p.length < 6000, `prompt must stay small, got ${p.length} chars`);
+  assert.match(p, /at least 475 words/);
+  assert.equal(p.match(/Output exactly 11 scenes/)[0], "Output exactly 11 scenes");
 });

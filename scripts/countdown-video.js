@@ -147,71 +147,120 @@ export function selectShows(format, pool, state) {
 // here. The total is 950 words (about 480s of narration at the measured ~2 words/s), so this
 // targets the intended runtime rather than lengthening the video.
 export const COUNTDOWN_SCRIPT_TARGET_WORDS = 950;
-export function buildCountdownScriptPrompt({ format, shows, genre, monthName, year }) {
+export const COUNTDOWN_SCRIPT_CHUNK_SHOWS = 5;
+
+export function buildCountdownScriptPrompt({
+  format,
+  shows,
+  genre,
+  monthName,
+  year,
+  includeIntro = true,
+  includeOutro = true,
+  rankStart = shows.length,
+  targetWords = COUNTDOWN_SCRIPT_TARGET_WORDS,
+}) {
+  // Each show's verified summary is trimmed: TVMaze summaries run to a thousand characters and
+  // ten of them pushed the request past the model's response timeout (two runs died on three
+  // consecutive 408s on 2026-12-12 and 2026-12-13). The facts the script needs are the name,
+  // network, premiere, rating, genres, status and the gist of the summary.
+  const SUMMARY_CHARS = 240;
   const showList = shows
     .map((s, i) => {
-      const rank = shows.length - i;
+      const rank = rankStart - i;
+      const summary = String(s.summary || "none").replace(/\s+/g, " ").slice(0, SUMMARY_CHARS);
       return `#${rank}: "${s.name}" (${s.network || "network unknown"}, premiered ${s.premiered || "unknown"}, ` +
         `TVMaze rating ${s.rating ?? "unrated"}, genres: ${s.genres.join("/") || "n/a"}, status: ${s.status || "?"})\n` +
-        `  Verified summary: ${s.summary || "none"}`;
+        `  Verified summary: ${summary}`;
     })
     .join("\n");
+  const sceneCount = (includeIntro ? 1 : 0) + shows.length * 2 + (includeOutro ? 1 : 0);
+  const shape = includeIntro
+    ? `1 intro, then TWO scenes per show (counting DOWN from #${rankStart} to #${rankStart - shows.length + 1})${includeOutro ? ", then 1 outro" : ""}`
+    : `TWO scenes per show (counting DOWN from #${rankStart} to #${rankStart - shows.length + 1})${includeOutro ? ", then 1 outro" : ""}`;
   return (
     `You write the narration for a faceless YouTube countdown video. TODAY'S VIDEO: ${format.title(monthName, year, genre)}.\n` +
     `Angle: ${format.brief}.\n\n` +
     `VERIFIED SHOW DATA (this is the entire factual basis - never invent facts, dates, ratings, networks or plot claims beyond it):\n${showList}\n\n` +
     `RULES:\n` +
-    `- Output exactly ${1 + shows.length * 2 + 1} scenes: 1 intro, then TWO scenes per show (counting DOWN from #${shows.length} to #1), then 1 outro.\n` +
-    `- WORD BUDGET RULE: each scene's line is written as full spoken sentences and MUST reach its minimum word count - count your words, because a short two-sentence scene fails this requirement. Together these ${1 + shows.length * 2 + 1} scenes MUST total at least ${COUNTDOWN_SCRIPT_TARGET_WORDS} words of spoken narration (about eight minutes read aloud).\n` +
-    `- Scene 1 (intro): 2-3 full sentences, 40-60 words, never under 40. A sharp hook about this countdown and exactly what the viewer gets. No greeting, no channel name.\n` +
+    `- Output exactly ${sceneCount} scenes: ${shape}.\n` +
+    `- WORD BUDGET RULE: each scene's line is written as full spoken sentences and MUST reach its minimum word count - count your words, because a short two-sentence scene fails this requirement. Together these ${sceneCount} scenes MUST total at least ${targetWords} words of spoken narration.\n` +
+    (includeIntro
+      ? `- Scene 1 (intro): 2-3 full sentences, 40-60 words, never under 40. A sharp hook about this countdown and exactly what the viewer gets. No greeting, no channel name.\n`
+      : "") +
     `- For each show, scene A (the rank reveal): 2 full sentences, 25-45 words, never under 25 - "#N. Show Name." and then one sentence on why it is worth watching. Scene B (why it earns the rank): 4-5 full sentences, 55-75 words, never under 55 - grounded ONLY in the verified summary/network/rating above, in your own words.\n` +
-    `- Final scene (outro): 2 sentences, 30-50 words, never under 30. Which of the ten to start with tonight, then a natural subscribe-for-the-next-countdown line. This is the ONLY scene that may ask for anything.\n` +
+    (includeOutro
+      ? `- Final scene (outro): 2 sentences, 30-50 words, never under 30. Which of the ten to start with tonight, then a natural subscribe-for-the-next-countdown line. This is the ONLY scene that may ask for anything.\n`
+      : "") +
     `- Never repeat a sentence or a 6+ word phrase across scenes. Never start two scenes the same way. Never mention any rank except in its own reveal scene.\n` +
     `- Each scene's "visual": a short, concrete, literally-filmable stock-footage query matching the show's GENRE AND MOOD (people, places, objects, atmosphere) - never the show's name, actors, or anything that would require copyrighted footage.\n` +
     `- Spoken-word English, present tense, no markdown, no stage directions.`
   );
 }
 
-export async function generateCountdownScript({ format, shows, genre, monthName, year }) {
-  const prompt = buildCountdownScriptPrompt({ format, shows, genre, monthName, year });
-  const schema = {
-    type: "object",
-    properties: {
-      scenes: {
-        type: "array",
-        minItems: 1 + shows.length * 2 + 1,
-        maxItems: 1 + shows.length * 2 + 1,
-        items: {
-          type: "object",
-          properties: {
-            line: { type: "string" },
-            visual: { type: "string" },
+// The script is generated in two (or more) calls rather than one. A single call asking for 22
+// scenes, ~1100 words and 22 visuals exceeded the model's response timeout: the 2026-12-12 and
+// 2026-12-13 runs each failed with three consecutive 408s exactly two minutes apart, after
+// research had already succeeded. Splitting keeps each request to about half the output, and each
+// call logs its payload size and elapsed time so the next timeout is a number, not a surprise.
+export const COUNTDOWN_SCRIPT_CALL_MAX_TOKENS = 2200;
+export async function generateCountdownScript({ format, shows, genre, monthName, year, callModel = runWorkersAi }) {
+  const chunks = [];
+  for (let i = 0; i < shows.length; i += COUNTDOWN_SCRIPT_CHUNK_SHOWS) {
+    chunks.push({ shows: shows.slice(i, i + COUNTDOWN_SCRIPT_CHUNK_SHOWS), rankStart: shows.length - i });
+  }
+  const perCallTarget = Math.ceil(COUNTDOWN_SCRIPT_TARGET_WORDS / chunks.length);
+  const all = [];
+  for (const [index, chunk] of chunks.entries()) {
+    const includeIntro = index === 0;
+    const includeOutro = index === chunks.length - 1;
+    const prompt = buildCountdownScriptPrompt({
+      format,
+      shows: chunk.shows,
+      genre,
+      monthName,
+      year,
+      includeIntro,
+      includeOutro,
+      rankStart: chunk.rankStart,
+      targetWords: perCallTarget,
+    });
+    const sceneCount = (includeIntro ? 1 : 0) + chunk.shows.length * 2 + (includeOutro ? 1 : 0);
+    const schema = {
+      type: "object",
+      properties: {
+        scenes: {
+          type: "array",
+          minItems: sceneCount,
+          maxItems: sceneCount,
+          items: {
+            type: "object",
+            properties: { line: { type: "string" }, visual: { type: "string" } },
+            required: ["line", "visual"],
           },
-          required: ["line", "visual"],
         },
       },
-    },
-    required: ["scenes"],
-  };
-  async function call(model) {
-    const result = await runWorkersAi(model, {
+      required: ["scenes"],
+    };
+    const startedAt = Date.now();
+    const result = await callModel(SCRIPT_MODEL, {
       messages: [{ role: "user", content: prompt }],
-      // 4500, not 3200: the word-budget prompt asks for ~950-1100 words, which with the JSON
-      // envelope and 22 visual fields sits close enough to 3200 to risk a truncated response.
-      // Same ceiling the teaser path uses on this model.
-      max_tokens: 4500,
+      max_tokens: COUNTDOWN_SCRIPT_CALL_MAX_TOKENS,
       response_format: { type: "json_schema", json_schema: schema },
     });
+    const elapsedMs = Date.now() - startedAt;
     let scenes = result?.response;
     if (typeof scenes === "string") scenes = JSON.parse(scenes);
     if (scenes?.scenes) scenes = scenes.scenes;
     if (!Array.isArray(scenes)) throw new Error("Countdown script: no scenes array in model output");
-    return scenes.map((s) => ({ line: String(s.line || "").trim(), visual: String(s.visual || "").trim() }))
-      .filter((s) => s.line);
+    const parsed = scenes.map((s) => ({ line: String(s.line || "").trim(), visual: String(s.visual || "").trim() })).filter((s) => s.line);
+    console.log(
+      `Countdown script call ${index + 1}/${chunks.length}: prompt_chars=${prompt.length} max_tokens=${COUNTDOWN_SCRIPT_CALL_MAX_TOKENS} ` +
+        `scenes_requested=${sceneCount} scenes_returned=${parsed.length} elapsed_ms=${elapsedMs}`
+    );
+    all.push(...parsed);
   }
-  // Quota exhaustion (429/4006) fails the run at once from runWorkersAi (main, 2026-12-09):
-  // the 8B retry is gone because it draws on the same empty pool.
-  return call(SCRIPT_MODEL);
+  return all;
 }
 
 // --- Word floor + one expansion call (main approved 2026-12-10) -------------------------------
