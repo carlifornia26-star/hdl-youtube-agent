@@ -1,6 +1,36 @@
 {
   "videos": [
     {
+      "video_id": "bqHEdXML5Hg",
+      "short_video_id": "sbZe3PzS4FY",
+      "book_slug": "pet-friendly",
+      "page_url": "https://highdefinitionlearning.pages.dev/pet-friendly",
+      "title": "Misjudging Basic Pet Needs",
+      "description": "Curious about responsible, modern pet care? Pet Friendly breaks it down.",
+      "thumbnail_url": "https://i.ytimg.com/vi/bqHEdXML5Hg/maxresdefault.jpg",
+      "thumbnail_variant": "A",
+      "thumbnail_bw": false,
+      "trend_term": null,
+      "trend_in_title": false,
+      "news_headline": null,
+      "script_format": "myth-bust",
+      "caption_style": "wide-orange",
+      "story_mode": "case-study",
+      "evidence": {
+        "type": "historical",
+        "source": "Archaeological and genetic dating of dog domestication",
+        "label": "VERIFIED FACT",
+        "url": null,
+        "alsoUrl": null
+      },
+      "claims_flagged": 0,
+      "duration_seconds": 381,
+      "duration_target_met": false,
+      "published_runtime_seconds": 381,
+      "topup_enabled": false,
+      "published_at": "2026-12-15T16:00:00Z"
+    },
+    {
       "video_id": "fm3iJKDJxTM",
       "short_video_id": "74af9aHeQRk",
       "book_slug": "pet-friendly",
@@ -1177,5 +1207,5 @@
       "published_at": "2026-09-16T12:53:44.752Z"
     }
   ],
-  "updated_at": "2026-12-13T02:26:33.907Z"
+  "updated_at": "2026-12-14T17:49:40.648Z"
 }
