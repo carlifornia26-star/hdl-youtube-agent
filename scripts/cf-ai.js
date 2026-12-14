@@ -1804,11 +1804,23 @@ function titleHasPhrase(title, phrase) {
   return norm(title).includes(norm(phrase));
 }
 
+// A title is displayed verbatim on the channel, so a template artefact in it is a public defect.
+// 2026-12-07 channel 4 shipped "}Traditional Pet Care Methods Meet Modern Best Practices{" - the
+// model echoed a brace-wrapped template and nothing between the model and the upload looked at the
+// characters. Strip wrappers and stray brackets here, once, for every generated title.
+export function sanitizeTitle(raw) {
+  let t = String(raw ?? "").replace(/\s+/g, " ");
+  t = t.replace(/^[\s\{\[\(<"'`]+/, "").replace(/[\}\]\)>'"`]+\s*$/, ""); // wrapper characters
+  t = t.replace(/[\{\}\[\]<>]/g, ""); // any bracket left inside the title
+  t = t.replace(/\s{2,}/g, " ").replace(/\s+([,.;:!?])/g, "$1").trim();
+  return t;
+}
+
 async function generateDistinctTitle({ label, buildPrompt, styleIdx, recentTitles, number = null, maxTokens, mustInclude = null }) {
   let title = "";
   for (let attempt = 0; attempt < 3; attempt++) {
     const idx = (styleIdx + attempt * 5) % TITLE_STYLES.length;
-    title = await requestTitle(buildPrompt(idx), maxTokens);
+    title = sanitizeTitle(await requestTitle(buildPrompt(idx), maxTokens));
     if (!title) throw new Error(`${label}: model returned no title`);
     if (mustInclude && !titleHasPhrase(title, mustInclude)) {
       console.warn(`${label}: "${title}" is missing the trending term "${mustInclude}", retrying (attempt ${attempt + 1}/3).`);
