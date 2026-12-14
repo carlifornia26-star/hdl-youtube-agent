@@ -1,5 +1,6 @@
 // Offline full-video-path validation harness (fixture run, network-disabled).
-// Mode "short": tiny scenes -> the 510s duration invariant must throw BEFORE any upload.
+// Mode "short": tiny scenes -> a short cut publishes (2026-12-14 decision) and logs DURATION
+// SHORTFALL before the upload, instead of throwing.
 // Mode "long":  ~12s scenes -> full path runs to a mocked publish with a real final.mp4.
 // Proves artifact/gate/editorial ordering under fixtures; says nothing about live model behavior.
 import { test, before, mock } from "node:test";
@@ -185,7 +186,7 @@ test(`offline full video path, ${MODE} fixtures`, { skip: MISSING_FIXTURES.lengt
   const manifestHasFixture = () => manifestFiles().some((f) => fs.readFileSync(path.join(RUN_DIR, f), "utf8").includes("fixturevid"));
   while (Date.now() < deadline) {
     const errs = logs.error.join("\n");
-    if (MODE === "short" && errs.includes("Duration invariant violated")) break;
+    if (MODE === "short" && (logs.warn.join("\n").includes("DURATION SHORTFALL") || manifestHasFixture())) break;
     if (MODE === "long" && (manifestHasFixture() || /Error/.test(errs))) break;
     if (MODE === "voiceless" && (errs.includes("holding the video and Short PRIVATE") || manifestHasFixture())) break;
     await new Promise((r) => setTimeout(r, 5000));
@@ -200,10 +201,12 @@ test(`offline full video path, ${MODE} fixtures`, { skip: MISSING_FIXTURES.lengt
   assert.deepEqual(blockedHosts.filter((h) => /huggingface|cdn-lfs|fish\.audio|api\.cloudflare/.test(h)), [], "no model/TTS/cloud network access during fixture run");
 
   if (MODE === "short") {
-    assert.match(errText, /Duration invariant violated/, "duration gate must throw");
-    assert.equal(scriptExitCode, 1, "script exits nonzero");
-    assert.equal(ytCalls.length, 0, `zero YouTube calls on the fail-closed path, got ${JSON.stringify(ytCalls)}`);
-    assert.equal(manifestFiles().length, 0, "no manifest entry written before the gate");
+    // 2026-12-14 (main's decision, after run 49191794620): a short cut publishes rather than
+    // failing, so the run must reach the upload calls and log the shortfall loudly.
+    assert.match(logs.warn.join("\n"), /DURATION SHORTFALL/, "the short cut logs its shortfall");
+    assert.equal(scriptExitCode, 0, "script exits zero on a short-but-publishable cut");
+    assert.ok(ytCalls.length > 0, `the short cut reaches the upload calls, got ${JSON.stringify(ytCalls)}`);
+    assert.ok(manifestFiles().length > 0, "the manifest records the published run");
     const scenes = fs.readdirSync(BUILD_DIR).filter((f) => /^scene_\d+\.mp4$/.test(f));
     assert.ok(scenes.length >= 30, `rendered scenes exist before the gate (got ${scenes.length})`);
     assert.ok(cfCalls.some((c) => c.kind === "scenes" && c.model.includes("70b")), "main script call observed (mocked 70B)");

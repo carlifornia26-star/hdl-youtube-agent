@@ -203,7 +203,16 @@ process.on("exit", () => {
 // Channel 2 runs in a lighter AI mode (owner asked for less AI use on channel 2, Sep 23):
 // news segment on the cheaper 8B model and only 1 top-up round.
 const LOW_AI_CHANNEL = CHANNEL_ID === "2";
-const MAX_TOPUP_ROUNDS = LOW_AI_CHANNEL ? 1 : 2; // was 4 — cut to stay inside the free Workers AI daily allowance; the 2+ min news segment now covers most of the runtime gap
+// Top-up is OFF (main's decision 2026-12-14, after run 49191794620). That run had a complete
+// 36-scene 883-word script, clips that passed the 1080p60 gate and a ~6-minute cut, then spent its
+// last neurons on the bonus round, hit 429/4006 and published nothing at all. A short video that
+// publishes beats a full-length one that does not. Flip TOPUP_ENABLED to true to bring it back;
+// when it comes back it stays non-fatal (a 429/4006 inside a round logs and skips).
+const TOPUP_ENABLED = false;
+const MAX_TOPUP_ROUNDS = TOPUP_ENABLED ? (LOW_AI_CHANNEL ? 1 : 2) : 0; // was 4 — cut to stay inside the free Workers AI daily allowance; the 2+ min news segment now covers most of the runtime gap
+// A short cut publishes instead of failing (main, 2026-12-14, reversing the 2026-11-03 rule).
+// Set ALLOW_SHORT_PUBLISH to false to restore the hard 510s refusal.
+const ALLOW_SHORT_PUBLISH = true;
 const TOPUP_SCENES_PER_ROUND = 10; // floor per round; each round is right-sized from the measured shortfall up to TOPUP_MAX_SCENES_PER_ROUND (owner review 2026-11-03)
 const TOPUP_MAX_SCENES_PER_ROUND = 30; // same call-count cap as before; a larger request uses more output tokens in that one call (max_tokens scales in cf-ai.js) - not zero-quota, just no extra calls. 24 -> 30 after production logs (2026-11-02) showed ch2 needs avg >= 6.62s/scene to clear 510s with 24, but measured 6.3-7.0s
 
@@ -907,7 +916,14 @@ async function main() {
     try {
       bonusScenes = await tryBonusRound();
     } catch (e) {
-      if (e?.quotaExhausted) throw e; // empty daily pool: fail the run now, no retry/next round
+      if (e?.quotaExhausted) {
+        // Non-fatal by design (main, 2026-12-14): a top-up must never be what loses the video.
+        console.warn(
+          `Top-up round ${topupRound} skipped, Workers AI pool exhausted - assembling at the runtime we already have:`,
+          e.message
+        );
+        break;
+      }
       // One bounded retry on hard generation failure (2026-11-10): the Nov 9 ch3 run lost
       // its only top-up round to a degenerate model response (unparseable whitespace),
       // leaving the cut 201s short with no second chance. One extra call, only on hard
@@ -916,7 +932,13 @@ async function main() {
       try {
         bonusScenes = await tryBonusRound();
       } catch (e2) {
-        if (e2?.quotaExhausted) throw e2;
+        if (e2?.quotaExhausted) {
+          console.warn(
+            `Top-up round ${topupRound} skipped on retry, Workers AI pool exhausted - assembling at the runtime we already have:`,
+            e2.message
+          );
+          break;
+        }
         // One hard-failed round must not forfeit the remaining round(s) (2026-11-12): the
         // Nov 12 ch3 run lost top-up round 1 of 2 to malformed model JSON and broke out,
         // so round 2 never ran and the cut failed the duration invariant at 334s. A failed
@@ -1066,12 +1088,21 @@ async function main() {
       (topupRound ? ` after ${topupRound} top-up round(s)` : "")
   );
   if (totalSeconds < TARGET_MIN_SECONDS) {
-    // Owner review (2026-11-03): the 8-minute invariant is load-bearing - a short video must
-    // NOT publish silently with just a log line. Recent manifests show it happening (multiple
-    // uploads at 194-388s). Fail the run loudly instead; nothing short reaches the channel.
-    throw new Error(
-      `Duration invariant violated: ${Math.round(totalSeconds)}s is under the ${TARGET_MIN_SECONDS}s (${(TARGET_MIN_SECONDS / 60).toFixed(1)}-minute) target after ${MAX_TOPUP_ROUNDS} top-up rounds - failing the run instead of publishing a short video.`
+    // Main's decision 2026-12-14 reverses the 2026-11-03 rule. With the top-up off and the free
+    // Workers AI allowance the binding constraint, failing here turned a finished video into no
+    // video (run 49191794620: complete script, clips gated, cut 165s short, nothing published).
+    // A short cut now publishes, loudly, and its runtime is recorded on the manifest.
+    console.warn(
+      `DURATION SHORTFALL: ${Math.round(totalSeconds)}s against the ${TARGET_MIN_SECONDS}s target, short by ` +
+        `${Math.round(TARGET_MIN_SECONDS - totalSeconds)}s. Top-up disabled, publishing at the runtime we have.`
     );
+    if (!ALLOW_SHORT_PUBLISH) {
+      throw new Error(
+        `Duration invariant violated: ${Math.round(totalSeconds)}s is under the ${TARGET_MIN_SECONDS}s (${(TARGET_MIN_SECONDS / 60).toFixed(1)}-minute) target after ${MAX_TOPUP_ROUNDS} top-up rounds - failing the run instead of publishing a short video.`
+      );
+    }
+  } else {
+    console.log(`Duration target met: ${Math.round(totalSeconds)}s against the ${TARGET_MIN_SECONDS}s target.`);
   }
 
   // Persist today's clip choices so tomorrow's (and future) runs avoid re-downloading the same
@@ -1427,6 +1458,20 @@ async function main() {
   } else {
     console.log("TAGS_ENABLED is false — uploading with no tags.");
   }
+
+  // 5c) The runtime we are actually about to publish, probed on the encoded master rather than
+  // only summed from the scenes (main asked for this number on every run, 2026-12-14).
+  let publishedSeconds = totalSeconds;
+  try {
+    publishedSeconds = await probeDuration(finalMasterPath);
+  } catch (e) {
+    console.warn("Final master duration probe failed, reporting the scene sum instead:", e.message);
+  }
+  console.log(
+    `PUBLISHED RUNTIME: ${publishedSeconds.toFixed(1)}s (${(publishedSeconds / 60).toFixed(2)} min) against the ` +
+      `${TARGET_MIN_SECONDS}s target` +
+      (publishedSeconds < TARGET_MIN_SECONDS ? ` - short by ${Math.round(TARGET_MIN_SECONDS - publishedSeconds)}s` : "")
+  );
 
   // 6) Upload video — rename to a keyword-bearing filename first (see renameForUpload above),
   // then embed container metadata (title/keywords/comment/language) into the renamed file.
@@ -2030,6 +2075,8 @@ async function main() {
       claims_flagged: claimFlags.length, // claims-lint result at ship time (see lint step above)
       duration_seconds: Math.round(totalSeconds),
       duration_target_met: totalSeconds >= TARGET_MIN_SECONDS,
+      published_runtime_seconds: Math.round(publishedSeconds),
+      topup_enabled: TOPUP_ENABLED,
       published_at: confirmedPublishAt,
     });
     console.log("videos-manifest.json updated.");
