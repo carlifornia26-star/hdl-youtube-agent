@@ -29,7 +29,13 @@ on:
     # publishes at a fixed UTC time year-round), so that whole DST mechanism is removed below —
     # one plain UTC cron per channel is now sufficient.
     - cron: "0 2 * * *"   # Teaser slot A - 02:00 UTC, rotating channel
-    - cron: "0 10 * * *"  # Teaser slot B - 10:00 UTC, rotating channel
+    # Slot B DISABLED 2026-12-14: two slots a day (slot A here plus the 18:00Z countdown).
+    # Three runs cost about 8,775 of the 10,000-neuron rolling allowance (measured per-run cost
+    # about 2,925 N), leaving 0.42 of a run of headroom, so one retry took out a later slot and the
+    # day could not recover: 9 published of 21 expected in the week to 13 December. Two runs a day
+    # leave 1.42 runs of slack, which is what makes 14 of 14 achievable.
+    # Not deleted: uncomment the cron line below to restore the third slot when the allowance changes.
+    # - cron: "0 10 * * *"  # Teaser slot B - 10:00 UTC, rotating channel (DISABLED 2026-12-14)
     # Channel 2 trigger — resumed. Translations restored 2026-11-06 (local Argos captions, zero neurons).
     # (third teaser slot removed 2026-12-11: three runs per trailing 24h, 8h apart)
     # Channel 3 trigger REMOVED 2026-12-09 (owner instruction, WhatsApp Dec 9 06:34 SAST):
