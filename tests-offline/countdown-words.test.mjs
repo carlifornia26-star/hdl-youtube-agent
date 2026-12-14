@@ -1,7 +1,7 @@
 // Countdown word floor + subject stock queries (pure functions, no network).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sceneRole, findShortScenes, countdownNeedsExpansion, genreStockQueries, COUNTDOWN_MIN_TOTAL_WORDS, COUNTDOWN_SCRIPT_TARGET_WORDS, buildCountdownScriptPrompt, generateCountdownScript } from "../scripts/countdown-video.js";
+import { sceneRole, findShortScenes, countdownNeedsExpansion, genreStockQueries, COUNTDOWN_MIN_TOTAL_WORDS, COUNTDOWN_SCRIPT_TARGET_WORDS, buildCountdownScriptPrompt, generateCountdownScript, countdownWordBand } from "../scripts/countdown-video.js";
 
 const words = (n) => Array.from({ length: n }, (_, i) => `w${i}`).join(" ");
 const script = (counts) => counts.map((n) => ({ line: words(n), visual: "v" }));
@@ -92,8 +92,11 @@ const tenShows = () => Array.from({ length: 10 }, (_, i) => ({ name: `Show${i}`,
 test("generator prompt states sentence counts, hard per-scene minimums and a total budget", () => {
   const p = buildCountdownScriptPrompt({ shows: tenShows(), format: { title: () => "T", brief: "b" }, genre: null, monthName: "December", year: 2026 });
   assert.match(p, /WORD BUDGET RULE/);
-  assert.ok(p.includes(`at least ${COUNTDOWN_SCRIPT_TARGET_WORDS} words`));
-  assert.match(p, /count your words/);
+  // The total is a band with a hard maximum, not an "at least" (main, 2026-12-14): the model wrote
+  // 2,290 words over 22 scenes because the old prompt only ever set a floor.
+  const band = countdownWordBand(10);
+  assert.ok(p.includes(`between ${band.min} and ${band.max} words`), `prompt states the band ${band.min}-${band.max}`);
+  assert.match(p, /Count each scene's words before you write the next one/);
   assert.match(p, /4-5 full sentences, 55-75 words, never under 55/);
   assert.match(p, /2 full sentences, 25-45 words, never under 25/);
   assert.match(p, /2-3 full sentences, 40-60 words, never under 40/);
@@ -139,6 +142,10 @@ test("the per-call prompt is bounded: summaries are trimmed and the payload stay
   const long = Array.from({ length: 10 }, (_, i) => ({ name: `Show${i}`, network: "Net", premiered: "2020-01-01", rating: 7, genres: ["Drama"], status: "Running", summary: "x".repeat(2000) }));
   const p = buildCountdownScriptPrompt({ shows: long.slice(0, 5), format: { title: () => "T", brief: "b" }, genre: null, monthName: "December", year: 2026, includeIntro: true, includeOutro: false, rankStart: 10, targetWords: 475 });
   assert.ok(p.length < 6000, `prompt must stay small, got ${p.length} chars`);
-  assert.match(p, /at least 475 words/);
+  const band = {
+    min: 40 + 5 * (25 + 55),
+    max: 60 + 5 * (45 + 75),
+  };
+  assert.ok(p.includes(`between ${band.min} and ${band.max} words`), `prompt states the band ${band.min}-${band.max}`);
   assert.equal(p.match(/Output exactly 11 scenes/)[0], "Output exactly 11 scenes");
 });
