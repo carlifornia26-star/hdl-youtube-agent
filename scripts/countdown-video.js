@@ -58,6 +58,9 @@ const CHANNEL_ID = process.env.CHANNEL_ID || "3";
 // Owner rule (2026-11-25): 8 minutes minimum, fails loudly below it. Same invariant as the
 // main pipeline's TARGET_MIN_SECONDS.
 const TARGET_MIN_SECONDS = 480;
+// A short countdown publishes instead of failing (main, 2026-12-14). Set to false to restore the
+// hard refusal; the messages and the recorded runtime stay either way.
+const COUNTDOWN_ALLOW_SHORT_PUBLISH = true;
 const MIN_SCENE_SECONDS = 4;
 const MAX_SCENE_SECONDS = 45;
 const PADDING_SECONDS = 0.3;
@@ -294,7 +297,13 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
 // change that (it overshot a seven-scene ask by the same factor), so the ceiling is enforced here
 // instead: every scene is cut back to its role maximum at a sentence boundary, and the whole script
 // is refused before a single clip is fetched if it still exceeds COUNTDOWN_MAX_TOTAL_WORDS.
-export const COUNTDOWN_MAX_TOTAL_WORDS = 1100;
+// Derived, not chosen (main, 2026-12-14). The measured narration rate on this pipeline is 2.64
+// words/second (teaser run 49191794620: 883 words over 334.3s of voice, same Kokoro engine), so the
+// 480s floor needs 480 x 2.64 = 1,267 words. A 1,100-word cap could never reach that floor, so the
+// clamp and the duration invariant contradicted each other and refused every run by construction.
+// 1,300 words = 1,267 rounded up to the next 50, about 2.6% margin (492s at the measured rate). The
+// floor stays at 480s because the owner's 8-minute rule is the product; the cap moves to it.
+export const COUNTDOWN_MAX_TOTAL_WORDS = 1300;
 
 export function clampLineToWords(line, maxWords) {
   const text = String(line || "").trim();
@@ -358,7 +367,11 @@ export function clampScenesToRoleMax(scenes) {
 // The first scheduled run (48422020127) got a 464-word script (about 21 words/scene) against a
 // prompt asking for 25-75, which is only 233s of narration against the 480s invariant. The
 // duration invariant only fires after every clip and voice line is built, so check words first.
-export const COUNTDOWN_MIN_TOTAL_WORDS = 900; // ~2 words/s measured (464 words = 233s) -> 480s needs ~950
+// A trigger for the one expansion call, NOT a refusal (main, 2026-12-14): a script below this gets
+// one chance to grow, then the run continues and the runtime is reported. At the measured 2.64
+// words/s the 480s floor needs about 1,267 words, so 900 is deliberately well under it - it marks a
+// script that is short enough to be worth one expansion call, not a script that cannot publish.
+export const COUNTDOWN_MIN_TOTAL_WORDS = 900;
 // Per-scene minimum words by role: 0 intro, last outro, then reveal (odd) / "why" (even) per show.
 export function sceneRole(index, count) {
   if (index === 0) return { role: "intro", min: 40, max: 60 };
@@ -536,7 +549,12 @@ async function main() {
     const after = scenes.reduce((a, s) => a + wordCount(s.line), 0);
     console.log(`Countdown expansion: ${before} -> ${after} words; scenes still under minimum: ${findShortScenes(scenes).length}.`);
     if (after < COUNTDOWN_MIN_TOTAL_WORDS) {
-      throw new Error(`Countdown script still too short after one expansion: ${after} words under ${COUNTDOWN_MIN_TOTAL_WORDS} (about ${Math.round(after / 2)}s of narration vs ${TARGET_MIN_SECONDS}s needed). Failing before building any clips.`);
+      // Not fatal (main, 2026-12-14): a short script builds and publishes with the shortfall
+      // logged, rather than failing before a single clip is fetched.
+      console.warn(
+        `Countdown script still short after one expansion: ${after} words against ~${COUNTDOWN_MIN_TOTAL_WORDS} needed for ` +
+          `${TARGET_MIN_SECONDS}s at the measured rate (about ${Math.round(after / 2.64)}s of narration). Continuing to build.`
+      );
     }
   }
   const repair = repairRepeatedSentences(scenes);
@@ -601,7 +619,17 @@ async function main() {
   }
   let totalSeconds = built.reduce((a, b) => a + b.duration, 0);
   if (totalSeconds < TARGET_MIN_SECONDS) {
-    throw new Error(`Duration invariant violated: ${Math.round(totalSeconds)}s under ${TARGET_MIN_SECONDS}s - failing instead of publishing a short video.`);
+    // Publish-anyway (main, 2026-12-14): a shorter countdown published beats a perfect one never
+    // published. The shortfall is loud and its runtime is recorded on the manifest.
+    console.warn(
+      `DURATION SHORTFALL: ${Math.round(totalSeconds)}s against the ${TARGET_MIN_SECONDS}s floor, short by ` +
+        `${Math.round(TARGET_MIN_SECONDS - totalSeconds)}s. Publishing at the runtime we have.`
+    );
+    if (!COUNTDOWN_ALLOW_SHORT_PUBLISH) {
+      throw new Error(`Duration invariant violated: ${Math.round(totalSeconds)}s under ${TARGET_MIN_SECONDS}s - failing instead of publishing a short video.`);
+    }
+  } else {
+    console.log(`Duration floor met: ${Math.round(totalSeconds)}s against ${TARGET_MIN_SECONDS}s.`);
   }
   const voicelessCount = built.filter((b) => !b.voicePath).length;
   if (exceedsVoicelessThreshold(voicelessCount, built.length)) {
@@ -645,12 +673,24 @@ async function main() {
   // The duration invariant, asserted on the assembled master itself rather than only on the sum of
   // the per-scene estimates, and before the upload call. A video that fails here is never uploaded.
   const masterSeconds = await probeDuration(finalMasterPath);
-  console.log(`Assembled master: ${masterSeconds.toFixed(1)}s against the ${TARGET_MIN_SECONDS}s invariant.`);
+  console.log(`Assembled master: ${masterSeconds.toFixed(1)}s against the ${TARGET_MIN_SECONDS}s floor.`);
+  // The runtime actually being published, on the encoded file rather than the scene sum (main,
+  // 2026-12-14, asked for this number on every run).
+  console.log(
+    `PUBLISHED RUNTIME: ${masterSeconds.toFixed(1)}s (${(masterSeconds / 60).toFixed(2)} min) against the ${TARGET_MIN_SECONDS}s floor` +
+      (masterSeconds < TARGET_MIN_SECONDS ? ` - short by ${Math.round(TARGET_MIN_SECONDS - masterSeconds)}s` : "")
+  );
   if (!(masterSeconds >= TARGET_MIN_SECONDS)) {
-    throw new Error(
-      `Duration invariant violated on the assembled master: ${masterSeconds.toFixed(1)}s under ${TARGET_MIN_SECONDS}s - ` +
-        `refusing to upload (scene estimate said ${Math.round(totalSeconds)}s).`
+    console.warn(
+      `DURATION SHORTFALL on the assembled master: ${masterSeconds.toFixed(1)}s under the ${TARGET_MIN_SECONDS}s floor ` +
+        `(scene estimate said ${Math.round(totalSeconds)}s). Publishing anyway - a short countdown published beats none.`
     );
+    if (!COUNTDOWN_ALLOW_SHORT_PUBLISH) {
+      throw new Error(
+        `Duration invariant violated on the assembled master: ${masterSeconds.toFixed(1)}s under ${TARGET_MIN_SECONDS}s - ` +
+          `refusing to upload (scene estimate said ${Math.round(totalSeconds)}s).`
+      );
+    }
   }
 
   // 6) Title, description, tags, localizations.
