@@ -159,6 +159,79 @@ async function synthesizeVoiceFishAudio(text, outPath) {
   });
 }
 
+// --- Piper (local, free, ONNX) — the narration engine for every non-English rotation day -------
+// Kokoro stays the English narrator (unchanged). Kokoro's multilingual voices are unusable in this
+// library: kokoro-js 1.2.1 phonemizes only English, so non-English text is converted with the
+// English G2P and rendered wrong (measured 2026-12-14: Spanish transcribed as gibberish detected
+// Latin 0.46, Chinese as an English loop, Hindi as 0.6s of clipped near-silence). Piper carries its
+// own per-language espeak-ng phonemisation and round-tripped cleanly for all seven languages below
+// (ASR detected each at 0.99-1.00 with a faithful transcript).
+//
+// Models are ~63MB each and are downloaded once per run by the workflow step into PIPER_MODELS_DIR
+// (default /tmp/piper-voices). Only the day's language is needed. piper-tts (Python) must be
+// installed; onnxruntime is already present for Kokoro.
+export const PIPER_LANG_VOICES = {
+  ar: "ar_JO-kareem-medium", // Modern Standard Arabic, male
+  es: "es_ES-davefx-medium", // Spanish (Spain), male
+  fr: "fr_FR-siwis-medium", // French, female
+  hi: "hi_IN-pratham-medium", // Hindi, male
+  pt: "pt_BR-faber-medium", // Portuguese (Brazil), male
+  ru: "ru_RU-irina-medium", // Russian, female
+  zh: "zh_CN-huayan-medium", // Chinese Simplified, female
+};
+// Arabic and Russian come out of Piper at full scale (sample peak 1.000). Trim at synthesis so the
+// mixed master starts from headroom instead of relying on loudness normalisation later.
+const PIPER_TRIM_DB = { ar: -3, ru: -3 };
+
+export function piperVoiceForLanguage(lang) {
+  return PIPER_LANG_VOICES[lang] ? `piper:${PIPER_LANG_VOICES[lang]}` : null;
+}
+
+async function synthesizeVoicePiper(text, outPath, voiceId) {
+  const dir = process.env.PIPER_MODELS_DIR || "/tmp/piper-voices";
+  const model = `${dir}/${voiceId}.onnx`;
+  try {
+    await fs.access(model);
+  } catch {
+    throw new Error(
+      `Piper voice model missing: ${model}. The workflow step must download ` +
+        `https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/<lang>/<locale>/<voice>/<quality>/${voiceId}.onnx before the run.`
+    );
+  }
+  const py = [
+    "import sys, wave",
+    "from piper import PiperVoice",
+    "v = PiperVoice.load(sys.argv[1])",
+    "w = wave.open(sys.argv[2], 'wb')",
+    "v.synthesize_wav(sys.argv[3], w)",
+    "w.close()",
+  ].join("\n");
+  const { execFile } = await import("node:child_process");
+  await new Promise((resolve, reject) => {
+    execFile("python3", ["-c", py, model, outPath, text], { maxBuffer: 10 * 1024 * 1024 }, (err, _o, stderr) => {
+      if (err) reject(new Error(`Piper failed: ${String(stderr || err.message).slice(0, 300)}`));
+      else resolve();
+    });
+  });
+  const lang = Object.keys(PIPER_LANG_VOICES).find((k) => PIPER_LANG_VOICES[k] === voiceId);
+  const trim = PIPER_TRIM_DB[lang];
+  const { execFile: ef } = await import("node:child_process");
+  const args = trim
+    ? ["-y", "-v", "error", "-i", outPath, "-af", `volume=${trim}dB`, `${outPath}.trim.wav`]
+    : ["-v", "error", "-i", outPath, "-f", "null", "-"];
+  await new Promise((resolve, reject) => {
+    ef("ffmpeg", args, (err, _o, stderr) => (err ? reject(new Error(`Piper post-processing failed: ${String(stderr).slice(0, 200)}`)) : resolve()));
+  });
+  if (trim) await fs.rename(`${outPath}.trim.wav`, outPath);
+  const probe = await new Promise((resolve, reject) => {
+    ef("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", outPath], (err, stdout) =>
+      err ? reject(new Error(`Piper duration probe failed`)) : resolve(Number(String(stdout).trim()))
+    );
+  });
+  if (!(probe > 0)) throw new Error(`Piper produced no audio for ${voiceId} (${probe}s)`);
+  return outPath;
+}
+
 // --- Public entry point -------------------------------------------------------------------
 // Synthesizes `text` to speech and writes an audio file to `outPath`, using `voice` (a Kokoro
 // voice id — see VOICE_POOL above) for every call. Callers should compute the voice ONCE per
@@ -190,6 +263,14 @@ function prepareNarrationText(text) {
 let engineAnnounced = false; // logs which engine narrated the video exactly once per run, not once per scene
 export async function synthesizeVoice(rawText, outPath, voice = pickTodaysVoice()) {
   const text = prepareNarrationText(rawText);
+  if (String(voice).startsWith("piper:")) {
+    const result = await withRetry("Piper TTS (local)", () => synthesizeVoicePiper(text, outPath, String(voice).slice(6)), 2, 1000);
+    if (!engineAnnounced) {
+      console.log("Narration engine: Piper (local, free).");
+      engineAnnounced = true;
+    }
+    return result;
+  }
   try {
     const result = await withRetry("Kokoro TTS (local)", () => synthesizeVoiceKokoro(text, outPath, voice), 2, 1000);
     if (!engineAnnounced) {
