@@ -79,10 +79,20 @@ async function main() {
   });
   console.log(`UPDATE RESPONSE TITLE: ${JSON.stringify(updated.data?.snippet?.title ?? null)}`);
 
-  const after = await youtube.videos.list({ part: ["snippet", "status"], id: [videoId] });
-  const a = (after.data.items || [])[0];
-  if (!a) fail("readback returned no video");
-  const afterTitle = a.snippet?.title || "";
+  // YouTube's own readback can lag the accepted update by a few seconds, so poll briefly instead of
+  // declaring failure on the first stale response. The update call above already returned the new
+  // title; this loop is what confirms it stuck.
+  let a = null;
+  let afterTitle = "";
+  for (let attempt = 1; attempt <= 8; attempt++) {
+    const after = await youtube.videos.list({ part: ["snippet", "status"], id: [videoId] });
+    a = (after.data.items || [])[0];
+    if (!a) fail("readback returned no video");
+    afterTitle = a.snippet?.title || "";
+    if (afterTitle === newTitle) break;
+    console.log(`readback stale on attempt ${attempt}: ${JSON.stringify(afterTitle)}; retrying in 5s`);
+    await new Promise((r) => setTimeout(r, 5000));
+  }
   const afterDescLen = (a.snippet?.description || "").length;
 
   console.log(`AFTER TITLE: ${JSON.stringify(afterTitle)}`);
