@@ -94,15 +94,17 @@ test("generator prompt states sentence counts, hard per-scene minimums and a tot
   assert.match(p, /WORD BUDGET RULE/);
   // The total is a band with a hard maximum, not an "at least" (main, 2026-12-14): the model wrote
   // 2,290 words over 22 scenes because the old prompt only ever set a floor.
-  const band = countdownWordBand(10);
-  assert.ok(p.includes(`between ${band.min} and ${band.max} words`), `prompt states the band ${band.min}-${band.max}`);
+  // Ten shows at three scenes each: the call's band is its share of the floor, 5 per cent over the
+  // minimums, not the sum of the per-scene maxima (main, 2026-12-14).
+  const callMin = 40 + 10 * (25 + 55 + 40) + 30;
+  assert.ok(p.includes(`between ${callMin} and ${Math.round(callMin * 1.05)} words`), `prompt states the band ${callMin}-${Math.round(callMin * 1.05)}`);
   assert.match(p, /Count each scene's words before you write the next one/);
   assert.match(p, /4-5 full sentences, 55-75 words, never under 55/);
   assert.match(p, /2 full sentences, 25-45 words, never under 25/);
   assert.match(p, /2-3 full sentences, 40-60 words, never under 40/);
   assert.match(p, /2 sentences, 30-50 words, never under 30/);
   assert.ok(!/one punchy hook line/.test(p), "the brevity framing that undershot on both scheduled runs is gone");
-  assert.equal(p.match(/Output exactly 22 scenes/)[0], "Output exactly 22 scenes");
+  assert.equal(p.match(/Output exactly 32 scenes/)[0], "Output exactly 32 scenes");
 });
 
 test("the generator splits into bounded calls that fit the response timeout", async () => {
@@ -114,7 +116,7 @@ test("the generator splits into bounded calls that fit the response timeout", as
       const want = j.response_format.json_schema.properties.scenes.maxItems;
       // every scene at its role minimum + 5 for its position in the FULL 22-scene script
       const scenes = Array.from({ length: want }, (_, k) => {
-        const { min, max } = sceneRole(offset + k, 22);
+        const { min, max } = sceneRole(offset + k, 32);
         return { line: words(Math.min(max, min + 5)), visual: "v" };
       });
       offset += want;
@@ -129,12 +131,12 @@ test("the generator splits into bounded calls that fit the response timeout", as
   assert.equal(calls, 4, "ten shows split into four bounded calls of three shows each");
   for (const m of maxTokens) assert.equal(m, 3200, "each call asks for 3200 tokens, not 4500");
   assert.match(prompts[0], /WORD BUDGET RULE/);
-  assert.match(prompts[0], /1 intro, then TWO scenes per show/);
+  assert.match(prompts[0], /1 intro, then THREE scenes per show/);
   assert.doesNotMatch(prompts[0], /1 outro/);
   assert.match(prompts[3], /then 1 outro/);
   assert.doesNotMatch(prompts[3], /1 intro/);
   for (const p of prompts) assert.match(p, /"visual": 2-4 words only/);
-  assert.equal(out.length, 22);
+  assert.equal(out.length, 32);
   assert.ok(!countdownNeedsExpansion(out), "a script at the instructed length needs no repair call");
 });
 
@@ -142,10 +144,7 @@ test("the per-call prompt is bounded: summaries are trimmed and the payload stay
   const long = Array.from({ length: 10 }, (_, i) => ({ name: `Show${i}`, network: "Net", premiered: "2020-01-01", rating: 7, genres: ["Drama"], status: "Running", summary: "x".repeat(2000) }));
   const p = buildCountdownScriptPrompt({ shows: long.slice(0, 5), format: { title: () => "T", brief: "b" }, genre: null, monthName: "December", year: 2026, includeIntro: true, includeOutro: false, rankStart: 10, targetWords: 475 });
   assert.ok(p.length < 6000, `prompt must stay small, got ${p.length} chars`);
-  const band = {
-    min: 40 + 5 * (25 + 55),
-    max: 60 + 5 * (45 + 75),
-  };
-  assert.ok(p.includes(`between ${band.min} and ${band.max} words`), `prompt states the band ${band.min}-${band.max}`);
-  assert.equal(p.match(/Output exactly 11 scenes/)[0], "Output exactly 11 scenes");
+  const callMin = 40 + 5 * (25 + 55 + 40);
+  assert.ok(p.includes(`between ${callMin} and ${Math.round(callMin * 1.05)} words`), `prompt states the band ${callMin}-${Math.round(callMin * 1.05)}`);
+  assert.equal(p.match(/Output exactly 16 scenes/)[0], "Output exactly 16 scenes");
 });

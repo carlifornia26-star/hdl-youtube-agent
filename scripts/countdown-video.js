@@ -59,59 +59,90 @@ const CHANNEL_ID = process.env.CHANNEL_ID || "3";
 // main pipeline's TARGET_MIN_SECONDS.
 const TARGET_MIN_SECONDS = 480;
 
-// --- Deriving the scene count from the floor (main, 2026-12-14) ------------------------------
+// --- Deriving the scene shape from the floor (main, 2026-12-14) -------------------------------
 // Three numbers used to be kept in agreement by hand: the 480s floor, the word ceiling, and a
-// hard-coded 10 shows (22 scenes). They disagreed. Countdown run 49234591252 asked for 22 scenes,
-// the model returned 2,290 words, the per-role maxima cut that to 852, and the master came out at
-// 318s against the 480s floor - a script that could not reach the floor whatever the total ceiling
-// said. So the scene count is derived here from the floor instead, and the floor is the only input:
-// change the floor or the measured narration rate and the show count moves with it.
+// hard-coded ten shows with two scenes each. They disagreed. Countdown run 49234591252 asked for 22
+// scenes, the model returned 2,290 words, the per-role maxima cut that to 852, and the master came
+// out at 318s against the 480s floor.
+//
+// The SHOW COUNT is the format and stays at ten (main, 2026-12-14): a countdown channel whose list
+// length changes whenever the floor or the narration rate moves is not a format, it is whatever the
+// arithmetic produced that week, and the description, tag, outro and thumbnails would all have to
+// move with it. So what is derived here is the number of SCENES PER SHOW. Change the floor or the
+// measured rate and that is the number that moves.
 //
 // Which per-scene number to divide by matters. Dividing the target words by the per-role MAXIMA
-// gives 21 shows, which is what just failed: the model treats a maximum as a suggestion and a
-// minimum as a requirement, so the maxima are the number the script does not respect. The minima
-// are. Deriving from the minima therefore guarantees the floor even on a script that never grows
-// past its minimums, and the maxima bound the other end: the clamp trims the total to
-// COUNTDOWN_MAX_TOTAL_WORDS when the model writes long.
+// gives 21 shows at two scenes each, which is today's failing configuration reached another way:
+// the model treats a maximum as a suggestion and a minimum as a requirement. The minima are what a
+// script can be relied on to reach, so the derivation uses them: the smallest number of scenes per
+// show whose minimums still cover the floor. At 480s that is three scenes per show, 32 scenes in
+// all, minimums summing to 1,270 words against the 1,268 the floor needs.
 export const NARRATION_WORDS_PER_SECOND = 2.64; // measured: teaser run 49191794620, 883 words / 334.3s
+
+export const COUNTDOWN_SHOWS = 10;
 
 export const COUNTDOWN_ROLE_WORDS = {
   intro: { min: 40, max: 60 },
   reveal: { min: 25, max: 45 },
   why: { min: 55, max: 75 },
+  detail: { min: 40, max: 80 },
   outro: { min: 30, max: 50 },
 };
+
+// The scenes a single show carries, in order. Two is the old shape (reveal, why); the third is what
+// the floor needs at ten shows. A fourth role would only be reached if the floor grew by half again,
+// and the loop below would then pick it up.
+export const COUNTDOWN_SHOW_SCENE_ROLES = ["reveal", "why", "detail"];
 
 export function countdownFloorWords(floorSeconds = TARGET_MIN_SECONDS) {
   return Math.ceil(floorSeconds * NARRATION_WORDS_PER_SECOND);
 }
 
-// Shows needed so that a script written entirely at its role MINIMUMS still reaches the floor.
-export function requiredCountdownShows(floorSeconds = TARGET_MIN_SECONDS) {
+export function scenesPerShowMinimum(k) {
+  return COUNTDOWN_SHOW_SCENE_ROLES.slice(0, k).reduce((a, role) => a + COUNTDOWN_ROLE_WORDS[role].min, 0);
+}
+
+export function scenesPerShowMaximum(k) {
+  return COUNTDOWN_SHOW_SCENE_ROLES.slice(0, k).reduce((a, role) => a + COUNTDOWN_ROLE_WORDS[role].max, 0);
+}
+
+// Smallest scenes-per-show whose minimums still cover the floor at the fixed show count.
+export function requiredScenesPerShow(floorSeconds = TARGET_MIN_SECONDS) {
   const words = countdownFloorWords(floorSeconds);
-  const perShowMin = COUNTDOWN_ROLE_WORDS.reveal.min + COUNTDOWN_ROLE_WORDS.why.min;
   const fixedMin = COUNTDOWN_ROLE_WORDS.intro.min + COUNTDOWN_ROLE_WORDS.outro.min;
-  return Math.max(1, Math.ceil((words - fixedMin) / perShowMin));
+  for (let k = 1; k <= COUNTDOWN_SHOW_SCENE_ROLES.length; k++) {
+    if (COUNTDOWN_SHOWS * scenesPerShowMinimum(k) + fixedMin >= words) return k;
+  }
+  return COUNTDOWN_SHOW_SCENE_ROLES.length;
 }
 
-export function countdownScenesForShows(showsCount) {
-  return showsCount * 2 + 2; // one intro, two scenes per show, one outro
+// Whether the roles available can cover a given floor at the fixed show count. At ten shows and the
+// three roles above, the minimums reach 1,270 words, about 481s: a substantially longer floor needs a
+// fourth role with its own range, and the run says so instead of quietly publishing short.
+export function countdownFloorReachable(floorSeconds = TARGET_MIN_SECONDS) {
+  const fixedMin = COUNTDOWN_ROLE_WORDS.intro.min + COUNTDOWN_ROLE_WORDS.outro.min;
+  const best = COUNTDOWN_SHOWS * scenesPerShowMinimum(COUNTDOWN_SHOW_SCENE_ROLES.length) + fixedMin;
+  return best >= countdownFloorWords(floorSeconds);
 }
 
-export function countdownWordBand(showsCount) {
-  const fixedMin = COUNTDOWN_ROLE_WORDS.intro.min + COUNTDOWN_ROLE_WORDS.outro.min;
-  const fixedMax = COUNTDOWN_ROLE_WORDS.intro.max + COUNTDOWN_ROLE_WORDS.outro.max;
-  const perShowMin = COUNTDOWN_ROLE_WORDS.reveal.min + COUNTDOWN_ROLE_WORDS.why.min;
-  const perShowMax = COUNTDOWN_ROLE_WORDS.reveal.max + COUNTDOWN_ROLE_WORDS.why.max;
-  return { min: fixedMin + showsCount * perShowMin, max: fixedMax + showsCount * perShowMax };
+export function countdownScenesForShows(showsCount = COUNTDOWN_SHOWS, perShow = requiredScenesPerShow()) {
+  return showsCount * perShow + 2; // one intro, perShow scenes per show, one outro
+}
+
+export function countdownWordBand(showsCount = COUNTDOWN_SHOWS, perShow = requiredScenesPerShow()) {
+  return {
+    min: COUNTDOWN_ROLE_WORDS.intro.min + showsCount * scenesPerShowMinimum(perShow) + COUNTDOWN_ROLE_WORDS.outro.min,
+    max: COUNTDOWN_ROLE_WORDS.intro.max + showsCount * scenesPerShowMaximum(perShow) + COUNTDOWN_ROLE_WORDS.outro.max,
+  };
 }
 
 // The expansion trigger, derived for the scene count actually in hand rather than a flat 900.
 export function countdownMinWordsForScenes(sceneCount) {
   if (!Number.isFinite(sceneCount) || sceneCount < 2) return 900;
-  const shows = Math.floor((sceneCount - 2) / 2);
-  return countdownWordBand(shows).min;
+  const perShow = Math.max(1, Math.round((sceneCount - 2) / COUNTDOWN_SHOWS));
+  return countdownWordBand(COUNTDOWN_SHOWS, perShow).min;
 }
+
 // A short countdown publishes instead of failing (main, 2026-12-14). Set to false to restore the
 // hard refusal; the messages and the recorded runtime stay either way.
 const COUNTDOWN_ALLOW_SHORT_PUBLISH = true;
@@ -173,7 +204,7 @@ export function pickFormat(state) {
 // history (a show already featured in the last 20 videos is skipped while alternatives exist).
 export function selectShows(format, pool, state) {
   const recent = new Set(state.usedSeries.slice(-200).map((s) => s.toLowerCase()));
-  const wanted = requiredCountdownShows();
+  const wanted = COUNTDOWN_SHOWS;
   let candidates = pool.filter((s) => !recent.has(s.name.toLowerCase()));
   if (candidates.length < wanted) candidates = pool; // relax: better a repeat than a short list
   if (format.id === "genre-spotlight") {
@@ -191,13 +222,15 @@ export function selectShows(format, pool, state) {
   // Fewer verified shows than the floor needs: take the whole pool and say so, so a short master is
   // explained by the pool size rather than blamed on the script.
   if (candidates.length < wanted) {
-    console.warn(`Countdown pool has ${candidates.length} verified shows, ${wanted} needed to reach the ${TARGET_MIN_SECONDS}s floor at the measured rate.`);
+    console.warn(
+      `Countdown pool has ${candidates.length} verified shows against the ${wanted} the format needs; the list will be short and the runtime with it.`
+    );
   }
   return { shows: candidates.slice(0, wanted), genre: null };
 }
 
-// One JSON-schema call builds the whole script: intro, two scenes per show (rank reveal,
-// then the "why it earns the spot" detail), outro. Rank counts DOWN from 10 to 1 - the
+// One JSON-schema call builds the whole script: intro, the derived number of scenes per show (rank
+// reveal, why it earns the spot, the detail), outro. Rank counts DOWN from 10 to 1 - the
 // verified pool order (rating-desc) is the ranking; the model writes the words, not the facts.
 // The prompt the generator actually gets. Exported so the word-budget rules can be tested
 // offline without a model call.
@@ -211,7 +244,7 @@ export function selectShows(format, pool, state) {
 // targets the intended runtime rather than lengthening the video.
 // Derived, not chosen: the minimum words a full countdown at the required show count needs. Kept
 // exported because the prompt tests use it; the live path computes its own per-call band.
-export const COUNTDOWN_SCRIPT_TARGET_WORDS = countdownWordBand(requiredCountdownShows()).min;
+export const COUNTDOWN_SCRIPT_TARGET_WORDS = countdownWordBand().min;
 // Three shows per call, not five. At five (11 scenes) the model's output varied between about
 // 10k and 16k characters for the same ask and truncated at whatever cap was set - the cap was never
 // what bounded it. Seven scenes is roughly half of the one response that did come back clean.
@@ -242,17 +275,23 @@ export function buildCountdownScriptPrompt({
         `  Verified summary: ${summary}`;
     })
     .join("\n");
-  const sceneCount = (includeIntro ? 1 : 0) + shows.length * 2 + (includeOutro ? 1 : 0);
+  const sceneCount = (includeIntro ? 1 : 0) + shows.length * requiredScenesPerShow() + (includeOutro ? 1 : 0);
   // The band this call must land inside, from the same role table the clamp uses. Stated in the
   // prompt because the model wrote 2,290 words over 22 scenes against maxima totalling 852: the old
   // text only ever said "at least", so there was no upper bound to write to.
-  const band = {
-    min: (includeIntro ? COUNTDOWN_ROLE_WORDS.intro.min : 0) + shows.length * (COUNTDOWN_ROLE_WORDS.reveal.min + COUNTDOWN_ROLE_WORDS.why.min) + (includeOutro ? COUNTDOWN_ROLE_WORDS.outro.min : 0),
-    max: (includeIntro ? COUNTDOWN_ROLE_WORDS.intro.max : 0) + shows.length * (COUNTDOWN_ROLE_WORDS.reveal.max + COUNTDOWN_ROLE_WORDS.why.max) + (includeOutro ? COUNTDOWN_ROLE_WORDS.outro.max : 0),
-  };
+  // The band is the call's share of the floor, not the sum of the per-scene maxima: the maxima add up
+  // to far more than the 1,300-word ceiling, so aiming at them is what made the clamp throw away 63
+  // per cent of a script. Five per cent over the minimums is the room a scene needs to read naturally.
+  const perShow = requiredScenesPerShow();
+  const callMin =
+    (includeIntro ? COUNTDOWN_ROLE_WORDS.intro.min : 0) +
+    shows.length * scenesPerShowMinimum(perShow) +
+    (includeOutro ? COUNTDOWN_ROLE_WORDS.outro.min : 0);
+  const band = { min: callMin, max: Math.round(callMin * 1.05) };
+  const perShowWord = ["one", "two", "three", "four"][requiredScenesPerShow() - 1] || String(requiredScenesPerShow());
   const shape = includeIntro
-    ? `1 intro, then TWO scenes per show (counting DOWN from #${rankStart} to #${rankStart - shows.length + 1})${includeOutro ? ", then 1 outro" : ""}`
-    : `TWO scenes per show (counting DOWN from #${rankStart} to #${rankStart - shows.length + 1})${includeOutro ? ", then 1 outro" : ""}`;
+    ? `1 intro, then ${perShowWord.toUpperCase()} scenes per show (counting DOWN from #${rankStart} to #${rankStart - shows.length + 1})${includeOutro ? ", then 1 outro" : ""}`
+    : `${perShowWord.toUpperCase()} scenes per show (counting DOWN from #${rankStart} to #${rankStart - shows.length + 1})${includeOutro ? ", then 1 outro" : ""}`;
   return (
     `You write the narration for a faceless YouTube countdown video. TODAY'S VIDEO: ${format.title(monthName, year, genre)}.\n` +
     `Angle: ${format.brief}.\n\n` +
@@ -260,11 +299,13 @@ export function buildCountdownScriptPrompt({
     `RULES:\n` +
     `- Output exactly ${sceneCount} scenes: ${shape}.\n` +
     `- WORD BUDGET RULE, and it has two ends: every scene has a hard MAXIMUM as well as a minimum, and going over the maximum fails exactly like going under the minimum. Anything past a scene's maximum is cut off and thrown away, so a scene written at 100 words loses more than half of itself and the finished video comes out short. Count each scene's words before you write the next one.\n` +
-    `- TOTAL FOR THIS CALL: the ${sceneCount} scenes below must come to between ${band.min} and ${band.max} words together. Write each scene in the lower half of its range to stay inside that band; do not pad, and do not drop a scene.\n` +
+    `- TOTAL FOR THIS CALL: the ${sceneCount} scenes below must come to between ${band.min} and ${band.max} words together, which means writing each scene at or just above its minimum. Do not pad, and do not drop a scene.\n` +
     (includeIntro
       ? `- Scene 1 (intro): 2-3 full sentences, 40-60 words, never under 40, never over 60. A sharp hook about this countdown and exactly what the viewer gets. No greeting, no channel name.\n`
       : "") +
-    `- For each show, scene A (the rank reveal): 2 full sentences, 25-45 words, never under 25, never over 45 - "#N. Show Name." and then one sentence on why it is worth watching. Scene B (why it earns the rank): 4-5 full sentences, 55-75 words, never under 55, never over 75 - grounded ONLY in the verified summary/network/rating above, in your own words.\n` +
+    `- For each show, scene A (the rank reveal): 2 full sentences, 25-45 words, never under 25, never over 45 - "#N. Show Name." and then one sentence on why it is worth watching.\n` +
+    `- For each show, scene B (why it earns the rank): 4-5 full sentences, 55-75 words, never under 55, never over 75 - grounded ONLY in the verified summary/network/rating above, in your own words.\n` +
+    `- For each show, scene C (the detail that makes it concrete): 3 full sentences, 40-80 words, never under 40, never over 80 - one specific thing from the verified data, such as the network, the premiere, the rating or the status, plus what kind of evening it is. No new facts, no plot invention.\n` +
     (includeOutro
       ? `- Final scene (outro): 2 sentences, 30-50 words, never under 30, never over 50. Which of the ${shows.length} to start with tonight, then a natural subscribe-for-the-next-countdown line. This is the ONLY scene that may ask for anything.\n`
       : "") +
@@ -293,7 +334,7 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
   // being a flat number that has to be kept in agreement with it by hand.
   const perCallTarget = (chunkShows, hasIntro, hasOutro) =>
     (hasIntro ? COUNTDOWN_ROLE_WORDS.intro.min : 0) +
-    chunkShows * (COUNTDOWN_ROLE_WORDS.reveal.min + COUNTDOWN_ROLE_WORDS.why.min) +
+    chunkShows * scenesPerShowMinimum(requiredScenesPerShow()) +
     (hasOutro ? COUNTDOWN_ROLE_WORDS.outro.min : 0);
   const all = [];
   for (const [index, chunk] of chunks.entries()) {
@@ -310,7 +351,7 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
       rankStart: chunk.rankStart,
       targetWords: perCallTarget(chunk.shows.length, includeIntro, includeOutro),
     });
-    const sceneCount = (includeIntro ? 1 : 0) + chunk.shows.length * 2 + (includeOutro ? 1 : 0);
+    const sceneCount = (includeIntro ? 1 : 0) + chunk.shows.length * requiredScenesPerShow() + (includeOutro ? 1 : 0);
     const schema = {
       type: "object",
       properties: {
@@ -451,7 +492,12 @@ export const COUNTDOWN_MIN_TOTAL_WORDS = 900;
 export function sceneRole(index, count) {
   if (index === 0) return { role: "intro", ...COUNTDOWN_ROLE_WORDS.intro };
   if (index === count - 1) return { role: "outro", ...COUNTDOWN_ROLE_WORDS.outro };
-  return index % 2 === 1 ? { role: "reveal", ...COUNTDOWN_ROLE_WORDS.reveal } : { role: "why", ...COUNTDOWN_ROLE_WORDS.why };
+  // Which scene of its show this is. For a whole script the show count is fixed, so the scenes per
+  // show fall out of the length; a per-call chunk is judged the same way.
+  const perShow = Math.max(1, Math.round((count - 2) / COUNTDOWN_SHOWS));
+  const within = (index - 1) % perShow;
+  const role = COUNTDOWN_SHOW_SCENE_ROLES[Math.min(within, COUNTDOWN_SHOW_SCENE_ROLES.length - 1)];
+  return { role, ...COUNTDOWN_ROLE_WORDS[role] };
 }
 export function findShortScenes(scenes) {
   const short = [];
@@ -610,7 +656,7 @@ async function main() {
   // and says so rather than turning a working run into a hard failure; selectShows logs the gap.
   if (pool.length < 10) {
     throw new Error(
-      `Research returned only ${pool.length} verified series against the ${requiredCountdownShows()} the ${TARGET_MIN_SECONDS}s floor needs - ` +
+      `Research returned only ${pool.length} verified series against the ${COUNTDOWN_SHOWS} the format needs - ` +
         `refusing to build a countdown on thin data.`
     );
   }
@@ -619,9 +665,15 @@ async function main() {
   const band = countdownWordBand(shows.length);
   console.log(
     `Scene budget derived from the ${TARGET_MIN_SECONDS}s floor: ${countdownFloorWords()} words at ${NARRATION_WORDS_PER_SECOND} words/s, ` +
-      `${shows.length} shows, ${countdownScenesForShows(shows.length)} scenes, band ${band.min}-${band.max} words ` +
-      `(the ${COUNTDOWN_MAX_TOTAL_WORDS}-word ceiling trims the top).`
+      `${shows.length} shows (fixed by the format) x ${requiredScenesPerShow()} scenes per show = ${countdownScenesForShows(shows.length)} scenes, ` +
+      `minimums summing to ${band.min} words against the ${COUNTDOWN_MAX_TOTAL_WORDS}-word ceiling.`
   );
+  if (!countdownFloorReachable()) {
+    console.warn(
+      `The ${TARGET_MIN_SECONDS}s floor is out of reach at ${COUNTDOWN_SHOWS} shows and ${COUNTDOWN_SHOW_SCENE_ROLES.length} roles per show ` +
+        `(minimums reach ${band.min} words, about ${Math.round(band.min / NARRATION_WORDS_PER_SECOND)}s). Publishing short rather than changing the format.`
+    );
+  }
 
   // 2) Script (Workers AI, JSON schema, quota fallback to the 8B model).
   let scenes = await generateCountdownScript({ format, shows, genre, monthName, year });
