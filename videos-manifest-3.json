@@ -1,6 +1,17 @@
 {
   "videos": [
     {
+      "video_id": "5fdOkFm3hf8",
+      "short_video_id": null,
+      "book_slug": "series-countdown",
+      "page_url": null,
+      "title": "Top 10 Best Series of 2026 So Far (December Update)",
+      "description": "Top 10 Best Series of 2026 So Far (December Update) - a faceless countdown built from current public data.\n\n#10 Crystal Lake - Peacock (rating 7.7)\n#9 Cupertino - CBS (rating 6.7)\n#8 Treasure Island - MGM+ (rating 6.5)\n#7 War - HBO (rating 6.3)\n#6 The Witness - Netflix (rating 6.2)\n#5 A Tale Of Two Cities - MGM+ (rating 6)\n#4 Cape Fear - Apple TV (rating 6)\n#3 It's Not Like That - Prime Video (rating 5.1)\n#2 Crookhaven - BBC iPlayer (rating 4.9)\n#1 Fightland - STARZ (rating 4)\n\nRankings and meta",
+      "thumbnail_url": null,
+      "duration_seconds": 318,
+      "published_at": "2026-12-14T16:00:00Z"
+    },
+    {
       "video_id": "m4McZyWFPI0",
       "short_video_id": "tCDwO7F8IT8",
       "book_slug": "art-of-joy",
@@ -1197,5 +1208,5 @@
       "published_at": "2026-08-30T06:33:49.681Z"
     }
   ],
-  "updated_at": "2026-12-07T21:55:23.902Z"
+  "updated_at": "2026-12-14T07:51:00.574Z"
 }

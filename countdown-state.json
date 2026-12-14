@@ -1,0 +1,37 @@
+{
+  "usedSeries": [
+    "Crystal Lake",
+    "Cupertino",
+    "Treasure Island",
+    "War",
+    "The Witness",
+    "A Tale Of Two Cities",
+    "Cape Fear",
+    "It's Not Like That",
+    "Crookhaven",
+    "Fightland"
+  ],
+  "lastFormatIds": [
+    "top10-year"
+  ],
+  "videos": [
+    {
+      "videoId": "5fdOkFm3hf8",
+      "title": "Top 10 Best Series of 2026 So Far (December Update)",
+      "format": "top10-year",
+      "publishAt": "2026-12-14T16:00:00Z",
+      "shows": [
+        "Crystal Lake",
+        "Cupertino",
+        "Treasure Island",
+        "War",
+        "The Witness",
+        "A Tale Of Two Cities",
+        "Cape Fear",
+        "It's Not Like That",
+        "Crookhaven",
+        "Fightland"
+      ]
+    }
+  ]
+}
