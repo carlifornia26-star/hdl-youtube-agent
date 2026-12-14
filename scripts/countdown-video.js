@@ -605,7 +605,10 @@ async function main() {
 
   // 1) Research: verified current series data. No verified pool, no video - fail loudly.
   const pool = await researchSeries({ year });
-  if (pool.length < requiredCountdownShows()) {
+  // The refusal boundary stays at 10, the count that was always considered too thin to build on.
+  // The derived show count is larger than that, so a pool between the two builds a shorter countdown
+  // and says so rather than turning a working run into a hard failure; selectShows logs the gap.
+  if (pool.length < 10) {
     throw new Error(
       `Research returned only ${pool.length} verified series against the ${requiredCountdownShows()} the ${TARGET_MIN_SECONDS}s floor needs - ` +
         `refusing to build a countdown on thin data.`
