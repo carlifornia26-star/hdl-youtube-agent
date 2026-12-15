@@ -22,3 +22,39 @@ export const CAPTION_LANGUAGES = [
   "vi", // Vietnamese (substitute for Egyptian Arabic)
 ];
 // English itself is the video's base language, not in this list — 14 translated + English = 15 total.
+
+// --- Weekly narration rotation (owner instruction, 2026-12-14) --------------------------------
+// Each day's video is narrated, titled and described in that day's language, with English captions
+// uploaded every time so YouTube's dubbing still has a source. Monday Chinese, Tuesday Hindi,
+// Wednesday Spanish, Thursday Arabic, Friday English, Saturday Portuguese, Sunday French. Sunday
+// was Bengali in the owner's list; Bengali has no free local voice licensed for commercial use, so
+// French stands in and he was told (2026-12-14).
+//
+// Keyed by UTC day-of-week, 0 = Sunday, which is what getUTCDay() returns. The rotation is
+// deterministic from the date, so a run needs no stored state and a late run still knows its day.
+export const ROTATION_LANGUAGES = {
+  1: "zh",
+  2: "hi",
+  3: "es",
+  4: "ar",
+  5: "en",
+  6: "pt",
+  0: "fr",
+};
+
+export const ROTATION_LANGUAGE_NAMES = {
+  zh: "Chinese (Simplified)",
+  hi: "Hindi",
+  es: "Spanish",
+  ar: "Modern Standard Arabic",
+  en: "English",
+  pt: "Portuguese",
+  fr: "French",
+};
+
+// ROTATION_LANGUAGE pins the day (for a manual check or a repair run); otherwise the UTC date decides.
+export function pickTodaysLanguage(date = new Date()) {
+  const override = process.env.ROTATION_LANGUAGE;
+  if (override) return override;
+  return ROTATION_LANGUAGES[date.getUTCDay()] || "en";
+}
