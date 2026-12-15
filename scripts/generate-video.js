@@ -6,6 +6,7 @@ import { fetchStockClip, fetchUnsplashPhoto, unsplashAttributionLine } from "./a
 import { loadUsedClipIds, saveUsedClipIds } from "./scene-history.js";
 import { synthesizeVoice, pickTodaysVoice, pickTodaysNarrationVoice } from "./voice.js";
 import { ensurePiperVoiceForDay } from "./piper-setup.js";
+import { applyRotationHold } from "./languages.js";
 import { exceedsVoicelessThreshold } from "./voiceless-gate.js";
 import { fetchBackgroundMusic, attributionLine } from "./music.js";
 import { loadUsedMusicTitles, saveUsedMusicTitles } from "./music-history.js";
@@ -515,6 +516,9 @@ async function main() {
   // Make sure the day's voice exists before any narration: on a non-English rotation day this
   // installs piper-tts and fetches that language's model; on English it is a no-op.
   await ensurePiperVoiceForDay();
+  // Fail closed on a rotation day: private upload, no publishAt, until the first rotation video has
+  // been reviewed (main, 2026-12-15). English keeps its 16:00 UTC schedule.
+  applyRotationHold();
   const narratorVoice = pickTodaysNarrationVoice(new Date(), Number(CHANNEL_ID) - 1);
   console.log(`Today's narrator voice: ${narratorVoice}`);
 
