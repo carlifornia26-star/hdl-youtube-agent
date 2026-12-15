@@ -58,3 +58,31 @@ test("an English day needs no Piper setup and touches nothing", async () => {
   assert.equal(result.voiceId, null);
   assert.equal(result.language, "en");
 });
+
+test("a non-English rotation day holds every upload private until it is released", async () => {
+  const { applyRotationHold, rotationHoldActive } = await import("../scripts/languages.js");
+  delete process.env.ROTATION_ALLOW_PUBLISH;
+  delete process.env.DRY_RUN_PRIVATE;
+  assert.equal(rotationHoldActive("es"), true, "Spanish is held");
+  assert.equal(rotationHoldActive("en"), false, "English is never held");
+  const held = applyRotationHold({ date: dayOf("2026-12-16") }); // Wednesday, Spanish
+  assert.equal(held.held, true);
+  assert.equal(held.language, "es");
+  assert.equal(process.env.DRY_RUN_PRIVATE, "true", "the hold uses the existing private-upload switch");
+  // Released deliberately, the same day publishes normally.
+  process.env.ROTATION_ALLOW_PUBLISH = "true";
+  delete process.env.DRY_RUN_PRIVATE;
+  const released = applyRotationHold({ date: dayOf("2026-12-16") });
+  assert.equal(released.held, false);
+  assert.equal(process.env.DRY_RUN_PRIVATE, undefined, "a released day does not force private");
+  delete process.env.ROTATION_ALLOW_PUBLISH;
+});
+
+test("English days are untouched by the hold", async () => {
+  const { applyRotationHold } = await import("../scripts/languages.js");
+  delete process.env.ROTATION_ALLOW_PUBLISH;
+  delete process.env.DRY_RUN_PRIVATE;
+  const result = applyRotationHold({ date: dayOf("2026-12-18") }); // Friday
+  assert.equal(result.held, false);
+  assert.equal(process.env.DRY_RUN_PRIVATE, undefined);
+});
