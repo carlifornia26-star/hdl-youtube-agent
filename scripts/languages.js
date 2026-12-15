@@ -58,3 +58,28 @@ export function pickTodaysLanguage(date = new Date()) {
   if (override) return override;
   return ROTATION_LANGUAGES[date.getUTCDay()] || "en";
 }
+
+// --- Rotation hold (main, 2026-12-15) ---------------------------------------------------------
+// The first rotation video must not go public until it has been reviewed: audio in the day's
+// language, metadata in that language, captions, and the final-audio check. So every non-English
+// rotation day uploads private with no publishAt unless ROTATION_ALLOW_PUBLISH=true is set
+// deliberately. English is untouched: it keeps its normal 16:00 UTC schedule.
+//
+// It works by setting DRY_RUN_PRIVATE, which uploadVideo and publishVideo already honour, so the
+// hold covers the whole upload path (main video and Short) without a second code path that could
+// drift from the real one.
+export function rotationHoldActive(language = pickTodaysLanguage()) {
+  if (language === "en") return false;
+  return process.env.ROTATION_ALLOW_PUBLISH !== "true";
+}
+
+export function applyRotationHold({ date = new Date(), language = null } = {}) {
+  const lang = language || pickTodaysLanguage(date);
+  if (!rotationHoldActive(lang)) return { held: false, language: lang };
+  process.env.DRY_RUN_PRIVATE = "true";
+  console.log(
+    `ROTATION HOLD: ${lang} (${ROTATION_LANGUAGE_NAMES[lang] || lang}) day. Both videos upload PRIVATE with no publishAt; ` +
+      `nothing goes public until the first rotation video has been reviewed. Set ROTATION_ALLOW_PUBLISH=true to release.`
+  );
+  return { held: true, language: lang };
+}
