@@ -4,7 +4,8 @@ import { pickTodaysBook, pickTodaysBookForChannel } from "./catalog.js";
 import { runWorkersAi, generateScript, generateBonusScenes, topupScenesForRound, generateTrendExplainer, translateMeta, translateCaptionsLocal, VIDEO_LANGS, pickTodaysFormat, sanitizeScenePauses, generateCuriosityTitle, generateNumberTitle, pickTitleStyleIndex, pickTodaysStoryMode, shiftStoryMode, getTodaysGroundingItems, getTodaysEvidenceItem, lintUnsupportedClaims, regenerateClosingLine, sceneWordStats, wordCount, logAiUsageSummary, normalizeSpokenSentence, repairRepeatedSentences } from "./cf-ai.js";
 import { fetchStockClip, fetchUnsplashPhoto, unsplashAttributionLine } from "./assets.js";
 import { loadUsedClipIds, saveUsedClipIds } from "./scene-history.js";
-import { synthesizeVoice, pickTodaysVoice } from "./voice.js";
+import { synthesizeVoice, pickTodaysVoice, pickTodaysNarrationVoice } from "./voice.js";
+import { ensurePiperVoiceForDay } from "./piper-setup.js";
 import { exceedsVoicelessThreshold } from "./voiceless-gate.js";
 import { fetchBackgroundMusic, attributionLine } from "./music.js";
 import { loadUsedMusicTitles, saveUsedMusicTitles } from "./music-history.js";
@@ -511,7 +512,10 @@ async function main() {
   // channel got the identical voice on the same day regardless of channelOffset; now channel 2
   // and 3 each land on a different voice than channel 1 today, and tomorrow's video gets the
   // next voice in each channel's own rotation (see VOICE_POOL in voice.js).
-  const narratorVoice = pickTodaysVoice(new Date(), Number(CHANNEL_ID) - 1);
+  // Make sure the day's voice exists before any narration: on a non-English rotation day this
+  // installs piper-tts and fetches that language's model; on English it is a no-op.
+  await ensurePiperVoiceForDay();
+  const narratorVoice = pickTodaysNarrationVoice(new Date(), Number(CHANNEL_ID) - 1);
   console.log(`Today's narrator voice: ${narratorVoice}`);
 
   // Same per-channel-offset rotation pattern as pickTodaysBook — see FORMAT_POOL in cf-ai.js.
