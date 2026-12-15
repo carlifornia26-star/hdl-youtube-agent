@@ -97,7 +97,7 @@ test("the invariants are asserted before the upload, not just computed", () => {
   const uploadIdx = src.indexOf("await uploadVideo(");
   assert.ok(masterIdx > 0 && uploadIdx > 0 && masterIdx < uploadIdx, "master assertion must precede the upload");
   // ceiling checked before any clip is fetched
-  const clampIdx = src.indexOf("clampScenesToRoleMax(scenes)");
+  const clampIdx = src.indexOf("const clamped = clampScenesToRoleMax(scenes, maxTotalWords)");
   const clipIdx = src.indexOf("await fetchStockClip(");
   assert.ok(clampIdx > 0 && clipIdx > 0 && clampIdx < clipIdx, "clamp must precede clip fetching");
   // degenerate-audio label carries the text size that triggered it

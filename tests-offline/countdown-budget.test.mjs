@@ -5,6 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { MASTER_TARGET_SECONDS } from "../scripts/runtime-budget.js";
 
 const SRC = readFileSync(new URL("../scripts/countdown-video.js", import.meta.url), "utf8");
 // Measured on this pipeline: teaser run 49191794620, 883 words over 334.3s of voice (Kokoro).
@@ -17,7 +18,7 @@ const constant = (name) => {
 };
 
 test("the cap can reach the floor at the measured narration rate", () => {
-  const floor = constant("TARGET_MIN_SECONDS");
+  const floor = MASTER_TARGET_SECONDS;
   const cap = constant("COUNTDOWN_MAX_TOTAL_WORDS");
   const wordsNeeded = floor * MEASURED_WORDS_PER_SECOND;
   assert.ok(
@@ -34,7 +35,7 @@ test("the short-script check is a top-up trigger, never a refusal", () => {
   assert.match(SRC, /Countdown script still short after one expansion/, "the shortfall is logged instead");
   // and the minimum sits below what the floor needs, so it marks a worth-one-call script
   const min = constant("COUNTDOWN_MIN_TOTAL_WORDS");
-  const floor = constant("TARGET_MIN_SECONDS");
+  const floor = MASTER_TARGET_SECONDS;
   assert.ok(min < floor * MEASURED_WORDS_PER_SECOND, `min ${min} words is a trigger, not a floor`);
 });
 

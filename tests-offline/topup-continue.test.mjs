@@ -148,7 +148,7 @@ test("guardrails: loop bound, bounded retry, gates and floor all unchanged", asy
   assert.match(SRC, /while \(totalSeconds < TARGET_MIN_SECONDS && topupRound < MAX_TOPUP_ROUNDS\)/);
   assert.match(SRC, /MAX_TOPUP_ROUNDS = .*LOW_AI.*\? 1 : 2/);
   assert.match(SRC, /Duration invariant violated/);
-  assert.match(SRC, /TARGET_MIN_SECONDS = 8\.5 \* 60; \/\/ 510s/);
+  assert.match(SRC, /MASTER_TARGET_SECONDS as TARGET_MIN_SECONDS/);
   assert.match(SRC, /retrying once:/);
   // The patched file added exactly one continuation path; the old stop is still there for
   // the final round and for repair-to-empty.

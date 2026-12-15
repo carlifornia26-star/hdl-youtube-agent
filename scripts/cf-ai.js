@@ -1,3 +1,4 @@
+import { MASTER_TARGET_SECONDS, masterWordBudget } from "./runtime-budget.js";
 import fetch from "node-fetch";
 
 const BASE = (accountId) => process.env.CF_AI_TEST_BASE_URL || `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run`; // env override is for offline tests only
@@ -477,7 +478,7 @@ function findOverusedWord(scenes) {
 // runs 41454175575 / 41489187269) show real narration averages 6.3-7.0s/scene, not the 15-22s
 // the prompt asks for. avgFloor 6s (was effectively 8 via the old inline clamp, which
 // under-requested scenes in exactly that production regime); 25% safety margin on top.
-export function topupScenesForRound(builtDurations, totalSeconds, { targetSeconds = 510, roundFloor = 10, roundCap = 30, avgFloor = 6, narrationRate = null } = {}) {
+export function topupScenesForRound(builtDurations, totalSeconds, { targetSeconds = MASTER_TARGET_SECONDS, roundFloor = 10, roundCap = 30, avgFloor = 6, narrationRate = null } = {}) {
   const avgSceneSeconds = builtDurations.length ? builtDurations.reduce((a, b) => a + b, 0) / builtDurations.length : 15;
   const shortfall = targetSeconds - totalSeconds;
   const request = Math.min(roundCap, Math.max(roundFloor, Math.ceil((shortfall / Math.max(avgFloor, avgSceneSeconds)) * 1.25)));
@@ -1291,7 +1292,7 @@ export function renderRevisionRule(avoidClaims = []) {
 
 // `avoidClaims` (2026-11-10): specific sentences the claims lint already rejected on an
 // earlier draft of THIS video (see generate-video.js) - passed through renderRevisionRule.
-export async function generateScript(book, format = FORMAT_POOL[0], channelOffset = 0, trend = null, storyMode = null, avoidClaims = []) {
+export async function generateScript(book, format = FORMAT_POOL[0], channelOffset = 0, trend = null, storyMode = null, avoidClaims = [], runtimeBudget = masterWordBudget()) {
   const disclaimer = pickTodaysDisclaimer(book.complianceTopic, new Date(), channelOffset);
   // Today's trending Google search term (see daily-trend.js), or null. When present the script must
   // work that exact term in twice — as an honest hook, never as a claim about the term itself,
@@ -1307,7 +1308,7 @@ export async function generateScript(book, format = FORMAT_POOL[0], channelOffse
     : "";
   const prompt = `You are the Universal Master Narrator — a polymathic, warm, sharply engaging storyteller equally at home with a curious teenager and a skeptical adult, fluent across science, history, technology, culture, and everyday life. You blend real intellectual rigor with plain-spoken clarity, dry wit, and genuine emotional depth — never dry-lecture, never robotic.
 
-You are writing a 10-minute YouTube TEASER video script for the ebook "${book.title}" (topic: ${book.angle}), sold in English on Google Play Books via High Definition Learning Group.
+You are writing an ${runtimeBudget.targetSeconds / 60}-minute YouTube TEASER video script for the ebook "${book.title}" (topic: ${book.angle}), sold in English on Google Play Books via High Definition Learning Group.
 
 This video has a spoken AI narrator voice reading each scene's line aloud, with the same words also burned in on screen as fast-paced flowing captions timed to the narration. Write each line to sound natural when spoken aloud — short, punchy, declarative sentences work best both for narration pacing and for the on-screen caption bursts.
 
@@ -1322,7 +1323,7 @@ Strict rules:
 - VOCABULARY VARIETY RULE — when the book's core subject is a single common noun (e.g. "pet," "AI," "Bitcoin"), do not default to that exact same word in nearly every scene — it reads as monotonous and repetitive even though it's technically on-topic. Rotate between the plain term, natural synonyms, more specific references (a named type, a concrete example), and pronouns where the meaning is already clear from context, the same way a human writer would vary their word choice across a 10-minute piece.
 - Do not use quotation marks of any kind inside a line's text — rephrase instead of quoting anything.
 - Mention the book's exact title, "${book.title}", exactly ONCE in the whole script — only in the final closing scene. Everywhere else, refer to it as "the book," "this guide," or similar. Do not say "High Definition Learning Group" anywhere except that same final scene.
-- Produce between ${SCRIPT_MIN_SCENES} and ${SCRIPT_MAX_SCENES} scenes — more, shorter scenes than a typical script, so the visuals cut more often. Each scene's line is 4-6 full sentences and MUST be at least 45 words: count your words, because a short 2-3 sentence scene fails this requirement. The total script across all scenes MUST reach at least 1800 words — a script under that floor produces a video too short to publish, so do not wrap up early.
+- Produce between ${SCRIPT_MIN_SCENES} and ${SCRIPT_MAX_SCENES} scenes — more, shorter scenes than a typical script, so the visuals cut more often. Each scene's line is 4-6 full sentences and MUST be at least 45 words: count your words, because a short 2-3 sentence scene fails this requirement. Deliver at least ${runtimeBudget.targetWords} distinct spoken words after duplicates are removed. Draft toward ${Math.ceil(runtimeBudget.targetWords * 1.15)} words to allow for editing. Do not count visuals, JSON, or any repeated or rephrased point toward this budget. Add distinct, grounded examples rather than padding.
 - RETENTION RULE — no two scenes may start the same way or make the same point twice. Every single scene must open with a different sentence structure than every other scene: do not let more than one scene begin with the same few words (e.g. never open two scenes with "The algorithm is...", "You'll learn how to...", "But to do so, you need...", or any other repeated template). If you notice yourself about to reuse an opening or restate a point already made earlier in the script, rewrite it as a genuinely new angle, a new example, or skip it.
 - Avoid vague marketing filler that could apply to literally any topic — phrases like "a powerful tool," "a complex system," "a comprehensive approach," "valuable insights," "the ever-changing landscape," "take control of," "unlock your potential." Every line should say something SPECIFIC to this exact book's angle — a concrete scenario, a specific kind of person, a specific consequence — not an abstract claim that could be pasted into a script about any other topic.
 - For every scene, also write a "visual" field: a short, concrete, literally-filmable phrase (3-8 words) describing exactly what should be shown on screen while that line is spoken, matching the line's actual content. Only describe things a camera could actually film — a specific kind of person doing a specific action in a specific setting (e.g. "exhausted creator staring at laptop at night", "crowded city street rush hour", "person smiling reading book on couch"). Never describe an abstract concept, a graph, an icon, or anything not physically filmable. Vary the people/settings/actions across scenes — do not describe the same visual twice.

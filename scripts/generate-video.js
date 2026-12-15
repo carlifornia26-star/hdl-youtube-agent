@@ -1,3 +1,4 @@
+import { MASTER_TARGET_SECONDS as TARGET_MIN_SECONDS, masterWordBudget, logUsableWordBudget } from "./runtime-budget.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { pickTodaysBook, pickTodaysBookForChannel } from "./catalog.js";
@@ -191,7 +192,6 @@ const SHORT_MAX_SECONDS = 65; // limit under either the old 60s rule or the curr
 // duration comes from its actual audio file, not a word-count guess) and topped up with extra
 // scenes if it still lands under this floor — so "above 8 minutes" is enforced directly against
 // measured audio, not against a script-length assumption that can go stale.
-const TARGET_MIN_SECONDS = 8.5 * 60; // 510s — a bit above the 8:00 floor so small variance still clears it
 
 // H1 observability: per-call Workers AI token usage summary prints on EVERY exit path
 // (success, duration-gate failure, claims-lint failure, quota 429) so even failed runs
@@ -520,6 +520,7 @@ async function main() {
   console.log(`Rotation run: ${rotationRun.utcDate} UTC, day language ${rotationRun.language}, narrator ${rotationRun.voice}, private hold ${rotationRequiresPrivate(rotationRun)}`);
   await ensurePiperVoiceForDay({ language: rotationRun.language });
   const narratorVoice = rotationRun.voice;
+  const runtimeBudget = masterWordBudget(narratorVoice);
   console.log(`Today's narrator voice: ${narratorVoice}`);
 
   // Same per-channel-offset rotation pattern as pickTodaysBook — see FORMAT_POOL in cf-ai.js.
@@ -579,7 +580,7 @@ async function main() {
   } catch (e) {
     console.warn("Trend selection failed, continuing without a trend tie-in:", e.message);
   }
-  const rawScenes = await generateScript(book, format, Number(CHANNEL_ID) - 1, trend, storyMode);
+  const rawScenes = await generateScript(book, format, Number(CHANNEL_ID) - 1, trend, storyMode, [], runtimeBudget);
   // Deterministic text-level fix for the "skip this don't" run-on-pause issue — see
   // sanitizeNarrationPauses in cf-ai.js. Applied here (not inside generateScript) so it also
   // catches anything a future prompt change might introduce, without relying on the model.
@@ -641,7 +642,7 @@ async function main() {
       // Flags-aware revision (2026-11-10): pass the exact rejected sentences into the
       // revision prompt so the model knows what failed. Same single revision pass, same
       // quota, lint re-checks the result unchanged.
-      const revised = sanitizeScenePauses(await generateScript(book, format, Number(CHANNEL_ID) - 1, trend, storyMode, claimFlags.map((f) => f.fullSentence || f.sentence)));
+      const revised = sanitizeScenePauses(await generateScript(book, format, Number(CHANNEL_ID) - 1, trend, storyMode, claimFlags.map((f) => f.fullSentence || f.sentence), runtimeBudget));
       const revisedFlags = lintUnsupportedClaims(revised, todaysGrounding);
       if (revisedFlags.length < claimFlags.length) {
         console.warn(`Claims lint: revision improved (${claimFlags.length} -> ${revisedFlags.length}) — using the revised script.`);
@@ -848,6 +849,7 @@ async function main() {
   // insertions), so the logged numbers match what is actually voiced. Logging only.
   {
     const ws = sceneWordStats(scenes);
+    logUsableWordBudget(ws.totalWords, runtimeBudget);
     console.log(
       `Script word stats (final pre-build): scenes=${ws.scenes} totalWords=${ws.totalWords} mean=${ws.mean.toFixed(1)} median=${ws.median} min=${ws.min} max=${ws.max} words/scene`
     );
@@ -2091,7 +2093,7 @@ async function main() {
       evidence: evidenceInfo, // { type, source, label } of the on-screen evidence card, or null
       claims_flagged: claimFlags.length, // claims-lint result at ship time (see lint step above)
       duration_seconds: Math.round(totalSeconds),
-      duration_target_met: totalSeconds >= TARGET_MIN_SECONDS,
+      duration_target_met: publishedSeconds >= TARGET_MIN_SECONDS,
       published_runtime_seconds: Math.round(publishedSeconds),
       topup_enabled: TOPUP_ENABLED,
       published_at: confirmedPublishAt,

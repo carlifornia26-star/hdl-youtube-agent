@@ -1,3 +1,4 @@
+import { MASTER_TARGET_SECONDS as TARGET_MIN_SECONDS, KOKORO_BASELINE_WPS, masterWordBudget, logUsableWordBudget } from "./runtime-budget.js";
 // Series-countdown daily pipeline for channel 3 (owner instruction 2026-12-09, WhatsApp:
 // "Lets do that for one of the YouTube channels also pay attention to the thumbnail and lets
 // change the name...make those changes for channel 3 and it should always be up to date and
@@ -59,7 +60,6 @@ const CHANNEL_ID = process.env.CHANNEL_ID || "3";
 
 // Owner rule (2026-11-25): 8 minutes minimum, fails loudly below it. Same invariant as the
 // main pipeline's TARGET_MIN_SECONDS.
-const TARGET_MIN_SECONDS = 480;
 
 // --- Deriving the scene shape from the floor (main, 2026-12-14) -------------------------------
 // Three numbers used to be kept in agreement by hand: the 480s floor, the word ceiling, and a
@@ -79,7 +79,7 @@ const TARGET_MIN_SECONDS = 480;
 // script can be relied on to reach, so the derivation uses them: the smallest number of scenes per
 // show whose minimums still cover the floor. At 480s that is three scenes per show, 32 scenes in
 // all, minimums summing to 1,270 words against the 1,268 the floor needs.
-export const NARRATION_WORDS_PER_SECOND = 2.64; // measured: teaser run 49191794620, 883 words / 334.3s
+export const NARRATION_WORDS_PER_SECOND = KOKORO_BASELINE_WPS; // measured: teaser run 49191794620, 883 words / 334.3s
 
 export const COUNTDOWN_SHOWS = 10;
 
@@ -261,7 +261,7 @@ export function buildCountdownScriptPrompt({
   includeIntro = true,
   includeOutro = true,
   rankStart = shows.length,
-  targetWords = COUNTDOWN_SCRIPT_TARGET_WORDS,
+  targetWords = 0,
 }) {
   // Each show's verified summary is trimmed: TVMaze summaries run to a thousand characters and
   // ten of them pushed the request past the model's response timeout (two runs died on three
@@ -289,7 +289,8 @@ export function buildCountdownScriptPrompt({
     (includeIntro ? COUNTDOWN_ROLE_WORDS.intro.min : 0) +
     shows.length * scenesPerShowMinimum(perShow) +
     (includeOutro ? COUNTDOWN_ROLE_WORDS.outro.min : 0);
-  const band = { min: callMin, max: Math.round(callMin * 1.05) };
+  const minWords = Math.max(callMin, targetWords);
+  const band = { min: minWords, max: Math.round(minWords * 1.05) };
   const perShowWord = ["one", "two", "three", "four"][requiredScenesPerShow() - 1] || String(requiredScenesPerShow());
   const shape = includeIntro
     ? `1 intro, then ${perShowWord.toUpperCase()} scenes per show (counting DOWN from #${rankStart} to #${rankStart - shows.length + 1})${includeOutro ? ", then 1 outro" : ""}`
@@ -301,7 +302,7 @@ export function buildCountdownScriptPrompt({
     `RULES:\n` +
     `- Output exactly ${sceneCount} scenes: ${shape}.\n` +
     `- WORD BUDGET RULE, and it has two ends: every scene has a hard MAXIMUM as well as a minimum, and going over the maximum fails exactly like going under the minimum. Anything past a scene's maximum is cut off and thrown away, so a scene written at 100 words loses more than half of itself and the finished video comes out short. Count each scene's words before you write the next one.\n` +
-    `- TOTAL FOR THIS CALL: the ${sceneCount} scenes below must come to between ${band.min} and ${band.max} words together, which means writing each scene at or just above its minimum. Do not pad, and do not drop a scene.\n` +
+    `- TOTAL FOR THIS CALL: the ${sceneCount} scenes below must come to between ${band.min} and ${band.max} words together, which means writing distinct narration within each role limit. Divide the total across the scenes, counting only words that will be spoken. Do not pad, repeat an earlier point, or drop a scene.\n` +
     (includeIntro
       ? `- Scene 1 (intro): 2-3 full sentences, 40-60 words, never under 40, never over 60. A sharp hook about this countdown and exactly what the viewer gets. No greeting, no channel name.\n`
       : "") +
@@ -327,7 +328,7 @@ export function buildCountdownScriptPrompt({
 // cut off at the 2200-token cap with "Unterminated string in JSON at position 10306". The cap has
 // to fit the chunk's words, not the other way round.
 export const COUNTDOWN_SCRIPT_CALL_MAX_TOKENS = 3200;
-export async function generateCountdownScript({ format, shows, genre, monthName, year, callModel = runWorkersAi }) {
+export async function generateCountdownScript({ format, shows, genre, monthName, year, callModel = runWorkersAi, runtimeBudget = null }) {
   const chunks = [];
   for (let i = 0; i < shows.length; i += COUNTDOWN_SCRIPT_CHUNK_SHOWS) {
     chunks.push({ shows: shows.slice(i, i + COUNTDOWN_SCRIPT_CHUNK_SHOWS), rankStart: shows.length - i });
@@ -351,7 +352,8 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
       includeIntro,
       includeOutro,
       rankStart: chunk.rankStart,
-      targetWords: perCallTarget(chunk.shows.length, includeIntro, includeOutro),
+      targetWords: Math.ceil(perCallTarget(chunk.shows.length, includeIntro, includeOutro) *
+        Math.max(1, (runtimeBudget?.targetWords || 0) / countdownWordBand(shows.length).min)),
     });
     const sceneCount = (includeIntro ? 1 : 0) + chunk.shows.length * requiredScenesPerShow() + (includeOutro ? 1 : 0);
     const schema = {
@@ -444,7 +446,7 @@ export function clampLineToWords(line, maxWords) {
 // scene back to its role maximum, then take whole sentences off the longest scenes until the total
 // fits COUNTDOWN_MAX_TOTAL_WORDS - never pushing a scene below its role minimum. The per-role maxima
 // sum to more than the total budget, so the second pass is what actually holds the runtime.
-export function clampScenesToRoleMax(scenes) {
+export function clampScenesToRoleMax(scenes, maxTotalWords = COUNTDOWN_MAX_TOTAL_WORDS) {
   const before = scenes.reduce((a, s) => a + wordCount(s.line), 0);
   let changed = 0;
   const clamped = scenes.map((scene, index) => {
@@ -455,7 +457,7 @@ export function clampScenesToRoleMax(scenes) {
   });
 
   let total = clamped.reduce((a, s) => a + wordCount(s.line), 0);
-  while (total > COUNTDOWN_MAX_TOTAL_WORDS) {
+  while (total > maxTotalWords) {
     // Longest scene that still has a sentence to spare above its role minimum.
     let pick = -1;
     let pickWords = 0;
@@ -647,6 +649,8 @@ async function main() {
   if (!rotationRun.voice) throw new Error(`No narration voice for ${rotationRun.language}; no upload.`);
   console.log(`Rotation run: ${rotationRun.utcDate} UTC, day language ${rotationRun.language}, narrator ${rotationRun.voice}, private hold ${rotationRequiresPrivate(rotationRun)}`);
   await ensurePiperVoiceForDay({ language: rotationRun.language });
+  const runtimeBudget = masterWordBudget(rotationRun.voice);
+  const maxTotalWords = Math.max(COUNTDOWN_MAX_TOTAL_WORDS, Math.ceil(runtimeBudget.targetWords * 1.025));
   const monthName = now.toLocaleString("en-US", { month: "long", timeZone: "UTC" });
   const year = now.getUTCFullYear();
   await fs.mkdir(BUILD_DIR, { recursive: true });
@@ -670,9 +674,9 @@ async function main() {
   console.log(`Selected shows: ${shows.map((s) => s.name).join(" | ")}`);
   const band = countdownWordBand(shows.length);
   console.log(
-    `Scene budget derived from the ${TARGET_MIN_SECONDS}s floor: ${countdownFloorWords()} words at ${NARRATION_WORDS_PER_SECOND} words/s, ` +
+    `Scene budget derived from the ${TARGET_MIN_SECONDS}s floor: ${runtimeBudget.targetWords} words at ${runtimeBudget.wordsPerSecond} words/s, ` +
       `${shows.length} shows (fixed by the format) x ${requiredScenesPerShow()} scenes per show = ${countdownScenesForShows(shows.length)} scenes, ` +
-      `minimums summing to ${band.min} words against the ${COUNTDOWN_MAX_TOTAL_WORDS}-word ceiling.`
+      `minimums summing to ${band.min} words against the ${maxTotalWords}-word ceiling.`
   );
   if (!countdownFloorReachable()) {
     console.warn(
@@ -682,7 +686,7 @@ async function main() {
   }
 
   // 2) Script (Workers AI, JSON schema, quota fallback to the 8B model).
-  let scenes = await generateCountdownScript({ format, shows, genre, monthName, year });
+  let scenes = await generateCountdownScript({ format, shows, genre, monthName, year, runtimeBudget });
   if (!rotationRequiresPrivate(rotationRun) && countdownNeedsExpansion(scenes)) {
     const before = scenes.reduce((a, s) => a + wordCount(s.line), 0);
     const shortScenes = findShortScenes(scenes);
@@ -711,7 +715,7 @@ async function main() {
   }
   // Ceiling enforcement, before any clip is fetched: the model ignores the per-scene maxima, so
   // the script is cut back to them here and refused outright if it is still too long.
-  const clamped = clampScenesToRoleMax(scenes);
+  const clamped = clampScenesToRoleMax(scenes, maxTotalWords);
   if (clamped.changed) {
     console.warn(`Clamped ${clamped.changed} scene(s) to their role maximum: ${clamped.before} -> ${clamped.after} words.`);
     console.warn(
@@ -721,9 +725,10 @@ async function main() {
   }
   scenes = clamped.scenes;
   const totalWords = clamped.after;
-  if (totalWords > COUNTDOWN_MAX_TOTAL_WORDS) {
+  logUsableWordBudget(totalWords, runtimeBudget);
+  if (totalWords > maxTotalWords) {
     throw new Error(
-      `Countdown script still ${totalWords} words after clamping to role maxima, over the ${COUNTDOWN_MAX_TOTAL_WORDS}-word ceiling - ` +
+      `Countdown script still ${totalWords} words after clamping to role maxima, over the ${maxTotalWords}-word ceiling - ` +
         `refusing to build (about ${Math.round(totalWords / 2)}s of narration against ${TARGET_MIN_SECONDS}s). No clip was fetched.`
     );
   }
