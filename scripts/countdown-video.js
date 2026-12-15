@@ -29,7 +29,8 @@ import {
   isWorkersQuotaExhausted,
 } from "./cf-ai.js";
 import { fetchStockClip, fetchUnsplashPhoto, unsplashAttributionLine } from "./assets.js";
-import { synthesizeVoice, pickTodaysVoice } from "./voice.js";
+import { synthesizeVoice, pickTodaysVoice, pickTodaysNarrationVoice } from "./voice.js";
+import { ensurePiperVoiceForDay } from "./piper-setup.js";
 import {
   probeDuration,
   buildScene,
@@ -725,7 +726,8 @@ async function main() {
 
   // 3) Build scenes: stock clip + narration + burned captions, same render path as the
   // main pipeline (1080p60 output is enforced inside render.js).
-  const narratorVoice = pickTodaysVoice(now, Number(CHANNEL_ID) - 1);
+  await ensurePiperVoiceForDay({ date: now });
+  const narratorVoice = pickTodaysNarrationVoice(now, Number(CHANNEL_ID) - 1);
   const captionStyle = pickTodaysCaptionStyle(now, Number(CHANNEL_ID) - 1);
   const recentlyUsedIds = await loadUsedClipIds();
   const avoidIds = new Set(recentlyUsedIds);
