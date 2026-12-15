@@ -59,30 +59,40 @@ test("an English day needs no Piper setup and touches nothing", async () => {
   assert.equal(result.language, "en");
 });
 
-test("a non-English rotation day holds every upload private until it is released", async () => {
-  const { applyRotationHold, rotationHoldActive } = await import("../scripts/languages.js");
-  delete process.env.ROTATION_ALLOW_PUBLISH;
-  delete process.env.DRY_RUN_PRIVATE;
-  assert.equal(rotationHoldActive("es"), true, "Spanish is held");
-  assert.equal(rotationHoldActive("en"), false, "English is never held");
-  const held = applyRotationHold({ date: dayOf("2026-12-16") }); // Wednesday, Spanish
-  assert.equal(held.held, true);
-  assert.equal(held.language, "es");
-  assert.equal(process.env.DRY_RUN_PRIVATE, "true", "the hold uses the existing private-upload switch");
-  // Released deliberately, the same day publishes normally.
-  process.env.ROTATION_ALLOW_PUBLISH = "true";
-  delete process.env.DRY_RUN_PRIVATE;
-  const released = applyRotationHold({ date: dayOf("2026-12-16") });
-  assert.equal(released.held, false);
-  assert.equal(process.env.DRY_RUN_PRIVATE, undefined, "a released day does not force private");
-  delete process.env.ROTATION_ALLOW_PUBLISH;
+test("one run configuration survives both directions across UTC midnight", async () => {
+  const { resolveRotationRun } = await import("../scripts/voice.js");
+  const { rotationUploadPolicy } = await import("../scripts/languages.js");
+  for (const [before, after, from, to] of [
+    ["2026-12-17T23:59:59.999Z", "2026-12-18T00:00:00.000Z", "ar", "en"],
+    ["2026-12-18T23:59:59.999Z", "2026-12-19T00:00:00.000Z", "en", "pt"],
+  ]) {
+    const clock = new Date(before);
+    const run = resolveRotationRun(clock);
+    const selectedVoice = run.voice;
+    clock.setTime(Date.parse(after));
+    assert.equal(resolveRotationRun(clock).language, to);
+    assert.equal(run.language, from);
+    assert.equal(run.narrationLanguage, from);
+    assert.equal(run.voice, selectedVoice);
+    assert.ok(Object.isFrozen(run));
+    assert.equal(rotationUploadPolicy(run).held, from !== "en");
+    assert.equal(rotationUploadPolicy(run).audioLanguage, from === "en" ? "en" : null);
+  }
 });
 
-test("English days are untouched by the hold", async () => {
-  const { applyRotationHold } = await import("../scripts/languages.js");
-  delete process.env.ROTATION_ALLOW_PUBLISH;
-  delete process.env.DRY_RUN_PRIVATE;
-  const result = applyRotationHold({ date: dayOf("2026-12-18") }); // Friday
-  assert.equal(result.held, false);
-  assert.equal(process.env.DRY_RUN_PRIVATE, undefined);
+test("missing, non-English and mismatched selected narrators cannot schedule or publish", async () => {
+  const { rotationUploadPolicy } = await import("../scripts/languages.js");
+  const { publishVideo } = await import("../scripts/youtube.js");
+  const english = { language: "en", narrationLanguage: "en", voice: "af_heart", metadataLanguage: "en" };
+  assert.equal(rotationUploadPolicy(english).held, false);
+  assert.equal(rotationUploadPolicy(undefined, false).held, false, "legacy caller unchanged");
+  for (const run of [undefined, null, {}, { ...english, voice: null },
+    { ...english, narrationLanguage: null }, { ...english, language: "ar" },
+    { ...english, narrationLanguage: "ar", voice: "piper:ar_JO-kareem-medium" },
+    { ...english, voice: "piper:ar_JO-kareem-medium" }]) {
+    assert.equal(rotationUploadPolicy(run).held, true);
+    const client = new Proxy({}, { get() { throw new Error("publish tried to reach YouTube"); } });
+    assert.deepEqual(await publishVideo({ videoId: "fixture", rotationRun: run, allowImmediate: true, youtubeClient: client }),
+      { scheduled: false, publishAt: null, confirmed: false });
+  }
 });

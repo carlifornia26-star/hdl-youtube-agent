@@ -188,13 +188,20 @@ export function piperVoiceForLanguage(lang) {
   return PIPER_LANG_VOICES[lang] ? `piper:${PIPER_LANG_VOICES[lang]}` : null;
 }
 
-// The voice a video is narrated in: the day's rotation language decides the engine. English keeps
-// Kokoro exactly as it was; every other rotation day goes through Piper, because Kokoro's
-// multilingual voices are unusable here (see the note above). Callers should call this ONCE per
-// video and pass the same value to every scene, so one video is never mixed.
+// Resolve once per invocation before setup. The selected voice, not the nominal
+// cron or a second clock read, determines the narration engine for this run.
+export function resolveRotationRun(date = new Date(), channelOffset = 0) {
+  const language = pickTodaysLanguage(date);
+  const voice = language === "en" ? pickTodaysVoice(date, channelOffset) : piperVoiceForLanguage(language);
+  const narrationLanguage = voice?.startsWith("piper:")
+    ? Object.keys(PIPER_LANG_VOICES).find((lang) => piperVoiceForLanguage(lang) === voice) || null
+    : voice && language === "en" ? "en" : null;
+  // Source scripts and base metadata are still written in English in this stage.
+  return Object.freeze({ utcDate: date.toISOString().slice(0, 10), language, voice, narrationLanguage, metadataLanguage: "en" });
+}
+
 export function pickTodaysNarrationVoice(date = new Date(), channelOffset = 0) {
-  const lang = pickTodaysLanguage(date);
-  return piperVoiceForLanguage(lang) || pickTodaysVoice(date, channelOffset);
+  return resolveRotationRun(date, channelOffset).voice;
 }
 
 async function synthesizeVoicePiper(text, outPath, voiceId) {

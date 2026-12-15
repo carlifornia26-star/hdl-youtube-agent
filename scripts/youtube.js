@@ -1,3 +1,4 @@
+import { rotationUploadPolicy } from "./languages.js";
 import { ensureOutputQuality } from "./render.js";
 import { google } from "googleapis";
 import fs from "node:fs";
@@ -84,13 +85,15 @@ let quotaLatched = false;
 export function isQuotaLatched() { return quotaLatched; }
 function latchIfQuota(err) { if (isQuotaExceeded(err)) quotaLatched = true; }
 
-export async function uploadVideo({ videoPath, title, description, tags, localizations, categoryId, privacyStatus, location, publishAt }) {
+export async function uploadVideo(options) {
+  const { videoPath, title, description, tags, localizations, categoryId, privacyStatus, location, publishAt, rotationRun } = options;
   await ensureOutputQuality(videoPath); // verify (and if needed repair to exact CFR 60) before any remote upload
   if (quotaLatched) throw new Error("YouTube quota already exhausted this run; skipping uploadVideo.");
   // Fail before OAuth/client creation or media upload; preserve all supplied languages.
   validateUploadMetadata({ title, description, localizations });
   const youtube = client();
-  const isPrivate = process.env.DRY_RUN_PRIVATE === "true";
+  const rotation = rotationUploadPolicy(rotationRun, Object.hasOwn(options, "rotationRun"));
+  const isPrivate = rotation.held || process.env.DRY_RUN_PRIVATE === "true";
   const parts = ["snippet", "status", "localizations"];
 
   // Optional "Video Location" (PDF checklist item). Off unless a caller actually passes one —
@@ -118,10 +121,8 @@ export async function uploadVideo({ videoPath, title, description, tags, localiz
       // pass one. Per-channel category now comes from generate-video.js (CATEGORY_ID, set from
       // CHANNEL_ID) — this hardcoded default only matters if this function is ever called
       // without that argument.
-      defaultLanguage: "en", // matches Studio's "Title and description language: English"
-      defaultAudioLanguage: "en", // matches Studio's "Video language: English". Without this,
-      // uploads via the API show "0 languages" — defaultLanguage alone only tells YouTube the
-      // text (title/description) is English; this is the field for the spoken audio track.
+      defaultLanguage: rotation.textLanguage,
+      ...(rotation.audioLanguage ? { defaultAudioLanguage: rotation.audioLanguage } : {}),
     },
     status: {
       // Callers now upload as "private" by default and flip to public themselves via
@@ -264,9 +265,10 @@ function lockedPublishTarget(candidate, claimedSlots = [], nowMs = Date.now()) {
 // daily wall-clock moment (see PUBLISH_HOUR_UTC/PUBLISH_MINUTE_UTC in daily-video.yml) instead of
 // "whenever this run happens to finish rendering". The daily pipeline never falls back to
 // immediate publication; the explicit one-off repair command may opt into immediate publish.
-export async function publishVideo({ videoId, publishAt, allowImmediate = false, claimedSlots = [], lockPublishAt = false, youtubeClient = null }) {
-  if (process.env.DRY_RUN_PRIVATE === "true") {
-    console.log(`DRY_RUN_PRIVATE set — leaving ${videoId} private, not publishing.`);
+export async function publishVideo(options) {
+  const { videoId, publishAt, allowImmediate = false, claimedSlots = [], lockPublishAt = false, youtubeClient = null, rotationRun } = options;
+  if (rotationUploadPolicy(rotationRun, Object.hasOwn(options, "rotationRun")).held || process.env.DRY_RUN_PRIVATE === "true") {
+    console.log(`Private hold active: leaving ${videoId} private, not publishing.`);
     return { scheduled: false, publishAt: null, confirmed: false };
   }
   const youtube = youtubeClient || client();

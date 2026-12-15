@@ -4,9 +4,9 @@ import { pickTodaysBook, pickTodaysBookForChannel } from "./catalog.js";
 import { runWorkersAi, generateScript, generateBonusScenes, topupScenesForRound, generateTrendExplainer, translateMeta, translateCaptionsLocal, VIDEO_LANGS, pickTodaysFormat, sanitizeScenePauses, generateCuriosityTitle, generateNumberTitle, pickTitleStyleIndex, pickTodaysStoryMode, shiftStoryMode, getTodaysGroundingItems, getTodaysEvidenceItem, lintUnsupportedClaims, regenerateClosingLine, sceneWordStats, wordCount, logAiUsageSummary, normalizeSpokenSentence, repairRepeatedSentences } from "./cf-ai.js";
 import { fetchStockClip, fetchUnsplashPhoto, unsplashAttributionLine } from "./assets.js";
 import { loadUsedClipIds, saveUsedClipIds } from "./scene-history.js";
-import { synthesizeVoice, pickTodaysVoice, pickTodaysNarrationVoice } from "./voice.js";
+import { synthesizeVoice, resolveRotationRun } from "./voice.js";
 import { ensurePiperVoiceForDay } from "./piper-setup.js";
-import { applyRotationHold } from "./languages.js";
+import { rotationRequiresPrivate } from "./languages.js";
 import { exceedsVoicelessThreshold } from "./voiceless-gate.js";
 import { fetchBackgroundMusic, attributionLine } from "./music.js";
 import { loadUsedMusicTitles, saveUsedMusicTitles } from "./music-history.js";
@@ -515,11 +515,11 @@ async function main() {
   // next voice in each channel's own rotation (see VOICE_POOL in voice.js).
   // Make sure the day's voice exists before any narration: on a non-English rotation day this
   // installs piper-tts and fetches that language's model; on English it is a no-op.
-  await ensurePiperVoiceForDay();
-  // Fail closed on a rotation day: private upload, no publishAt, until the first rotation video has
-  // been reviewed (main, 2026-12-15). English keeps its 16:00 UTC schedule.
-  applyRotationHold();
-  const narratorVoice = pickTodaysNarrationVoice(new Date(), Number(CHANNEL_ID) - 1);
+  const rotationRun = resolveRotationRun(new Date(), Number(CHANNEL_ID) - 1);
+  if (!rotationRun.voice) throw new Error(`No narration voice for ${rotationRun.language}; no upload.`);
+  console.log(`Rotation run: ${rotationRun.utcDate} UTC, day language ${rotationRun.language}, narrator ${rotationRun.voice}, private hold ${rotationRequiresPrivate(rotationRun)}`);
+  await ensurePiperVoiceForDay({ language: rotationRun.language });
+  const narratorVoice = rotationRun.voice;
   console.log(`Today's narrator voice: ${narratorVoice}`);
 
   // Same per-channel-offset rotation pattern as pickTodaysBook — see FORMAT_POOL in cf-ai.js.
@@ -1495,6 +1495,7 @@ async function main() {
   // version of the video. See publishVideo() in youtube.js for why auto-dubbing specifically
   // can't be part of this gate.
   const uploaded = await uploadVideo({
+    rotationRun,
     videoPath: uploadPath,
     title: enTitle,
     description: enDescription,
@@ -1701,7 +1702,8 @@ async function main() {
       let uploadedShort;
       try {
         uploadedShort = await uploadVideo({
-                videoPath: shortUploadPath,
+          rotationRun,
+          videoPath: shortUploadPath,
           title: shortTitle,
           description: shortDescription,
           tags: shortTags,
@@ -1711,12 +1713,13 @@ async function main() {
           location: VIDEO_LOCATION_DESCRIPTION ? { description: VIDEO_LOCATION_DESCRIPTION } : undefined,
         });
       } catch (e) {
-        if (isQuotaLatched()) throw e; // do not burn another 1600 units retrying
+        if (rotationRequiresPrivate(rotationRun) || isQuotaLatched()) throw e; // no extra rotation upload or quota retry
         console.warn(
           "Short upload with localizations failed, retrying English-only:",
           e.message
         );
         uploadedShort = await uploadVideo({
+          rotationRun,
           videoPath: shortUploadPath,
           title: shortTitle,
           description: shortDescription,
@@ -1994,8 +1997,13 @@ async function main() {
   // is decided once and locked, so the ten-minute cutoff cannot push one of them to a different day
   // than the other. What gets persisted below is the timestamp YouTube actually confirmed, read
   // back from the API - not the target we aimed at and not the render time.
+  if (rotationRequiresPrivate(rotationRun)) {
+    console.log(`Rotation review hold: main ${uploaded.id}, Short ${shortVideoId || "none"}; private, no publishAt. Not cleared for review.`);
+    return;
+  }
   const pairTarget = computeScheduledPublishAt(Date.now(), claimedPublishSlots);
   const longResult = await publishVideo({
+    rotationRun,
     videoId: uploaded.id,
     publishAt: pairTarget,
     allowImmediate: !pairTarget,
@@ -2006,6 +2014,7 @@ async function main() {
   if (shortVideoId) {
     try {
       const shortResult = await publishVideo({
+        rotationRun,
         videoId: shortVideoId,
         publishAt: confirmedPublishAt || pairTarget,
         allowImmediate: false,

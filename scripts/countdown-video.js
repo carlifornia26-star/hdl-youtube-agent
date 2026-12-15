@@ -29,9 +29,9 @@ import {
   isWorkersQuotaExhausted,
 } from "./cf-ai.js";
 import { fetchStockClip, fetchUnsplashPhoto, unsplashAttributionLine } from "./assets.js";
-import { synthesizeVoice, pickTodaysVoice, pickTodaysNarrationVoice } from "./voice.js";
+import { synthesizeVoice, resolveRotationRun } from "./voice.js";
 import { ensurePiperVoiceForDay } from "./piper-setup.js";
-import { applyRotationHold } from "./languages.js";
+import { rotationRequiresPrivate } from "./languages.js";
 import {
   probeDuration,
   buildScene,
@@ -643,6 +643,10 @@ export function computeScheduledPublishAt(nowMs = Date.now(), claimedSlots = [])
 
 async function main() {
   const now = new Date();
+  const rotationRun = resolveRotationRun(now, Number(CHANNEL_ID) - 1);
+  if (!rotationRun.voice) throw new Error(`No narration voice for ${rotationRun.language}; no upload.`);
+  console.log(`Rotation run: ${rotationRun.utcDate} UTC, day language ${rotationRun.language}, narrator ${rotationRun.voice}, private hold ${rotationRequiresPrivate(rotationRun)}`);
+  await ensurePiperVoiceForDay({ language: rotationRun.language });
   const monthName = now.toLocaleString("en-US", { month: "long", timeZone: "UTC" });
   const year = now.getUTCFullYear();
   await fs.mkdir(BUILD_DIR, { recursive: true });
@@ -679,7 +683,7 @@ async function main() {
 
   // 2) Script (Workers AI, JSON schema, quota fallback to the 8B model).
   let scenes = await generateCountdownScript({ format, shows, genre, monthName, year });
-  if (countdownNeedsExpansion(scenes)) {
+  if (!rotationRequiresPrivate(rotationRun) && countdownNeedsExpansion(scenes)) {
     const before = scenes.reduce((a, s) => a + wordCount(s.line), 0);
     const shortScenes = findShortScenes(scenes);
     console.warn(`Countdown script is short (${before} words, ${shortScenes.length} scene(s) under their minimum); one expansion call.`);
@@ -727,9 +731,7 @@ async function main() {
 
   // 3) Build scenes: stock clip + narration + burned captions, same render path as the
   // main pipeline (1080p60 output is enforced inside render.js).
-  await ensurePiperVoiceForDay({ date: now });
-  applyRotationHold({ date: now });
-  const narratorVoice = pickTodaysNarrationVoice(now, Number(CHANNEL_ID) - 1);
+  const narratorVoice = rotationRun.voice;
   const captionStyle = pickTodaysCaptionStyle(now, Number(CHANNEL_ID) - 1);
   const recentlyUsedIds = await loadUsedClipIds();
   const avoidIds = new Set(recentlyUsedIds);
@@ -892,6 +894,7 @@ async function main() {
     console.warn("Video metadata tagging failed, uploading untagged:", e.message);
   }
   const uploaded = await uploadVideo({
+    rotationRun,
     videoPath: uploadPath,
     title: enTitle,
     description: enDescription + attributionSuffix,
@@ -986,7 +989,12 @@ async function main() {
   }
   const claimedPublishSlots = (state.videos || []).map((v) => v.publishAt).filter(Boolean);
   const publishAt = computeScheduledPublishAt(Date.now(), claimedPublishSlots);
+  if (rotationRequiresPrivate(rotationRun)) {
+    console.log(`Rotation review hold: ${uploaded.id}; private, no publishAt. Not cleared for review.`);
+    return;
+  }
   const publishResult = await publishVideo({
+    rotationRun,
     videoId: uploaded.id,
     publishAt,
     allowImmediate: !publishAt,
