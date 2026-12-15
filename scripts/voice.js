@@ -1,5 +1,6 @@
 import fetch from "node-fetch";
 import fs from "node:fs/promises";
+import { pickTodaysLanguage } from "./languages.js";
 
 // --- Kokoro (local, free, no API) -----------------------------------------------------------
 // Kokoro-82M: Apache 2.0, 82M params, runs on CPU (no GPU needed) via ONNX — fast enough on a
@@ -185,6 +186,15 @@ const PIPER_TRIM_DB = { ar: -3, ru: -3 };
 
 export function piperVoiceForLanguage(lang) {
   return PIPER_LANG_VOICES[lang] ? `piper:${PIPER_LANG_VOICES[lang]}` : null;
+}
+
+// The voice a video is narrated in: the day's rotation language decides the engine. English keeps
+// Kokoro exactly as it was; every other rotation day goes through Piper, because Kokoro's
+// multilingual voices are unusable here (see the note above). Callers should call this ONCE per
+// video and pass the same value to every scene, so one video is never mixed.
+export function pickTodaysNarrationVoice(date = new Date(), channelOffset = 0) {
+  const lang = pickTodaysLanguage(date);
+  return piperVoiceForLanguage(lang) || pickTodaysVoice(date, channelOffset);
 }
 
 async function synthesizeVoicePiper(text, outPath, voiceId) {
