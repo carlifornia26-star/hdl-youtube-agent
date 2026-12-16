@@ -1,5 +1,6 @@
 import { rotationUploadPolicy } from "./languages.js";
-import { ensureOutputQuality } from "./render.js";
+import { ensureOutputQuality, probeDuration } from "./render.js";
+import { assertMasterDuration } from "./runtime-budget.js";
 import { google } from "googleapis";
 import fs from "node:fs";
 import fetch from "node-fetch";
@@ -85,9 +86,28 @@ let quotaLatched = false;
 export function isQuotaLatched() { return quotaLatched; }
 function latchIfQuota(err) { if (isQuotaExceeded(err)) quotaLatched = true; }
 
+function isGatedLongForm(options) {
+  return Object.hasOwn(options, "rotationRun") && options.videoKind !== "short";
+}
+
+// Probe the final file, not a sum of scene estimates. Fail closed if probing
+// fails. Scoped to the two production entry points; Shorts and legacy calls
+// outside those entry points do not acquire this eight-minute floor.
+export async function requireLongFormMaster(videoPath, stage) {
+  const filename = videoPath || "missing master file";
+  let seconds;
+  try {
+    if (videoPath) seconds = await probeDuration(videoPath);
+  } catch (error) {
+    throw new Error(`Duration invariant violated before ${stage}: ${filename} could not be measured; refusing.`, { cause: error });
+  }
+  return assertMasterDuration(seconds, filename, stage);
+}
+
 export async function uploadVideo(options) {
   const { videoPath, title, description, tags, localizations, categoryId, privacyStatus, location, publishAt, rotationRun } = options;
   await ensureOutputQuality(videoPath); // verify (and if needed repair to exact CFR 60) before any remote upload
+  if (isGatedLongForm(options)) await requireLongFormMaster(videoPath, "upload");
   if (quotaLatched) throw new Error("YouTube quota already exhausted this run; skipping uploadVideo.");
   // Fail before OAuth/client creation or media upload; preserve all supplied languages.
   validateUploadMetadata({ title, description, localizations });
@@ -271,6 +291,7 @@ export async function publishVideo(options) {
     console.log(`Private hold active: leaving ${videoId} private, not publishing.`);
     return { scheduled: false, publishAt: null, confirmed: false };
   }
+  if (isGatedLongForm(options)) await requireLongFormMaster(options.videoPath, `public scheduling of ${videoId}`);
   const youtube = youtubeClient || client();
 
   // Recompute the target here and again immediately before every write and every retry below: a

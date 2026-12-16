@@ -56,7 +56,7 @@ test("R2: main-script prompt carries hard per-scene floor and total-word floor",
 
 test("guardrails: duration floor and gate wording unchanged", () => {
   const gv = readFileSync(new URL("../scripts/generate-video.js", import.meta.url), "utf8");
-  assert.match(gv, /Duration invariant violated/);
+  assert.match(gv, /requireLongFormMaster\(finalMasterPath, "upload"\)/);
   const cf = readFileSync(new URL("../scripts/cf-ai.js", import.meta.url), "utf8");
   assert.match(cf, /targetSeconds = MASTER_TARGET_SECONDS/);
 });

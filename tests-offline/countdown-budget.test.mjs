@@ -39,13 +39,9 @@ test("the short-script check is a top-up trigger, never a refusal", () => {
   assert.ok(min < floor * MEASURED_WORDS_PER_SECOND, `min ${min} words is a trigger, not a floor`);
 });
 
-test("both countdown duration gates publish a short cut behind one flag", () => {
-  assert.match(SRC, /const COUNTDOWN_ALLOW_SHORT_PUBLISH = true;/, "the publish-anyway flag is on");
-  assert.equal((SRC.match(/DURATION SHORTFALL/g) || []).length, 2, "pre-assembly and master shortfalls are both logged");
-  assert.match(SRC, /PUBLISHED RUNTIME: \$\{masterSeconds\.toFixed\(1\)\}s/, "the published runtime is reported from the master");
-  const published = SRC.indexOf("PUBLISHED RUNTIME:");
-  const upload = SRC.indexOf("await uploadVideo(");
-  assert.ok(published > 0 && upload > 0 && published < upload, "the runtime is reported before the upload");
-  // the old refusals survive only behind the flag
-  assert.equal((SRC.match(/if \(!COUNTDOWN_ALLOW_SHORT_PUBLISH\) \{/g) || []).length, 2, "both refusals are flag-gated");
+test("encoded master duration gate is unconditional and precedes first upload", () => {
+  assert.doesNotMatch(SRC, /COUNTDOWN_ALLOW_SHORT_PUBLISH/);
+  const gate = SRC.indexOf('await requireLongFormMaster(finalMasterPath, "upload")');
+  const firstUpload = SRC.indexOf("await uploadVideo(");
+  assert.ok(gate > 0 && firstUpload > gate);
 });

@@ -25,3 +25,13 @@ export function logUsableWordBudget(usableWords, budget) {
   else console.log(line);
   return check;
 }
+
+export function assertMasterDuration(seconds, filename, stage) {
+  if (!Number.isFinite(seconds) || seconds <= 0) {
+    throw new Error(`Duration invariant violated before ${stage}: ${filename} has no verified encoded master duration; refusing.`);
+  }
+  if (seconds < MASTER_TARGET_SECONDS) {
+    throw new Error(`Duration invariant violated before ${stage}: ${filename} is ${seconds}s, ${MASTER_TARGET_SECONDS - seconds < 0.001 ? "less than 0.001" : (MASTER_TARGET_SECONDS - seconds).toFixed(3)}s short of ${MASTER_TARGET_SECONDS}s; refusing.`);
+  }
+  return seconds;
+}

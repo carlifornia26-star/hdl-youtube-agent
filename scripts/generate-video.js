@@ -13,7 +13,7 @@ import { fetchBackgroundMusic, attributionLine } from "./music.js";
 import { loadUsedMusicTitles, saveUsedMusicTitles } from "./music-history.js";
 import { buildScene, buildNewsScene, renderNewsCard, renderEvidenceCard, extractQcStills, concatScenes, buildSrt, generateThumbnail, probeDuration, mixBackgroundMusic, normalizeLoudness, pickTodaysCaptionStyle, captionStyleForScene, tagVideoMetadata, tagThumbnailMetadata } from "./render.js";
 import { exiftool } from "exiftool-vendored";
-import { uploadVideo, uploadCaptionTrack, uploadThumbnail, addVideoToPlaylist, publishVideo, getYoutubeClient, checkVideoTrainability, isQuotaLatched } from "./youtube.js";
+import { requireLongFormMaster, uploadVideo, uploadCaptionTrack, uploadThumbnail, addVideoToPlaylist, publishVideo, getYoutubeClient, checkVideoTrainability, isQuotaLatched } from "./youtube.js";
 import { appendVideoEntry, loadRecentTitles, loadManifest } from "./manifest.js";
 import { buildDailyCommunityPost } from "./community-post.js";
 import { pickTodaysTrend, fetchTopHeadline, fetchTopHeadlines, buildNewsSceneLine } from "./daily-trend.js";
@@ -207,14 +207,11 @@ process.on("exit", () => {
 const LOW_AI_CHANNEL = CHANNEL_ID === "2";
 // Top-up is OFF (main's decision 2026-12-14, after run 49191794620). That run had a complete
 // 36-scene 883-word script, clips that passed the 1080p60 gate and a ~6-minute cut, then spent its
-// last neurons on the bonus round, hit 429/4006 and published nothing at all. A short video that
-// publishes beats a full-length one that does not. Flip TOPUP_ENABLED to true to bring it back;
+// last neurons on the bonus round, hit 429/4006 and published nothing. The encoded 480s gate
+// is independent of this switch.
 // when it comes back it stays non-fatal (a 429/4006 inside a round logs and skips).
 const TOPUP_ENABLED = false;
 const MAX_TOPUP_ROUNDS = TOPUP_ENABLED ? (LOW_AI_CHANNEL ? 1 : 2) : 0; // was 4 — cut to stay inside the free Workers AI daily allowance; the 2+ min news segment now covers most of the runtime gap
-// A short cut publishes instead of failing (main, 2026-12-14, reversing the 2026-11-03 rule).
-// Set ALLOW_SHORT_PUBLISH to false to restore the hard 510s refusal.
-const ALLOW_SHORT_PUBLISH = true;
 const TOPUP_SCENES_PER_ROUND = 10; // floor per round; each round is right-sized from the measured shortfall up to TOPUP_MAX_SCENES_PER_ROUND (owner review 2026-11-03)
 const TOPUP_MAX_SCENES_PER_ROUND = 30; // same call-count cap as before; a larger request uses more output tokens in that one call (max_tokens scales in cf-ai.js) - not zero-quota, just no extra calls. 24 -> 30 after production logs (2026-11-02) showed ch2 needs avg >= 6.62s/scene to clear 510s with 24, but measured 6.3-7.0s
 
@@ -1098,19 +1095,7 @@ async function main() {
       (topupRound ? ` after ${topupRound} top-up round(s)` : "")
   );
   if (totalSeconds < TARGET_MIN_SECONDS) {
-    // Main's decision 2026-12-14 reverses the 2026-11-03 rule. With the top-up off and the free
-    // Workers AI allowance the binding constraint, failing here turned a finished video into no
-    // video (run 49191794620: complete script, clips gated, cut 165s short, nothing published).
-    // A short cut now publishes, loudly, and its runtime is recorded on the manifest.
-    console.warn(
-      `DURATION SHORTFALL: ${Math.round(totalSeconds)}s against the ${TARGET_MIN_SECONDS}s target, short by ` +
-        `${Math.round(TARGET_MIN_SECONDS - totalSeconds)}s. Top-up disabled, publishing at the runtime we have.`
-    );
-    if (!ALLOW_SHORT_PUBLISH) {
-      throw new Error(
-        `Duration invariant violated: ${Math.round(totalSeconds)}s is under the ${TARGET_MIN_SECONDS}s (${(TARGET_MIN_SECONDS / 60).toFixed(1)}-minute) target after ${MAX_TOPUP_ROUNDS} top-up rounds - failing the run instead of publishing a short video.`
-      );
-    }
+    console.warn(`DURATION SHORTFALL (scene estimate): ${Math.round(totalSeconds)}s against ${TARGET_MIN_SECONDS}s. The encoded master decides; no top-up or retry added.`);
   } else {
     console.log(`Duration target met: ${Math.round(totalSeconds)}s against the ${TARGET_MIN_SECONDS}s target.`);
   }
@@ -1198,6 +1183,15 @@ async function main() {
   const finalMasterPath = path.join(BUILD_DIR, "final_mastered.mp4");
   await normalizeLoudness({ videoPath: uploadPath, outPath: finalMasterPath });
   uploadPath = finalMasterPath;
+
+  // 5c) The runtime we are actually about to publish, probed on the encoded master rather than
+  // only summed from the scenes (main asked for this number on every run, 2026-12-14).
+  const publishedSeconds = await requireLongFormMaster(finalMasterPath, "upload");
+  console.log(
+    `ENCODED MASTER RUNTIME: ${publishedSeconds.toFixed(1)}s (${(publishedSeconds / 60).toFixed(2)} min) against the ` +
+      `${TARGET_MIN_SECONDS}s target`
+  );
+
 
   // 3bb) Title — computed HERE, before the thumbnail block below, so the thumbnail's text
   // overlay (variant B) can draw the ACTUAL final title/number instead of a separate
@@ -1469,20 +1463,6 @@ async function main() {
     console.log("TAGS_ENABLED is false — uploading with no tags.");
   }
 
-  // 5c) The runtime we are actually about to publish, probed on the encoded master rather than
-  // only summed from the scenes (main asked for this number on every run, 2026-12-14).
-  let publishedSeconds = totalSeconds;
-  try {
-    publishedSeconds = await probeDuration(finalMasterPath);
-  } catch (e) {
-    console.warn("Final master duration probe failed, reporting the scene sum instead:", e.message);
-  }
-  console.log(
-    `PUBLISHED RUNTIME: ${publishedSeconds.toFixed(1)}s (${(publishedSeconds / 60).toFixed(2)} min) against the ` +
-      `${TARGET_MIN_SECONDS}s target` +
-      (publishedSeconds < TARGET_MIN_SECONDS ? ` - short by ${Math.round(TARGET_MIN_SECONDS - publishedSeconds)}s` : "")
-  );
-
   // 6) Upload video — rename to a keyword-bearing filename first (see renameForUpload above),
   // then embed container metadata (title/keywords/comment/language) into the renamed file.
   uploadPath = await renameForUpload(uploadPath, `${book.angle} HDL Group`);
@@ -1705,6 +1685,7 @@ async function main() {
       try {
         uploadedShort = await uploadVideo({
           rotationRun,
+          videoKind: "short",
           videoPath: shortUploadPath,
           title: shortTitle,
           description: shortDescription,
@@ -1722,6 +1703,7 @@ async function main() {
         );
         uploadedShort = await uploadVideo({
           rotationRun,
+          videoKind: "short",
           videoPath: shortUploadPath,
           title: shortTitle,
           description: shortDescription,
@@ -2006,6 +1988,7 @@ async function main() {
   const pairTarget = computeScheduledPublishAt(Date.now(), claimedPublishSlots);
   const longResult = await publishVideo({
     rotationRun,
+    videoPath: uploadPath,
     videoId: uploaded.id,
     publishAt: pairTarget,
     allowImmediate: !pairTarget,
@@ -2017,6 +2000,7 @@ async function main() {
     try {
       const shortResult = await publishVideo({
         rotationRun,
+        videoKind: "short",
         videoId: shortVideoId,
         publishAt: confirmedPublishAt || pairTarget,
         allowImmediate: false,

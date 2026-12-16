@@ -102,7 +102,7 @@ test("a filter graph too large for argv is moved to a script file, other huge ar
 test("the invariants are asserted before the upload, not just computed", () => {
   const src = readFileSync(new URL("../scripts/countdown-video.js", import.meta.url), "utf8");
   // master duration checked before the upload call
-  const masterIdx = src.indexOf("Duration invariant violated on the assembled master");
+  const masterIdx = src.indexOf('requireLongFormMaster(finalMasterPath, "upload")');
   const uploadIdx = src.indexOf("await uploadVideo(");
   assert.ok(masterIdx > 0 && uploadIdx > 0 && masterIdx < uploadIdx, "master assertion must precede the upload");
   // ceiling checked before any clip is fetched

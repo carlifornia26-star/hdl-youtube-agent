@@ -63,21 +63,18 @@ test("top-up is disabled in this build and the loop is a no-op", async () => {
   assert.equal(out.totalSeconds, 334, "the cut is left exactly as the main script built it");
 });
 
-test("a short cut publishes: the 510s refusal is behind ALLOW_SHORT_PUBLISH and logged loudly", () => {
-  assert.match(SRC, /const ALLOW_SHORT_PUBLISH = true;/, "short publish is enabled");
-  assert.match(SRC, /DURATION SHORTFALL:/, "the shortfall is logged with the real numbers");
-  assert.match(SRC, /if \(!ALLOW_SHORT_PUBLISH\) \{\s*throw new Error\(\s*`Duration invariant violated/, "the old refusal survives only behind the flag");
-  const shortfall = SRC.indexOf("DURATION SHORTFALL:");
+test("an encoded short master stops before the first upload, with no start-time estimate fallback", () => {
+  assert.doesNotMatch(SRC, /ALLOW_SHORT_PUBLISH/);
+  const gate = SRC.indexOf('await requireLongFormMaster(finalMasterPath, "upload")');
   const firstUpload = SRC.indexOf("uploadVideo({");
-  assert.ok(shortfall > -1 && firstUpload > -1, "shortfall log and upload call both present");
-  assert.ok(shortfall < firstUpload, "the shortfall is logged before the upload, not after");
+  assert.ok(gate > 0 && firstUpload > gate);
 });
 
 test("the published runtime is probed on the encoded master and recorded on the manifest", () => {
-  assert.match(SRC, /PUBLISHED RUNTIME: \$\{publishedSeconds\.toFixed\(1\)\}s/, "published runtime is logged");
-  assert.match(SRC, /publishedSeconds = await probeDuration\(finalMasterPath\)/, "the number comes from the master, not the scene sum");
+  assert.match(SRC, /ENCODED MASTER RUNTIME: \$\{publishedSeconds\.toFixed\(1\)\}s/, "published runtime is logged");
+  assert.match(SRC, /publishedSeconds = await requireLongFormMaster\(finalMasterPath, "upload"\)/, "the number comes from the master, not the scene sum");
   assert.match(SRC, /published_runtime_seconds: Math\.round\(publishedSeconds\)/, "manifest carries the published runtime");
-  const probe = SRC.indexOf("PUBLISHED RUNTIME:");
+  const probe = SRC.indexOf("ENCODED MASTER RUNTIME:");
   const firstUpload = SRC.indexOf("uploadVideo({");
   assert.ok(probe < firstUpload, "the runtime is logged before the upload call");
 });

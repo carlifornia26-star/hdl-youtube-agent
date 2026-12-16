@@ -1,3 +1,4 @@
+import { requireLongFormMaster } from "../scripts/youtube.js";
 // Offline full-video-path validation harness (fixture run, network-disabled).
 // Mode "short": tiny scenes -> a short cut publishes (2026-12-14 decision) and logs DURATION
 // SHORTFALL before the upload, instead of throwing.
@@ -76,6 +77,7 @@ function jsonRes(obj) {
 
 let pexelsCall = 0;
 const ytMock = {
+  requireLongFormMaster,
   uploadVideo: async (args) => { ytCalls.push({ fn: "uploadVideo", title: args?.title, privacy: args?.privacyStatus, publishAt: args?.publishAt ?? null }); return { id: `fixturevid${String(ytCalls.filter((c) => c.fn === "uploadVideo").length).padStart(3, "0")}` }; },
   uploadThumbnail: async () => { ytCalls.push({ fn: "uploadThumbnail" }); return {}; },
   addVideoToPlaylist: async () => { ytCalls.push({ fn: "addVideoToPlaylist" }); return {}; },
@@ -186,7 +188,7 @@ test(`offline full video path, ${MODE} fixtures`, { skip: MISSING_FIXTURES.lengt
   const manifestHasFixture = () => manifestFiles().some((f) => fs.readFileSync(path.join(RUN_DIR, f), "utf8").includes("fixturevid"));
   while (Date.now() < deadline) {
     const errs = logs.error.join("\n");
-    if (MODE === "short" && (logs.warn.join("\n").includes("DURATION SHORTFALL") || manifestHasFixture())) break;
+    if (MODE === "short" && (errs.includes("Duration invariant violated") || manifestHasFixture())) break;
     if (MODE === "long" && (manifestHasFixture() || /Error/.test(errs))) break;
     if (MODE === "voiceless" && (errs.includes("holding the video and Short PRIVATE") || manifestHasFixture())) break;
     await new Promise((r) => setTimeout(r, 5000));
@@ -201,12 +203,10 @@ test(`offline full video path, ${MODE} fixtures`, { skip: MISSING_FIXTURES.lengt
   assert.deepEqual(blockedHosts.filter((h) => /huggingface|cdn-lfs|fish\.audio|api\.cloudflare/.test(h)), [], "no model/TTS/cloud network access during fixture run");
 
   if (MODE === "short") {
-    // 2026-12-14 (main's decision, after run 49191794620): a short cut publishes rather than
-    // failing, so the run must reach the upload calls and log the shortfall loudly.
-    assert.match(logs.warn.join("\n"), /DURATION SHORTFALL/, "the short cut logs its shortfall");
-    assert.equal(scriptExitCode, 0, "script exits zero on a short-but-publishable cut");
-    assert.ok(ytCalls.length > 0, `the short cut reaches the upload calls, got ${JSON.stringify(ytCalls)}`);
-    assert.ok(manifestFiles().length > 0, "the manifest records the published run");
+    assert.match(errText, /Duration invariant violated before upload/, "the short encoded master is rejected");
+    assert.equal(scriptExitCode, 1, "script exits nonzero for an under-length master");
+    assert.deepEqual(ytCalls, [], "no upload or publish on a short master");
+    assert.equal(manifestFiles().length, 0, "no publication is recorded");
     const scenes = fs.readdirSync(BUILD_DIR).filter((f) => /^scene_\d+\.mp4$/.test(f));
     assert.ok(scenes.length >= 30, `rendered scenes exist before the gate (got ${scenes.length})`);
     assert.ok(cfCalls.some((c) => c.kind === "scenes" && c.model.includes("70b")), "main script call observed (mocked 70B)");
@@ -235,7 +235,7 @@ test(`offline full video path, ${MODE} fixtures`, { skip: MISSING_FIXTURES.lengt
     const finalPath = path.join(BUILD_DIR, "final.mp4");
     assert.ok(fs.existsSync(finalPath), "final.mp4 rendered");
     const dur = Number(execSync(`ffprobe -v error -show_entries format=duration -of csv=p=0 "${finalPath}"`).toString().trim());
-    assert.ok(dur >= 510, `final.mp4 clears the 510s floor (got ${dur.toFixed(1)}s)`);
+    assert.ok(dur >= 480, `final.mp4 clears the 480s floor (got ${dur.toFixed(1)}s)`);
     assert.ok(fs.readdirSync(path.join(BUILD_DIR, "qc")).length >= 1, "QC stills extracted");
     assert.ok(cfCalls.some((c) => c.kind === "translate"), "m2m100 translations exercised (mocked)");
   }

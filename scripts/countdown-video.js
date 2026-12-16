@@ -51,7 +51,7 @@ import { fetchBackgroundMusic } from "./music.js";
 import { loadUsedMusicTitles, saveUsedMusicTitles } from "./music-history.js";
 import { loadUsedClipIds, saveUsedClipIds } from "./scene-history.js";
 import { exceedsVoicelessThreshold } from "./voiceless-gate.js";
-import { uploadVideo, uploadThumbnail, uploadCaptionTrack, publishVideo, createPlaylist, addVideoToPlaylist } from "./youtube.js";
+import { requireLongFormMaster, uploadVideo, uploadThumbnail, uploadCaptionTrack, publishVideo, createPlaylist, addVideoToPlaylist } from "./youtube.js";
 import { appendVideoEntry } from "./manifest.js";
 
 const BUILD_DIR = path.resolve("build");
@@ -145,9 +145,6 @@ export function countdownMinWordsForScenes(sceneCount) {
   return countdownWordBand(COUNTDOWN_SHOWS, perShow).min;
 }
 
-// A short countdown publishes instead of failing (main, 2026-12-14). Set to false to restore the
-// hard refusal; the messages and the recorded runtime stay either way.
-const COUNTDOWN_ALLOW_SHORT_PUBLISH = true;
 const MIN_SCENE_SECONDS = 4;
 const MAX_SCENE_SECONDS = 45;
 const PADDING_SECONDS = 0.3;
@@ -673,7 +670,7 @@ async function main() {
   if (!countdownFloorReachable()) {
     console.warn(
       `The ${TARGET_MIN_SECONDS}s floor is out of reach at ${COUNTDOWN_SHOWS} shows and ${COUNTDOWN_SHOW_SCENE_ROLES.length} roles per show ` +
-        `(minimums reach ${band.min} words, about ${Math.round(band.min / NARRATION_WORDS_PER_SECOND)}s). Publishing short rather than changing the format.`
+        `(minimums reach ${band.min} words, about ${Math.round(band.min / NARRATION_WORDS_PER_SECOND)}s). The encoded-master gate still applies.`
     );
   }
 
@@ -766,15 +763,7 @@ async function main() {
   }
   let totalSeconds = built.reduce((a, b) => a + b.duration, 0);
   if (totalSeconds < TARGET_MIN_SECONDS) {
-    // Publish-anyway (main, 2026-12-14): a shorter countdown published beats a perfect one never
-    // published. The shortfall is loud and its runtime is recorded on the manifest.
-    console.warn(
-      `DURATION SHORTFALL: ${Math.round(totalSeconds)}s against the ${TARGET_MIN_SECONDS}s floor, short by ` +
-        `${Math.round(TARGET_MIN_SECONDS - totalSeconds)}s. Publishing at the runtime we have.`
-    );
-    if (!COUNTDOWN_ALLOW_SHORT_PUBLISH) {
-      throw new Error(`Duration invariant violated: ${Math.round(totalSeconds)}s under ${TARGET_MIN_SECONDS}s - failing instead of publishing a short video.`);
-    }
+    console.warn(`DURATION SHORTFALL (scene estimate): ${Math.round(totalSeconds)}s against ${TARGET_MIN_SECONDS}s. The encoded master decides.`);
   } else {
     console.log(`Duration floor met: ${Math.round(totalSeconds)}s against ${TARGET_MIN_SECONDS}s.`);
   }
@@ -819,26 +808,13 @@ async function main() {
 
   // The duration invariant, asserted on the assembled master itself rather than only on the sum of
   // the per-scene estimates, and before the upload call. A video that fails here is never uploaded.
-  const masterSeconds = await probeDuration(finalMasterPath);
+  const masterSeconds = await requireLongFormMaster(finalMasterPath, "upload");
   console.log(`Assembled master: ${masterSeconds.toFixed(1)}s against the ${TARGET_MIN_SECONDS}s floor.`);
   // The runtime actually being published, on the encoded file rather than the scene sum (main,
   // 2026-12-14, asked for this number on every run).
   console.log(
-    `PUBLISHED RUNTIME: ${masterSeconds.toFixed(1)}s (${(masterSeconds / 60).toFixed(2)} min) against the ${TARGET_MIN_SECONDS}s floor` +
-      (masterSeconds < TARGET_MIN_SECONDS ? ` - short by ${Math.round(TARGET_MIN_SECONDS - masterSeconds)}s` : "")
+    `ENCODED MASTER RUNTIME: ${masterSeconds.toFixed(1)}s (${(masterSeconds / 60).toFixed(2)} min) against the ${TARGET_MIN_SECONDS}s floor`
   );
-  if (!(masterSeconds >= TARGET_MIN_SECONDS)) {
-    console.warn(
-      `DURATION SHORTFALL on the assembled master: ${masterSeconds.toFixed(1)}s under the ${TARGET_MIN_SECONDS}s floor ` +
-        `(scene estimate said ${Math.round(totalSeconds)}s). Publishing anyway - a short countdown published beats none.`
-    );
-    if (!COUNTDOWN_ALLOW_SHORT_PUBLISH) {
-      throw new Error(
-        `Duration invariant violated on the assembled master: ${masterSeconds.toFixed(1)}s under ${TARGET_MIN_SECONDS}s - ` +
-          `refusing to upload (scene estimate said ${Math.round(totalSeconds)}s).`
-      );
-    }
-  }
 
   // 6) Title, description, tags, localizations.
   const enTitle = format.title(monthName, year, genre);
@@ -991,6 +967,7 @@ async function main() {
   }
   const publishResult = await publishVideo({
     rotationRun,
+    videoPath: uploadPath,
     videoId: uploaded.id,
     publishAt,
     allowImmediate: !publishAt,
