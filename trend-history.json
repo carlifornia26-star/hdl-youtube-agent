@@ -1,6 +1,12 @@
 {
   "picks": [
     {
+      "date": "2026-12-16",
+      "channel": "2",
+      "term": "Ogunlesi on Dangote Refinery Success",
+      "headline": null
+    },
+    {
       "date": "2026-12-12",
       "channel": "1",
       "term": "Airport",
@@ -473,13 +479,7 @@
       "channel": "1",
       "term": "Tariff",
       "headline": null
-    },
-    {
-      "date": "2026-10-21",
-      "channel": "4",
-      "term": "Orionid Meteor Shower",
-      "headline": null
     }
   ],
-  "updated_at": "2026-12-12T08:39:26.133Z"
+  "updated_at": "2026-12-16T13:23:29.224Z"
 }
