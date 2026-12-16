@@ -442,45 +442,37 @@ export function clampLineToWords(line, maxWords) {
   return text.split(/\s+/).slice(0, maxWords).join(" ").replace(/[,;:]$/, "") + ".";
 }
 
-// Returns the clamped scenes plus what changed, so the caller can log it. Two passes: cut every
-// scene back to its role maximum, then take whole sentences off the longest scenes until the total
-// fits COUNTDOWN_MAX_TOTAL_WORDS - never pushing a scene below its role minimum. The per-role maxima
-// sum to more than the total budget, so the second pass is what actually holds the runtime.
+// The total ceiling decides whether trimming is warranted. A locally long line
+// is left alone unless the full script is over budget. Only overage above a
+// role maximum is eligible; the caller refuses a script if that cannot absorb
+// the deficit without cutting in-range narration.
 export function clampScenesToRoleMax(scenes, maxTotalWords = COUNTDOWN_MAX_TOTAL_WORDS) {
-  const before = scenes.reduce((a, s) => a + wordCount(s.line), 0);
+  const lengths = scenes.map((scene) => wordCount(scene.line));
+  const before = lengths.reduce((total, count) => total + count, 0);
+  if (before <= maxTotalWords) return { scenes, before, after: before, changed: 0 };
+
+  const candidates = lengths.map((count, index) => ({ count, index, max: sceneRole(index, scenes.length).max }))
+    .filter(({ count, max }) => count > max)
+    .sort((a, b) => b.count - a.count || a.index - b.index);
+  const clamped = [...scenes];
+  let remaining = before - maxTotalWords;
   let changed = 0;
-  const clamped = scenes.map((scene, index) => {
-    const { max } = sceneRole(index, scenes.length);
-    const line = clampLineToWords(scene.line, max);
-    if (line !== String(scene.line || "").trim()) changed++;
-    return { ...scene, line };
-  });
-
-  let total = clamped.reduce((a, s) => a + wordCount(s.line), 0);
-  while (total > maxTotalWords) {
-    // Longest scene that still has a sentence to spare above its role minimum.
-    let pick = -1;
-    let pickWords = 0;
-    clamped.forEach((scene, index) => {
-      const { min } = sceneRole(index, clamped.length);
-      const words = wordCount(scene.line);
-      if (words <= min) return;
-      const sentences = String(scene.line).match(/[^.!?]+[.!?]+["')\]]?|[^.!?]+$/g) || [];
-      if (sentences.length < 2) return;
-      if (words > pickWords) { pick = index; pickWords = words; }
-    });
-    if (pick < 0) break;
-    const sentences = String(clamped[pick].line).match(/[^.!?]+[.!?]+["')\]]?|[^.!?]+$/g) || [];
-    const dropped = sentences.pop().trim();
-    const nextLine = sentences.join(" ").trim();
-    if (!nextLine || wordCount(nextLine) < sceneRole(pick, clamped.length).min) break;
-    clamped[pick] = { ...clamped[pick], line: nextLine };
+  for (const { count, index, max } of candidates) {
+    if (remaining === 0) break;
+    const trim = Math.min(remaining, count - max);
+    const keep = count - trim;
+    let line = clampLineToWords(scenes[index].line, keep);
+    // A sentence cut may discard more than the precise remaining overage.
+    // Keep exactly the required prefix instead in that case.
+    if (wordCount(line) !== keep) {
+      line = scenes[index].line.trim().split(/\s+/).slice(0, keep).join(" ").replace(/[,;:]$/, "");
+      if (!/[.!?]["')\]]?$/.test(line)) line += ".";
+    }
+    clamped[index] = { ...scenes[index], line };
+    remaining -= trim;
     changed++;
-    total -= wordCount(dropped);
   }
-
-  const after = clamped.reduce((a, s) => a + wordCount(s.line), 0);
-  return { scenes: clamped, before, after, changed };
+  return { scenes: clamped, before, after: maxTotalWords + remaining, changed };
 }
 
 // --- Word floor + one expansion call (main approved 2026-12-10) -------------------------------
@@ -713,11 +705,10 @@ async function main() {
     console.warn(`Repeat repair: removed ${repair.removedSentences} duplicate sentence(s), dropped ${repair.removedScenes} empty scene(s) before build.`);
     scenes = repair.scenes;
   }
-  // Ceiling enforcement, before any clip is fetched: the model ignores the per-scene maxima, so
-  // the script is cut back to them here and refused outright if it is still too long.
+  // Ceiling enforcement before stock lookup. Refuse if local overage alone cannot meet the ceiling.
   const clamped = clampScenesToRoleMax(scenes, maxTotalWords);
   if (clamped.changed) {
-    console.warn(`Clamped ${clamped.changed} scene(s) to their role maximum: ${clamped.before} -> ${clamped.after} words.`);
+    console.warn(`Clamped ${clamped.changed} scene(s) toward their role maximum to fit the global ceiling: ${clamped.before} -> ${clamped.after} words.`);
     console.warn(
       `Scene budget check: requested ${countdownScenesForShows(shows.length)} scenes, script step produced ${clamped.before} words, ` +
         `after clamp ${clamped.after} words, ${Math.round((1 - clamped.after / clamped.before) * 100)}% cut.`

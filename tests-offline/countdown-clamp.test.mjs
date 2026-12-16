@@ -1,7 +1,4 @@
-// The model honours minimums and ignores maximums, so the ceiling is enforced in code: every scene
-// clamped to its role maximum at a sentence boundary, then the total trimmed to the budget, and the
-// script refused before any clip is fetched if it still does not fit. Plus the spawn-argument guard
-// that stops exec from failing with an opaque E2BIG.
+// Test global-first trimming, the pre-stock refusal, and the spawn-argument guard.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
@@ -31,22 +28,34 @@ function sceneOf(wordCount, seed = "") {
   return { line: sentences.join(" "), visual: "night city" };
 }
 
-test("today's shape: a 6494-word script is clamped to the budget at sentence boundaries", () => {
-  // 22 scenes, 6494 words in total - the shape run 49098375507 produced (the run's own text was
-  // never persisted, so this reproduces its aggregate size, not its sentences).
-  const scenes = Array.from({ length: 22 }, (_, i) => sceneOf(i < 4 ? 296 : 295, `s${i}`));
-  const before = scenes.reduce((a, s) => a + s.line.split(/\s+/).filter(Boolean).length, 0);
-  assert.equal(before, 6494);
-
+test("the 1,003-word short run shape keeps its 74 words of local overage", () => {
+  const scenes = [sceneOf(100), sceneOf(79), ...Array.from({ length: 30 }, (_, i) => sceneOf(i < 14 ? 28 : 27))];
   const out = clampScenesToRoleMax(scenes);
-  assert.ok(out.changed >= 22, "every scene had to be cut");
-  assert.ok(out.after <= COUNTDOWN_MAX_TOTAL_WORDS, `${out.after} words must fit the ${COUNTDOWN_MAX_TOTAL_WORDS} budget`);
-  for (const [i, scene] of out.scenes.entries()) {
-    const { max } = sceneRole(i, out.scenes.length);
-    const w = scene.line.split(/\s+/).filter(Boolean).length;
-    assert.ok(w <= max, `scene ${i} is ${w} words, over its maximum ${max}`);
-    assert.match(scene.line.trim(), /[.!?]$/, `scene ${i} still ends on a sentence boundary`);
-  }
+  assert.equal(out.before, 1003);
+  assert.equal(out.after, 1003);
+  assert.equal(out.changed, 0);
+  assert.strictEqual(out.scenes, scenes);
+  assert.strictEqual(clampScenesToRoleMax(scenes, 1003).scenes, scenes);
+});
+
+test("over budget trims the longest eligible scene first and stops exactly at the ceiling", () => {
+  const scenes = [sceneOf(90), sceneOf(95), sceneOf(65), sceneOf(45)];
+  const out = clampScenesToRoleMax(scenes, 288);
+  assert.equal(out.before, 295);
+  assert.equal(out.after, 288);
+  assert.equal(out.changed, 1);
+  assert.strictEqual(out.scenes[0], scenes[0]);
+  assert.equal(out.scenes[1].line.split(/\s+/).length, 88);
+  assert.strictEqual(out.scenes[2], scenes[2]);
+  assert.strictEqual(out.scenes[3], scenes[3]);
+});
+
+test("any residual global overage is left for the existing refusal, not taken from compliant lines", () => {
+  const scenes = [sceneOf(65), sceneOf(35)];
+  const out = clampScenesToRoleMax(scenes, 90);
+  assert.equal(out.after, 95);
+  assert.equal(out.changed, 1);
+  assert.strictEqual(out.scenes[1], scenes[1]);
 });
 
 test("a compliant script is left exactly as it was", () => {
