@@ -1,6 +1,12 @@
 {
   "picks": [
     {
+      "date": "2026-12-18",
+      "channel": "1",
+      "term": "Computer Security",
+      "headline": null
+    },
+    {
       "date": "2026-12-16",
       "channel": "2",
       "term": "Ogunlesi on Dangote Refinery Success",
@@ -473,13 +479,7 @@
       "channel": "2",
       "term": "Grand Theft Auto Vi Economic Impact",
       "headline": null
-    },
-    {
-      "date": "2026-10-21",
-      "channel": "1",
-      "term": "Tariff",
-      "headline": null
     }
   ],
-  "updated_at": "2026-12-16T13:23:29.224Z"
+  "updated_at": "2026-12-18T07:59:03.213Z"
 }
