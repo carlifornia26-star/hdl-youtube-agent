@@ -472,6 +472,86 @@ export function clampScenesToRoleMax(scenes, maxTotalWords = COUNTDOWN_MAX_TOTAL
   return { scenes: clamped, before, after: maxTotalWords + remaining, changed };
 }
 
+// --- Scene drop: the lever that can still reach the ceiling (main, 2026-12-19) ---------------
+// Role-max clamping can only recover words that sit ABOVE a role maximum. Run 50392902430
+// expanded to 1,392 words, the clamp found 8 words of eligible overage, and the run refused at
+// 1,384 against the 1,300 ceiling: a countdown that could have shipped did not. This drops whole
+// scenes instead - one per show, the shorter of its "why"/"detail" lines, since the shortest line
+// carries the least information - and never the intro, the outro or a show's reveal. It will not
+// drop below the word floor the duration gate needs, so it cannot trade an over-long script for a
+// short one, and it spends no model call. If the ceiling is still out of reach the caller refuses
+// before a single clip is fetched, which leaves the slot free for a retry.
+export function dropScenesToCeiling(
+  scenes,
+  maxTotalWords = COUNTDOWN_MAX_TOTAL_WORDS,
+  floorWords = countdownFloorWords()
+) {
+  const total = scenes.reduce((sum, scene) => sum + wordCount(scene.line), 0);
+  if (total <= maxTotalWords || scenes.length <= 3) {
+    return { scenes, before: total, after: total, dropped: [] };
+  }
+  const perShow = Math.max(1, Math.round((scenes.length - 2) / COUNTDOWN_SHOWS));
+  const drop = new Set();
+  const dropped = [];
+  let remaining = total;
+  const candidatesFor = (show) => {
+    const out = [];
+    for (let slot = 1; slot < perShow; slot++) {
+      const index = 1 + show * perShow + slot; // slot 0 is the show's reveal, never dropped
+      if (index >= scenes.length - 1 || drop.has(index)) continue;
+      out.push(index);
+    }
+    return out.sort((a, b) => wordCount(scenes[a].line) - wordCount(scenes[b].line) || a - b);
+  };
+  for (let show = 0; show < COUNTDOWN_SHOWS && remaining > maxTotalWords; show++) {
+    const [victim] = candidatesFor(show);
+    if (victim === undefined) continue;
+    const size = wordCount(scenes[victim].line);
+    if (remaining - size < floorWords) continue; // never trade over-length for under-length
+    drop.add(victim);
+    remaining -= size;
+    dropped.push({
+      kind: "scene",
+      index: victim,
+      role: sceneRole(victim, scenes.length).role,
+      words: size,
+      line: String(scenes[victim].line || "").slice(0, 80),
+    });
+  }
+  let trimmedScenes = scenes.filter((_, index) => !drop.has(index));
+  // The ceiling and the floor sit about 32 words apart, and a whole scene is usually wider than
+  // that, so the last step is a word trim on the next least-content scene rather than a drop that
+  // would fall through the floor into a short master.
+  if (remaining > maxTotalWords) {
+    const pool = [];
+    for (let show = 0; show < COUNTDOWN_SHOWS; show++) pool.push(...candidatesFor(show));
+    const victim = pool.sort((a, b) => wordCount(scenes[a].line) - wordCount(scenes[b].line) || a - b)[0];
+    if (victim !== undefined) {
+      const overage = remaining - maxTotalWords;
+      const size = wordCount(scenes[victim].line);
+      const keep = Math.max(1, size - overage);
+      let line = clampLineToWords(scenes[victim].line, keep);
+      if (wordCount(line) !== keep) {
+        line = scenes[victim].line.trim().split(/\s+/).slice(0, keep).join(" ").replace(/[,;:]$/, "");
+        if (!/[.!?]["')\]]?$/.test(line)) line += ".";
+      }
+      trimmedScenes = trimmedScenes.map((scene, index) =>
+        scenes.indexOf(scene) === victim ? { ...scene, line } : scene
+      );
+      remaining = trimmedScenes.reduce((sum, scene) => sum + wordCount(scene.line), 0);
+      dropped.push({
+        kind: "trim",
+        index: victim,
+        role: sceneRole(victim, scenes.length).role,
+        words: size - wordCount(line),
+        line: String(line).slice(0, 80),
+      });
+    }
+  }
+  if (!dropped.length) return { scenes, before: total, after: total, dropped: [] };
+  return { scenes: trimmedScenes, before: total, after: remaining, dropped };
+}
+
 // --- Word floor + one expansion call (main approved 2026-12-10) -------------------------------
 // The first scheduled run (48422020127) got a 464-word script (about 21 words/scene) against a
 // prompt asking for 25-75, which is only 233s of narration against the 480s invariant. The
@@ -712,12 +792,29 @@ async function main() {
     );
   }
   scenes = clamped.scenes;
-  const totalWords = clamped.after;
+  let totalWords = clamped.after;
+  if (totalWords > maxTotalWords) {
+    const dropped = dropScenesToCeiling(scenes, maxTotalWords);
+    if (dropped.dropped.length) {
+      const whole = dropped.dropped.filter((entry) => entry.kind === "scene").length;
+      const trims = dropped.dropped.length - whole;
+      console.warn(
+        `Over-ceiling recovery: dropped ${whole} whole scene(s) and trimmed ${trims} line(s) to reach the ceiling: ` +
+          `${dropped.before} -> ${dropped.after} words.`
+      );
+      for (const entry of dropped.dropped) {
+        console.warn(`  ${entry.kind === "scene" ? "dropped" : "trimmed"} scene ${entry.index} (${entry.role}, ${entry.words} words): ${entry.line}`);
+      }
+      scenes = dropped.scenes;
+      totalWords = dropped.after;
+    }
+  }
   logUsableWordBudget(totalWords, runtimeBudget);
   if (totalWords > maxTotalWords) {
     throw new Error(
-      `Countdown script still ${totalWords} words after clamping to role maxima, over the ${maxTotalWords}-word ceiling - ` +
-        `refusing to build (about ${Math.round(totalWords / 2)}s of narration against ${TARGET_MIN_SECONDS}s). No clip was fetched.`
+      `Countdown script still ${totalWords} words after clamping to role maxima and dropping the least-content scene of each show, ` +
+        `over the ${maxTotalWords}-word ceiling - refusing at script stage before any clip is fetched ` +
+        `(about ${Math.round(totalWords / 2)}s of narration against ${TARGET_MIN_SECONDS}s).`
     );
   }
   console.log(`Script: ${scenes.length} scenes, ${totalWords} words.`);
