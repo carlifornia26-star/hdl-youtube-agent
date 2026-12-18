@@ -19,7 +19,7 @@ flagged line is retried (fresh decode each attempt) before the track is failed.
 Semantic hallucinations at normal length cannot be string-detected - stated
 residual risk, same model class as m2m100.
 """
-import sys, json, re, inspect
+import sys, json, re, inspect, pickle
 from collections import Counter
 
 MAX_ATTEMPTS = 4  # first try + 3 retries; garbles observed to be nondeterministic
@@ -75,19 +75,19 @@ def install_torch_load_compat():
     """Keep stanza's packaged model checkpoints loadable when torch changes its default.
 
     argostranslate 1.11 pins stanza 1.10.1 for sentence-boundary detection, and stanza
-    loads its own models with a bare torch.load(path). torch 2.6 flipped that call's
-    default to weights_only=True, which refuses the non-zip (pre-1.6) checkpoints that
-    ship inside the cached Argos packages:
+    loads its own tokenizer models with torch.load(path, ..., weights_only=True). Those
+    models are non-zip (pre-1.6) checkpoints, so on a torch whose weights_only path
+    refuses them the load raises:
         UnpicklingError: Cannot use ``weights_only=True`` with a checkpoint that is not
         in the zipfile format
     On 2026-12-18 all 15 caption languages failed that way (run 50252179769).
 
     Those files are local models installed by argospm/stanza from the Argos index, not
-    user input, so the pre-2.6 trust boundary is the right one for them. The guard keys
-    off the installed torch instead of pinning a version: on a build whose default is
-    already False it does nothing, and on a build too old to accept the keyword it
-    leaves torch alone, so it keeps working whichever side of the change pip installs.
-    Returns what it did so the caller can log it.
+    user input, so the pre-2.6 trust boundary is the right one for them. The wrapper
+    passes the caller's own arguments through first and only retries with
+    weights_only=False when that specific refusal is what came back, so it changes
+    nothing on a torch that loads these files fine and nothing on a build too old to
+    accept the keyword. Returns what it did so the caller can log it.
     """
     try:
         import torch
@@ -105,8 +105,17 @@ def install_torch_load_compat():
     if params["weights_only"].default is False:
         return "not-needed"  # torch < 2.6 already loads these checkpoints
     def _load(*args, **kwargs):
-        kwargs.setdefault("weights_only", False)
-        return load(*args, **kwargs)
+        try:
+            return load(*args, **kwargs)
+        except pickle.UnpicklingError as exc:
+            # stanza 1.10.1 asks for weights_only=True explicitly, and the only files it
+            # loads that way are its own packaged models, which are legacy (non-zip)
+            # checkpoints. Retry those once with the pre-2.6 default; every other
+            # unpickling error is re-raised untouched.
+            if kwargs.get("weights_only") is False or "weights_only" not in str(exc):
+                raise
+            kwargs["weights_only"] = False
+            return load(*args, **kwargs)
     setattr(_load, TORCH_LOAD_COMPAT_MARKER, True)
     torch.load = _load
     return "patched"
