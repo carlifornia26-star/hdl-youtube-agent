@@ -19,7 +19,7 @@ flagged line is retried (fresh decode each attempt) before the track is failed.
 Semantic hallucinations at normal length cannot be string-detected - stated
 residual risk, same model class as m2m100.
 """
-import sys, json, re
+import sys, json, re, inspect
 from collections import Counter
 
 MAX_ATTEMPTS = 4  # first try + 3 retries; garbles observed to be nondeterministic
@@ -67,7 +67,55 @@ def looks_garbled(source, out):
         return True
     return False
 
+
+TORCH_LOAD_COMPAT_MARKER = "_argos_weights_only_compat"
+
+
+def install_torch_load_compat():
+    """Keep stanza's packaged model checkpoints loadable when torch changes its default.
+
+    argostranslate 1.11 pins stanza 1.10.1 for sentence-boundary detection, and stanza
+    loads its own models with a bare torch.load(path). torch 2.6 flipped that call's
+    default to weights_only=True, which refuses the non-zip (pre-1.6) checkpoints that
+    ship inside the cached Argos packages:
+        UnpicklingError: Cannot use ``weights_only=True`` with a checkpoint that is not
+        in the zipfile format
+    On 2026-12-18 all 15 caption languages failed that way (run 50252179769).
+
+    Those files are local models installed by argospm/stanza from the Argos index, not
+    user input, so the pre-2.6 trust boundary is the right one for them. The guard keys
+    off the installed torch instead of pinning a version: on a build whose default is
+    already False it does nothing, and on a build too old to accept the keyword it
+    leaves torch alone, so it keeps working whichever side of the change pip installs.
+    Returns what it did so the caller can log it.
+    """
+    try:
+        import torch
+    except Exception:
+        return "no-torch"
+    load = getattr(torch, "load", None)
+    if load is None or getattr(load, TORCH_LOAD_COMPAT_MARKER, False):
+        return "unchanged"
+    try:
+        params = inspect.signature(load).parameters
+    except (TypeError, ValueError):
+        return "uninspectable"
+    if "weights_only" not in params:
+        return "unsupported"
+    if params["weights_only"].default is False:
+        return "not-needed"  # torch < 2.6 already loads these checkpoints
+    def _load(*args, **kwargs):
+        kwargs.setdefault("weights_only", False)
+        return load(*args, **kwargs)
+    setattr(_load, TORCH_LOAD_COMPAT_MARKER, True)
+    torch.load = _load
+    return "patched"
+
+
 def main():
+    compat = install_torch_load_compat()
+    if compat == "patched":
+        sys.stderr.write("torch-load-compat: torch defaults torch.load(weights_only=True); loading local Argos/stanza model checkpoints with weights_only=False\n")
     req = json.load(sys.stdin)
     lines = req["lines"]
     lang = req["lang"]
