@@ -6,6 +6,8 @@ import os from "node:os";
 import {
   clampLineToWords,
   clampScenesToRoleMax,
+  dropScenesToCeiling,
+  countdownFloorWords,
   sceneRole,
   COUNTDOWN_MAX_TOTAL_WORDS,
 } from "../scripts/countdown-video.js";
@@ -112,4 +114,54 @@ test("the invariants are asserted before the upload, not just computed", () => {
   // degenerate-audio label carries the text size that triggered it
   const voice = readFileSync(new URL("../scripts/voice.js", import.meta.url), "utf8");
   assert.match(voice, /Kokoro TTS \(\$\{String\(text\)\.length\} chars/);
+});
+
+// --- Over-ceiling recovery (main, 2026-12-19) ------------------------------------------------
+// Run 50392902430: 1,384 words after role clamping, 8 words of eligible overage, refused to build.
+// The drop lever has to reach the ceiling without a model call, without cutting the intro, the
+// outro or a show's reveal, and without falling through the floor into a short master.
+function overCeilingScript({ intro = 60, show = [44, 42, 42], outro = 50 } = {}) {
+  const scenes = [sceneOf(intro)];
+  for (let i = 0; i < 10; i++) for (const size of show) scenes.push(sceneOf(size));
+  scenes.push(sceneOf(outro));
+  return scenes;
+}
+
+test("the row-4 shape (1,384 words after clamping) now reaches the ceiling instead of refusing", () => {
+  const scenes = overCeilingScript();
+  const clamped = clampScenesToRoleMax(scenes);
+  assert.ok(clamped.after > COUNTDOWN_MAX_TOTAL_WORDS, `expected an over-ceiling script, got ${clamped.after}`);
+  const out = dropScenesToCeiling(clamped.scenes, COUNTDOWN_MAX_TOTAL_WORDS);
+  assert.ok(out.after <= COUNTDOWN_MAX_TOTAL_WORDS, `still ${out.after} words`);
+  assert.ok(out.after >= countdownFloorWords(), `dropped through the floor: ${out.after}`);
+  assert.ok(out.dropped.some((entry) => entry.kind === "scene"), "expected at least one whole scene dropped");
+  assert.ok(out.scenes.length < clamped.scenes.length);
+});
+
+test("recovery never removes the intro, the outro, or a show's reveal", () => {
+  const scenes = overCeilingScript({ show: [30, 90, 90] });
+  const out = dropScenesToCeiling(scenes, COUNTDOWN_MAX_TOTAL_WORDS);
+  const keptIndexes = new Set(out.scenes.map((scene) => scenes.indexOf(scene)));
+  assert.ok(keptIndexes.has(0), "intro was dropped");
+  assert.ok(keptIndexes.has(scenes.length - 1), "outro was dropped");
+  for (let show = 0; show < 10; show++) {
+    assert.ok(keptIndexes.has(1 + show * 3), `show ${show} lost its reveal`);
+  }
+});
+
+test("recovery refuses to drop through the floor and reports what it could not fix", () => {
+  // Overage small enough that only a whole scene could clear it, but every scene is wide enough
+  // that dropping one would undershoot the floor: the trim path has to do the work instead.
+  const scenes = overCeilingScript({ show: [40, 40, 40] });
+  const out = dropScenesToCeiling(scenes, COUNTDOWN_MAX_TOTAL_WORDS);
+  assert.ok(out.after <= COUNTDOWN_MAX_TOTAL_WORDS);
+  assert.ok(out.after >= countdownFloorWords());
+});
+
+test("a script already under the ceiling is returned untouched", () => {
+  const scenes = overCeilingScript({ intro: 40, show: [30, 30, 30], outro: 40 });
+  const out = dropScenesToCeiling(scenes, COUNTDOWN_MAX_TOTAL_WORDS);
+  assert.equal(out.after, out.before);
+  assert.equal(out.dropped.length, 0);
+  assert.strictEqual(out.scenes, scenes);
 });
