@@ -165,3 +165,13 @@ test("a script already under the ceiling is returned untouched", () => {
   assert.equal(out.dropped.length, 0);
   assert.strictEqual(out.scenes, scenes);
 });
+
+test("the build path runs the recovery between the clamp and the refusal", () => {
+  const src = readFileSync(new URL("../scripts/countdown-video.js", import.meta.url), "utf8");
+  const clampAt = src.indexOf("const clamped = clampScenesToRoleMax(scenes, maxTotalWords);");
+  const dropAt = src.indexOf("dropScenesToCeiling(scenes, maxTotalWords)");
+  const refuseAt = src.indexOf("refusing at script stage before any clip is fetched");
+  assert.ok(clampAt > 0, "clamp call not found");
+  assert.ok(dropAt > clampAt, "recovery must run after the clamp");
+  assert.ok(refuseAt > dropAt, "the refusal must remain the last resort, after the recovery");
+});
