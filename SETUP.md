@@ -27,6 +27,7 @@ entirely from a phone browser (GitHub and Google Cloud Console both work on mobi
 ## 4. Get Cloudflare credentials (you likely already have these from the article engine)
 - `CF_ACCOUNT_ID`: Cloudflare dashboard → right sidebar of any domain overview page
 - `CF_API_TOKEN`: My Profile → API Tokens → Create Token → template "Workers AI" (read/edit)
+- CF_API_TOKEN is now the token "HDL YouTube Agent Workers AI - recreated 2026-12-19 final" (My Profile > API Tokens). Workers AI Read, this account only, no expiry. Created 19 Dec 2026 after the previous token was deleted in the token cleanup; if Workers AI returns 401, create a replacement the same way and update this secret.
 
 ## 5. Voice narration — no setup needed (local, free, automatic)
 Narration now runs via Kokoro-82M (Apache 2.0, open weights), downloaded and run locally inside
