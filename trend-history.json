@@ -1,6 +1,12 @@
 {
   "picks": [
     {
+      "date": "2026-12-19",
+      "channel": "2",
+      "term": "Powerball Results 2026",
+      "headline": null
+    },
+    {
       "date": "2026-12-18",
       "channel": "1",
       "term": "Computer Security",
@@ -473,13 +479,7 @@
       "channel": "3",
       "term": "Amazon Australia Prime Price Increase",
       "headline": null
-    },
-    {
-      "date": "2026-10-21",
-      "channel": "2",
-      "term": "Grand Theft Auto Vi Economic Impact",
-      "headline": null
     }
   ],
-  "updated_at": "2026-12-18T07:59:03.213Z"
+  "updated_at": "2026-12-19T07:41:58.248Z"
 }
