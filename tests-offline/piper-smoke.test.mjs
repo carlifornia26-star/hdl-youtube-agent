@@ -15,7 +15,10 @@ test("it runs every day, and can also be dispatched by hand", () => {
 });
 
 test("the voice list comes from the pipeline, never a second copy in the workflow", () => {
-  assert.match(wf, /import\('\.\/scripts\/voice\.js'\)\.then\(m => console\.log\(JSON\.stringify\(m\.PIPER_LANG_VOICES\)\)\)/);
+  assert.match(wf, /import\('\.\/scripts\/piper-voices\.js'\)\.then\(m => console\.log\(JSON\.stringify\(m\.PIPER_LANG_VOICES\)\)\)/);
+  // and that module must stay dependency-free, or the job fails on a runner with no npm install
+  const voices = readFileSync(new URL("../scripts/piper-voices.js", import.meta.url), "utf8");
+  assert.doesNotMatch(voices, /^import /m);
   assert.match(wf, /python3 scripts\/piper-smoke\.py "\$RUNNER_TEMP\/voices\.json"/);
   // no piper voice id may be hardcoded in the workflow - that is how the two lists drift apart
   assert.doesNotMatch(wf, /[a-z]{2}_[A-Z]{2}-[a-z]+-(x_low|low|medium|high)/);
