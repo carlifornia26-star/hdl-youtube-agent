@@ -46,7 +46,10 @@ export function checkUsableWordBudget(usableWords, budget) {
 
 export function logUsableWordBudget(usableWords, budget) {
   const check = checkUsableWordBudget(usableWords, budget);
-  const line = `Usable word budget after cleanup: ${usableWords}/${check.requiredWords}, ${check.missingWords} short; ` +
+  // Fill rate in the line (main, 2026-12-20): the number that has to move is how much of the budget
+  // the script actually delivered, not how often the extension rescues it.
+  const fillPct = check.requiredWords > 0 ? Math.round((usableWords / check.requiredWords) * 100) : 100;
+  const line = `Usable word budget after cleanup: ${usableWords}/${check.requiredWords} (${fillPct}% of budget), ${check.missingWords} short; ` +
     `projected voice ${check.estimatedSeconds.toFixed(1)}s vs ${budget.targetSeconds}s at ${budget.wordsPerSecond} words/s (${budget.rateSource}).`;
   if (check.missingWords) console.warn(line);
   else console.log(line);
