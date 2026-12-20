@@ -109,7 +109,7 @@ test("every round hard-fails: bounded at MAX x (1+retry) calls, cut unchanged, g
   assert.equal(out.totalSeconds, 334, "no scenes were added");
   assert.equal(out.topupRound, 2);
   // The production duration invariant (outside the loop, unchanged) would still throw here.
-  assert.match(SRC, /requireLongFormMaster\(finalMasterPath, "upload"\)/);
+  assert.match(SRC, /requireLongFormMaster\(uploadPath, "upload"\)/);
   assert.ok(out.totalSeconds < 510, "short cut still fails the invariant loudly");
 });
 
@@ -147,7 +147,7 @@ test("repair-to-empty still stops the top-up early (duplicate-steering path unch
 test("guardrails: loop bound, bounded retry, gates and floor all unchanged", async () => {
   assert.match(SRC, /while \(totalSeconds < TARGET_MIN_SECONDS && topupRound < MAX_TOPUP_ROUNDS\)/);
   assert.match(SRC, /MAX_TOPUP_ROUNDS = .*LOW_AI.*\? 1 : 2/);
-  assert.match(SRC, /requireLongFormMaster\(finalMasterPath, "upload"\)/);
+  assert.match(SRC, /requireLongFormMaster\(uploadPath, "upload"\)/);
   assert.match(SRC, /MASTER_TARGET_SECONDS as TARGET_MIN_SECONDS/);
   assert.match(SRC, /retrying once:/);
   // The patched file added exactly one continuation path; the old stop is still there for
