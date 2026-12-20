@@ -786,6 +786,11 @@ async function main() {
   // run, the same cost rule the expansion call above follows - a localized private run is a test
   // and does not spend an extra call - and it runs BEFORE the ceiling clamp, so anything it adds
   // past the ceiling is trimmed by the unchanged clamp/drop logic below rather than by a new one.
+  // STANDING CONDITION (main, 2026-12-20): this gate and the expansion call's gate exist only
+  // because a held run is a private test that must not spend an extra AI call. The day the rotation
+  // starts publishing for real instead of holding private, BOTH gates come off - otherwise the
+  // translated channels would get systematically thinner scripts than the English ones and nobody
+  // would notice for months. Remove both conditions together, never just one.
   if (!rotationRequiresPrivate(rotationRun)) {
     try {
       const quality = await repairScriptQuality(scenes, {
