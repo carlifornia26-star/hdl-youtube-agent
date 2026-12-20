@@ -11,7 +11,7 @@ import { rotationRequiresPrivate } from "./languages.js";
 import { exceedsVoicelessThreshold } from "./voiceless-gate.js";
 import { fetchBackgroundMusic, attributionLine } from "./music.js";
 import { loadUsedMusicTitles, saveUsedMusicTitles } from "./music-history.js";
-import { buildScene, buildNewsScene, renderNewsCard, renderEvidenceCard, extractQcStills, concatScenes, buildSrt, generateThumbnail, probeDuration, mixBackgroundMusic, normalizeLoudness, pickTodaysCaptionStyle, captionStyleForScene, tagVideoMetadata, tagThumbnailMetadata } from "./render.js";
+import { buildScene, buildNewsScene, renderNewsCard, renderEvidenceCard, extractQcStills, concatScenes, buildSrt, generateThumbnail, probeDuration, mixBackgroundMusic, normalizeLoudness, extendMasterToSeconds, pickTodaysCaptionStyle, captionStyleForScene, tagVideoMetadata, tagThumbnailMetadata } from "./render.js";
 import { exiftool } from "exiftool-vendored";
 import { requireLongFormMaster, uploadVideo, uploadCaptionTrack, uploadThumbnail, addVideoToPlaylist, publishVideo, getYoutubeClient, checkVideoTrainability, isQuotaLatched } from "./youtube.js";
 import { appendVideoEntry, loadRecentTitles, loadManifest } from "./manifest.js";
@@ -1186,7 +1186,29 @@ async function main() {
 
   // 5c) The runtime we are actually about to publish, probed on the encoded master rather than
   // only summed from the scenes (main asked for this number on every run, 2026-12-14).
-  const publishedSeconds = await requireLongFormMaster(finalMasterPath, "upload");
+  // A master that encoded a few seconds short is extended rather than thrown away (main,
+  // 2026-12-20). Run 50598269039 lost its slot at 470.1s against 480s with a correctly built
+  // script; holding the last shot for the deficit keeps the invariant and the slot.
+  let publishedSeconds = await probeDuration(finalMasterPath);
+  if (publishedSeconds < TARGET_MIN_SECONDS) {
+    const deficit = TARGET_MIN_SECONDS - publishedSeconds;
+    console.warn(
+      `Encoded master is ${publishedSeconds.toFixed(1)}s, ${deficit.toFixed(3)}s under the ${TARGET_MIN_SECONDS}s floor - ` +
+        `holding the last shot and re-encoding instead of losing the slot.`
+    );
+    try {
+      const extendedPath = path.join(BUILD_DIR, "final_mastered_extended.mp4");
+      const extension = await extendMasterToSeconds({ videoPath: finalMasterPath, outPath: extendedPath, targetSeconds: TARGET_MIN_SECONDS });
+      if (extension.extended) {
+        uploadPath = extendedPath;
+        publishedSeconds = extension.seconds;
+        console.log(`Extended master runtime: ${publishedSeconds.toFixed(1)}s after adding ${extension.added.toFixed(2)}s.`);
+      }
+    } catch (e) {
+      console.warn(`Master extension failed; the unchanged floor gate decides: ${e.message}`);
+    }
+  }
+  publishedSeconds = await requireLongFormMaster(uploadPath, "upload");
   console.log(
     `ENCODED MASTER RUNTIME: ${publishedSeconds.toFixed(1)}s (${(publishedSeconds / 60).toFixed(2)} min) against the ` +
       `${TARGET_MIN_SECONDS}s target`
