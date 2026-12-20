@@ -50,6 +50,28 @@ export async function probeDuration(filePath) {
   return parseFloat(stdout.trim());
 }
 
+// Hold the last frame and pad the audio so a master that encoded a few seconds short still meets
+// the floor, instead of losing the slot. Main's instruction, 2026-12-20: "extend rather than
+// refuse... add a closing scene or hold the last shot, re-encode, and only refuse if it is still
+// short after that". The gate itself is unchanged - this only runs when the encoded master is
+// under it, and requireLongFormMaster still decides afterwards.
+export async function extendMasterToSeconds({ videoPath, outPath, targetSeconds }) {
+  const current = await probeDuration(videoPath);
+  const deficit = targetSeconds - current;
+  if (!Number.isFinite(deficit) || deficit <= 0) return { extended: false, seconds: current, deficit: 0, added: 0 };
+  const hold = deficit + 0.25; // the re-encode can round against us by a frame
+  await run("ffmpeg", [
+    "-y", "-i", videoPath,
+    "-vf", `tpad=stop_mode=clone:stop_duration=${hold.toFixed(3)}`,
+    "-af", `apad=pad_dur=${hold.toFixed(3)}`,
+    "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
+    "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
+    outPath,
+  ]);
+  const after = await probeDuration(outPath);
+  return { extended: true, seconds: after, deficit, added: hold };
+}
+
 async function hasAudioStream(filePath) {
   try {
     const { stdout } = await run("ffprobe", [
