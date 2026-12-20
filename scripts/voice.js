@@ -171,18 +171,11 @@ async function synthesizeVoiceFishAudio(text, outPath) {
 // Models are ~63MB each and are downloaded once per run by the workflow step into PIPER_MODELS_DIR
 // (default /tmp/piper-voices). Only the day's language is needed. piper-tts (Python) must be
 // installed; onnxruntime is already present for Kokoro.
-export const PIPER_LANG_VOICES = {
-  ar: "ar_JO-kareem-medium", // Modern Standard Arabic, male
-  es: "es_ES-davefx-medium", // Spanish (Spain), male
-  fr: "fr_FR-siwis-medium", // French, female
-  hi: "hi_IN-pratham-medium", // Hindi, male
-  pt: "pt_BR-faber-medium", // Portuguese (Brazil), male
-  ru: "ru_RU-irina-medium", // Russian, female
-  zh: "zh_CN-huayan-medium", // Chinese Simplified, female
-};
-// Arabic and Russian come out of Piper at full scale (sample peak 1.000). Trim at synthesis so the
-// mixed master starts from headroom instead of relying on loudness normalisation later.
-const PIPER_TRIM_DB = { ar: -3, ru: -3 };
+// The list itself lives in scripts/piper-voices.js, a dependency-free module, so the daily piper
+// smoke test can read it on a runner with no npm install (2026-12-20). Re-exported here so every
+// existing importer of voice.js keeps working unchanged.
+export { PIPER_LANG_VOICES, PIPER_TRIM_DB } from "./piper-voices.js";
+import { PIPER_LANG_VOICES, PIPER_TRIM_DB } from "./piper-voices.js";
 
 export function piperVoiceForLanguage(lang) {
   return PIPER_LANG_VOICES[lang] ? `piper:${PIPER_LANG_VOICES[lang]}` : null;
