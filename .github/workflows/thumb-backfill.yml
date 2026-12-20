@@ -1,0 +1,90 @@
+name: HDL Thumbnail Backfill
+
+# Rebuilds thumbnails for a channel's existing videos in the current style
+# (scripts/thumb-style.js: stake words + refusal check + rotating shapes).
+#
+# Dry run by default: with upload=no it prints what it would write and skips anything whose words
+# cannot be grounded in the video's own copy. It never rotates or reads a credential beyond the
+# per-channel tokens already used by the daily upload, and it stops the channel on an auth error
+# instead of retrying.
+on:
+  workflow_dispatch:
+    inputs:
+      manifest:
+        description: "Manifest to walk (videos-manifest-3.json for channel 3)"
+        required: true
+        default: "videos-manifest-3.json"
+      limit:
+        description: "How many videos to process (0 = all)"
+        required: true
+        default: "0"
+      upload:
+        description: "Upload the rendered thumbnails to YouTube?"
+        type: choice
+        options: ["no", "yes"]
+        default: "no"
+      include_labels:
+        description: "Also process videos with no provable stake (plain label)"
+        type: choice
+        options: ["no", "yes"]
+        default: "no"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hdl-thumb-backfill
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout latest repository state
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install ffmpeg and fonts
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+
+      - name: Install dependencies
+        env:
+          npm_config_onnxruntime_node_install_cuda: skip
+        run: |
+          set -euo pipefail
+          npm ci
+
+      - name: Rebuild thumbnails
+        run: |
+          set -euo pipefail
+          EXTRA=""
+          if [ "${{ inputs.upload }}" = "yes" ]; then EXTRA="$EXTRA --upload"; fi
+          if [ "${{ inputs.include_labels }}" = "yes" ]; then EXTRA="$EXTRA --include-labels"; fi
+          echo "Manifest: ${{ inputs.manifest }} limit=${{ inputs.limit }} extra=$EXTRA"
+          node scripts/thumb-backfill.js --manifest="${{ inputs.manifest }}" --limit="${{ inputs.limit }}" --channel="3" $EXTRA
+        env:
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
+          YT_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID_3 }}
+          YT_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET_3 }}
+          YT_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN_3 }}
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: thumb-backfill-report
+          path: |
+            thumb-backfill-report-*.json
+            build-thumbs/*.jpg
+          if-no-files-found: warn
