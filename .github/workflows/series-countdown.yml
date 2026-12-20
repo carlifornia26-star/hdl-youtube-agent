@@ -14,6 +14,16 @@ on:
   schedule:
     - cron: "0 18 * * *" # Channel 3 trigger - 18:00 UTC (third run in the 8h spacing, 2026-12-11)
   workflow_dispatch: # manual run always builds channel 3
+    inputs:
+      # 2026-12-20 (main): the public slot narrates in English every day, same rule as the teaser
+      # workflow. "en" (the default, and what every scheduled run gets) is the public English slot;
+      # "auto" runs the day's rotation, which the rotation hold in scripts/languages.js keeps private.
+      language:
+        description: "Narration language: en = public English slot; auto = the day's rotation (PRIVATE test run)"
+        required: false
+        default: "en"
+        type: choice
+        options: ["en", "auto", "zh", "hi", "es", "ar", "pt", "fr"]
 
 concurrency:
   group: hdl-daily-video
@@ -74,6 +84,27 @@ jobs:
           for lang in es fr pt de hi ar id sw ja ru ko zh it tr vi; do
             argospm install "translate-en_${lang}" || echo "argospm install failed for ${lang} (that language's captions will be skipped with a warning)"
           done
+
+      # 2026-12-20 (main): English narration, public, every day - the same pin the teaser workflow
+      # got. ROTATION_LANGUAGE is read first by pickTodaysLanguage; with "en" the narrator is the
+      # Kokoro voice, rotationRequiresPrivate() is false and the video publishes publicly. Anything
+      # else is a localized PRIVATE test held by the unchanged rotation hold. Scheduled runs always
+      # get "en"; only a manual dispatch can ask for "auto" or an explicit language.
+      - name: Resolve narration language
+        run: |
+          set -euo pipefail
+
+          REQ="${{ github.event.inputs.language }}"
+          if [ -z "$REQ" ]; then REQ="en"; fi          # scheduled run: the public English slot
+          if [ "$REQ" = "auto" ]; then REQ=""; fi      # manual: the day's rotation, private test
+          if [ -n "$REQ" ]; then
+            echo "ROTATION_LANGUAGE=$REQ" >> "$GITHUB_ENV"
+          fi
+          if [ "$REQ" = "en" ]; then
+            echo "Narration language: en - public English slot"
+          else
+            echo "Narration language: ${REQ:-day rotation} - localized private test (rotation hold keeps it private)"
+          fi
 
       - name: Generate + upload today's countdown video
         run: |
