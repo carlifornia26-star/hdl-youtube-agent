@@ -29,13 +29,14 @@ on:
     # publishes at a fixed UTC time year-round), so that whole DST mechanism is removed below —
     # one plain UTC cron per channel is now sufficient.
     - cron: "0 2 * * *"   # Teaser slot A - 02:00 UTC, rotating channel (English, public)
-    # Weekly localized private test (main, 2026-12-20): with the daily slot narrating in English,
-    # nothing exercises the piper voices any more, so one run a week keeps that path honest.
-    # Sundays 04:00 UTC, channel 1, the day's rotation language, and the rotation hold keeps it
-    # private - it never publishes. Costs one extra run a week (about 2,925 of the 10,000-neuron
-    # rolling allowance), which on a Sunday means three runs in the day: this one, the 02:00Z
-    # English teaser and the 18:00Z countdown.
-    - cron: "0 4 * * 0"   # Localized private test - Sunday 04:00 UTC, channel 1, day rotation
+    # Monthly localized video test (main, 2026-12-20): the piper VOICES are covered daily by
+    # .github/workflows/piper-smoke.yml, which costs no neurons and no video run, so this end-to-end
+    # localized run is only needed monthly. First Sunday of the month, 04:00 UTC, channel 1, the
+    # day's rotation language; the rotation hold keeps it private and it never publishes. Any other
+    # Sunday exits in the resolve step without spending anything. Monthly keeps each of the seven
+    # voices on a real end-to-end run about twice a year, which is enough for a path that is not
+    # changing, and it stops the weekly three-run Sunday entirely.
+    - cron: "0 4 * * 0"   # Localized video test - FIRST Sunday only, 04:00 UTC, channel 1, day rotation
     # Slot B DISABLED 2026-12-14: two slots a day (slot A here plus the 18:00Z countdown).
     # Three runs cost about 8,775 of the 10,000-neuron rolling allowance (measured per-run cost
     # about 2,925 N), leaving 0.42 of a run of headroom, so one retry took out a later slot and the
@@ -138,7 +139,7 @@ jobs:
             IDX=$(( DAY % 3 ))
             case "$SCHEDULE" in
               "0 2 * * *")  CHANNEL="${CHANNELS[$IDX]}" ;;
-              # Weekly localized private test: always channel 1, whatever the day index says.
+              # Monthly localized video test: channel 1, whatever the day index says.
               "0 4 * * 0")  CHANNEL="1" ;;
               "0 10 * * *") CHANNEL="${CHANNELS[$(((IDX + 1) % 3))]}" ;;
               *)
@@ -148,6 +149,14 @@ jobs:
             esac
             echo "Rotation: UTC day $DAY, index $IDX, channel $CHANNEL"
           fi
+          # Monthly, not weekly (main, 2026-12-20): only the FIRST Sunday of the month runs the
+          # localized video test. Every other Sunday stops here, before any work is done.
+          if [ "$SCHEDULE" = "0 4 * * 0" ] && [ "$(date -u +%-d)" -gt 7 ]; then
+            echo "Not the first Sunday of the month - the localized video test runs monthly, exiting."
+            echo "proceed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
           echo "proceed=true" >> "$GITHUB_OUTPUT"
 
           if [ -z "$CHANNEL" ]; then
