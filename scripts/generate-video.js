@@ -2,7 +2,7 @@ import { MASTER_TARGET_SECONDS as TARGET_MIN_SECONDS, masterWordBudget, logUsabl
 import fs from "node:fs/promises";
 import path from "node:path";
 import { pickTodaysBook, pickTodaysBookForChannel } from "./catalog.js";
-import { runWorkersAi, generateScript, generateBonusScenes, topupScenesForRound, generateTrendExplainer, translateMeta, translateCaptionsLocal, VIDEO_LANGS, pickTodaysFormat, sanitizeScenePauses, generateCuriosityTitle, generateNumberTitle, pickTitleStyleIndex, pickTodaysStoryMode, shiftStoryMode, getTodaysGroundingItems, getTodaysEvidenceItem, lintUnsupportedClaims, regenerateClosingLine, sceneWordStats, wordCount, logAiUsageSummary, normalizeSpokenSentence, repairRepeatedSentences } from "./cf-ai.js";
+import { runWorkersAi, generateScript, generateBonusScenes, topupScenesForRound, generateTrendExplainer, translateMeta, translateCaptionsLocal, VIDEO_LANGS, pickTodaysFormat, sanitizeScenePauses, generateCuriosityTitle, generateNumberTitle, pickTitleStyleIndex, pickTodaysStoryMode, shiftStoryMode, getTodaysGroundingItems, getTodaysEvidenceItem, lintUnsupportedClaims, regenerateClosingLine, sceneWordStats, wordCount, logAiUsageSummary, normalizeSpokenSentence, repairRepeatedSentences, repairScriptQuality, MIN_SCENE_WORDS, SCRIPT_REPAIR_MAX_SCENES } from "./cf-ai.js";
 import { fetchStockClip, fetchUnsplashPhoto, unsplashAttributionLine } from "./assets.js";
 import { loadUsedClipIds, saveUsedClipIds } from "./scene-history.js";
 import { synthesizeVoice, resolveRotationRun } from "./voice.js";
@@ -657,6 +657,47 @@ async function main() {
       // the flagged sentences instead of the video quietly shipping with them.
       throw new Error(`Claims lint: ${claimFlags.length} unsupported-looking claim(s) remain after the revision pass - failing the run instead of publishing them. Flags: ${JSON.stringify(claimFlags.slice(0, 5))}`);
     }
+  }
+
+  // Script quality repair (2026-12-20, main's instruction after run 50610071403): the prompt's own
+  // 45-word scene minimum and its no-repeat rule are now ENFORCED instead of logged and shipped.
+  // Only the offending scenes are rewritten, in ONE bounded call, and the closing call-to-action
+  // scene is never touched. Non-fatal by design: a failed or refused repair leaves the script
+  // exactly as it was, and the claims lint below re-judges whatever actually ships.
+  try {
+    const repair = await repairScriptQuality(scenes, {
+      minWords: MIN_SCENE_WORDS,
+      maxScenes: SCRIPT_REPAIR_MAX_SCENES,
+      topic: book.angle,
+    });
+    if (repair.accepted) {
+      const repairFlags = lintUnsupportedClaims(repair.scenes, todaysGrounding);
+      if (repairFlags.length) {
+        console.warn(
+          `Script quality repair: rewrote ${repair.accepted} scene(s) but the rewrite introduced ${repairFlags.length} unsupported-looking claim(s) - keeping the original script. Flags: ${JSON.stringify(repairFlags.slice(0, 3))}`
+        );
+      } else {
+        scenes = repair.scenes;
+        console.log(
+          `Script quality repair: rewrote ${repair.accepted}/${repair.offenders.length} offending scene(s)` +
+            (repair.skipped ? ` (${repair.skipped} more over the ${SCRIPT_REPAIR_MAX_SCENES}-scene cap)` : "") +
+            `; words ${repair.before.totalWords} -> ${repair.after.totalWords}, mean ${repair.before.mean.toFixed(1)} -> ${repair.after.mean.toFixed(1)}, min ${repair.before.min} -> ${repair.after.min}` +
+            `; repeats ${repair.repeatsBefore} -> ${repair.repeatsAfter}`
+        );
+        console.log(
+          `Script quality repair targets: ${repair.offenders
+            .slice(0, 4)
+            .map((o) => `scene ${o.index + 1} (${o.reasons[0]})`)
+            .join("; ")}${repair.offenders.length > 4 ? ` and ${repair.offenders.length - 4} more` : ""}`
+        );
+      }
+    } else if (repair.offenders.length) {
+      console.warn(
+        `Script quality repair: ${repair.offenders.length} offending scene(s) found, none of the rewrites improved on them (${repair.rejected} refused) - shipping the original script.`
+      );
+    }
+  } catch (e) {
+    console.warn("Script quality repair failed (non-fatal, script unchanged):", e.message);
   }
 
   // News-headline beat: the top fresh headline for today's trending term, drawn as a card that
