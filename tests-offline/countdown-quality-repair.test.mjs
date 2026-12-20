@@ -1,0 +1,31 @@
+// Offline guard for the countdown side of the 2026-12-20 script quality repair (main): the same one
+// bounded call the teaser uses, enforcing the per-scene word minimum, under the same cost rule the
+// countdown's expansion call already follows, and placed BEFORE the ceiling clamp so the unchanged
+// clamp/drop logic - not a second ceiling - trims anything it adds past the ceiling.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const src = readFileSync(new URL("../scripts/countdown-video.js", import.meta.url), "utf8");
+
+test("the countdown imports the repair and the same per-scene minimum as the teaser", () => {
+  assert.match(src, /repairScriptQuality,/);
+  assert.match(src, /MIN_SCENE_WORDS,/);
+  assert.match(src, /SCRIPT_REPAIR_MAX_SCENES,/);
+});
+
+test("the repair is gated exactly like the expansion call: public runs only", () => {
+  assert.match(src, /if \(!rotationRequiresPrivate\(rotationRun\) && countdownNeedsExpansion\(scenes\)\)/);
+  assert.match(src, /if \(!rotationRequiresPrivate\(rotationRun\)\) \{\s*\n\s*try \{\s*\n\s*const quality = await repairScriptQuality\(/);
+});
+
+test("the repair runs before the ceiling clamp, so one ceiling still governs", () => {
+  const repairAt = src.indexOf("const quality = await repairScriptQuality(");
+  const clampAt = src.indexOf("const clamped = clampScenesToRoleMax(");
+  assert.ok(repairAt > 0 && clampAt > 0, "both sites must exist");
+  assert.ok(repairAt < clampAt, "repair must run before the clamp");
+});
+
+test("a failed repair is non-fatal and leaves the countdown script unchanged", () => {
+  assert.match(src, /Script quality repair failed \(non-fatal, countdown script unchanged\)/);
+});
