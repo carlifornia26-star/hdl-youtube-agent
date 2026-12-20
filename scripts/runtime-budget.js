@@ -1,15 +1,42 @@
 // Product target for the full master, not the Short or an internal padding target.
+// The floor the gate enforces: nothing shorter than this uploads.
 export const MASTER_TARGET_SECONDS = 480;
+// What the word budget aims at. Sizing the script at the floor itself is what put run 50598269039
+// at 470.1s: 1,359 French words is a correct script at the measured 2.94 words/sec, but the
+// projection used the 2.64 baseline, so the master landed 9.9s under and the whole slot was lost.
+// Twenty seconds of margin costs nothing on an eight-minute video and absorbs that variation.
+export const MASTER_BUDGET_SECONDS = 500;
 export const KOKORO_BASELINE_WPS = 2.64; // teaser 49191794620: 883 words / 334.3s
-const HINDI_PIPER_TEST_WPS = 2.97; // teaser 49651605605: 792 English-source words / about 267s
+
+// Measured narration rates, per voice, from real production audio (words/sec of voice, not of the
+// encoded master). Only voices that have been measured are listed; anything else falls back to the
+// baseline and says so. Add a row when a run gives a clean measurement rather than guessing.
+const MEASURED_VOICE_WPS = {
+  "piper:hi_IN-pratham-medium": { wps: 2.97, source: "teaser 49651605605: 792 English-source words / about 267s" },
+  "piper:fr_FR-siwis-medium": { wps: 2.94, source: "teaser 50598269039: 1,359 words / 462.2s of voice" },
+  "piper:ar_JO-kareem-medium": { wps: 2.354, source: "teaser 50008212560: 901 words / 382.7s of voice" },
+  "af_heart": { wps: 2.59, source: "teaser 50252179769: 1,686 words / 651.7s of voice" },
+};
+
+export function measuredNarrationRate(voice = null) {
+  return (voice && MEASURED_VOICE_WPS[voice]) || null;
+}
 
 export function masterWordBudget(voice = null) {
-  const hindiTest = voice === "piper:hi_IN-pratham-medium";
-  const wordsPerSecond = hindiTest ? HINDI_PIPER_TEST_WPS : KOKORO_BASELINE_WPS;
-  const rateSource = hindiTest ? "Piper Hindi voice, English-source test 49651605605"
-    : !voice || voice.startsWith("piper:") ? "provisional Kokoro baseline, narrator not yet calibrated"
-    : "Kokoro family baseline 49191794620";
-  return { targetSeconds: MASTER_TARGET_SECONDS, wordsPerSecond, targetWords: Math.ceil(MASTER_TARGET_SECONDS * wordsPerSecond), rateSource };
+  const measured = measuredNarrationRate(voice);
+  const wordsPerSecond = measured ? measured.wps : KOKORO_BASELINE_WPS;
+  const rateSource = measured
+    ? `measured ${measured.source}`
+    : !voice || voice.startsWith("piper:")
+      ? "provisional Kokoro baseline, narrator not yet calibrated"
+      : "Kokoro family baseline 49191794620";
+  return {
+    targetSeconds: MASTER_BUDGET_SECONDS,
+    floorSeconds: MASTER_TARGET_SECONDS,
+    wordsPerSecond,
+    targetWords: Math.ceil(MASTER_BUDGET_SECONDS * wordsPerSecond),
+    rateSource,
+  };
 }
 
 export function checkUsableWordBudget(usableWords, budget) {
