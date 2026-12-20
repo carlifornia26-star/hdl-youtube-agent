@@ -45,3 +45,8 @@ test("the weekly localized private test is scheduled on Sundays, channel 1, day 
   // and that run must NOT get the English pin - it is the localized test, held private by the hold
   assert.match(wf, /if \[ "\$SCHED" = "0 4 \* \* 0" \]; then REQ=""; fi/);
 });
+
+test("the localized video test is monthly: only the first Sunday gets past the resolve step", () => {
+  assert.match(wf, /if \[ "\$SCHEDULE" = "0 4 \* \* 0" \] && \[ "\$\(date -u \+%-d\)" -gt 7 \]; then/);
+  assert.match(wf, /echo "proceed=false" >> "\$GITHUB_OUTPUT"/);
+});
