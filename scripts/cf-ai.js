@@ -325,6 +325,174 @@ export function repairRepeatedSentences(scenes, { minWords = 12, priorLines = []
   return { scenes: out, removedSentences, removedScenes };
 }
 
+// --- Script quality repair (2026-12-20, main's instruction after run 50610071403) ------------
+// The main prompt already states both rules this repairs: "Each scene's line is 4-6 full
+// sentences and MUST be at least 45 words" and the retention rule against repeated openings.
+// Run 50610071403 broke both anyway - 35 scenes at 25.6 words against that 45-word minimum, with
+// 160 unresolved 4-word-opening / 6-word-phrase repeats shipped as "best available" - and the CTA
+// cleanup then removed 5 more scenes, leaving 1,173 usable words against a 1,470-word budget. The
+// encoded master landed 28s under the floor and only the hold-last-shot extension saved the slot.
+// Main's instruction: enforce the minimum and the repeat rule by rewriting the offending scenes
+// instead of logging them and shipping. Bounded to ONE call, made only when there is something to
+// fix, and it never touches the closing call-to-action scene.
+
+export const MIN_SCENE_WORDS = 45;
+export const SCRIPT_REPAIR_MAX_SCENES = 30;
+const REPAIR_OPENING_WORDS = 4;
+const REPAIR_PHRASE_WORDS = 6;
+
+const repairWords = (line) => String(line || "").toLowerCase().split(/\s+/).filter(Boolean);
+const repairOpening = (line) => repairWords(line).slice(0, REPAIR_OPENING_WORDS).join(" ");
+
+// Pure: which scenes break the length rule, repeat another scene's opening, or repeat a 6-word
+// phrase already spoken earlier in this video? Returns the indices to rewrite with the reason for
+// each, so the log names the actual defect instead of a bare count. First occurrences always stay.
+export function findScriptQualityOffenders(scenes, { minWords = MIN_SCENE_WORDS, protectLast = true, priorLines = [] } = {}) {
+  const lines = (scenes || []).map((s) => String(s?.line || "").trim());
+  const lastIdx = lines.length - 1;
+  const openings = new Map();
+  for (const p of priorLines) {
+    const o = repairOpening(p);
+    if (o) openings.set(o, (openings.get(o) || 0) + 1);
+  }
+  lines.forEach((l) => {
+    const o = repairOpening(l);
+    if (o) openings.set(o, (openings.get(o) || 0) + 1);
+  });
+
+  // First scene index to use each 6-word phrase; lines already spoken earlier in the video own
+  // theirs at index -1, so anything matching them is a repeat by definition.
+  const phraseOwner = new Map();
+  for (const p of priorLines) {
+    const w = repairWords(p);
+    for (let i = 0; i + REPAIR_PHRASE_WORDS <= w.length; i++) {
+      const gram = w.slice(i, i + REPAIR_PHRASE_WORDS).join(" ");
+      if (!phraseOwner.has(gram)) phraseOwner.set(gram, -1);
+    }
+  }
+
+  const seenOpening = new Set();
+  const offenders = [];
+  lines.forEach((line, idx) => {
+    const words = repairWords(line);
+    const reasons = [];
+    const protectedScene = protectLast && idx === lastIdx;
+    if (!protectedScene && words.length < minWords) reasons.push(`${words.length}<${minWords} words`);
+    const opening = repairOpening(line);
+    if (opening) {
+      const shared = (openings.get(opening) || 0) > 1;
+      if (!protectedScene && shared && seenOpening.has(opening)) reasons.push(`repeats the opening "${opening}"`);
+      seenOpening.add(opening);
+    }
+    const repeated = new Set();
+    for (let i = 0; i + REPAIR_PHRASE_WORDS <= words.length; i++) {
+      const gram = words.slice(i, i + REPAIR_PHRASE_WORDS).join(" ");
+      if (!phraseOwner.has(gram)) {
+        phraseOwner.set(gram, idx);
+        continue;
+      }
+      if (phraseOwner.get(gram) !== idx) repeated.add(gram);
+    }
+    if (!protectedScene && repeated.size) {
+      const sample = [...repeated].slice(0, 2).map((g) => `"${g}"`).join(", ");
+      reasons.push(`${repeated.size} repeated phrase(s) e.g. ${sample}`);
+    }
+    if (reasons.length) offenders.push({ index: idx, reasons, words: words.length });
+  });
+  return offenders;
+}
+
+// Pure: the rewrite prompt. One replacement per listed scene, same order, same point, same kind of
+// on-screen visual - the model is not asked to invent new material, only to say the same thing
+// properly. Kept free of the book title and the CTA, which live in the untouched closing scene.
+export function buildSceneRepairPrompt(scenes, offenders, { minWords = MIN_SCENE_WORDS, priorLines = [], topic = "this book's angle" } = {}) {
+  const covered = priorLines.length
+    ? `\n\nALREADY SPOKEN earlier in this video - never reuse these openings, phrases or points:\n${priorLines
+        .slice(0, 60)
+        .map((l) => `- ${String(l).trim().split(/\s+/).slice(0, 8).join(" ")}...`)
+        .join("\n")}`
+    : "";
+  const items = offenders
+    .map((o, k) => `${k + 1}. CURRENT (${o.words} words) - problems: ${o.reasons.join("; ")}\n   ${String(scenes?.[o.index]?.line || "").trim()}`)
+    .join("\n");
+  return `You are rewriting ${offenders.length} individual scenes of an existing YouTube TEASER narration script about ${topic}. Each scene below failed the script's own rules: it was too short, or it repeated another scene's opening words, or it repeated a phrase already spoken earlier in the same video. Rewrite exactly these ${offenders.length} scenes, in this exact order, one replacement per scene.
+
+Strict rules:
+- Keep each scene's point and its place in the argument. Do not introduce new topics, and do not reorder anything.
+- Each replacement line MUST be at least ${minWords} words: 4-6 full sentences, written to be spoken aloud in a natural, punchy voice. Count your words - a 25-word line fails this task.
+- Every replacement must open with different words from every other scene in the script, and must not reuse any phrase of ${REPAIR_PHRASE_WORDS} or more words that already appears in the script.${covered}
+- No call to action, no website, no buy/read-now language, no urgency phrases - those belong only in the video's closing scene, which you are not rewriting.
+- No new numbers, statistics, studies, dates or named sources. Say what is well established in plain general terms.
+- Use second-person "you" address, at least one concrete sensory detail per scene, and vary sentence length.
+- No quotation marks inside a line's text.
+- For every scene also give a "visual": a short, literally filmable phrase (3-8 words) for what is on screen while that line is spoken, matching the rewritten line.
+
+SCENES TO REWRITE:
+${items}`;
+}
+
+// Pure: map the rewrites back by position, keeping only those that actually improve the line
+// (reaching the minimum, or at least longer than what was there). Anything else is refused and the
+// original scene stays, so a bad rewrite can never shorten the script or drop a scene.
+export function mergeRepairedScenes(scenes, offenders, replacements, { minWords = MIN_SCENE_WORDS } = {}) {
+  const out = (scenes || []).map((s) => ({ ...s }));
+  let accepted = 0;
+  let rejected = 0;
+  offenders.forEach((o, k) => {
+    const rep = replacements?.[k];
+    const oldScene = scenes?.[o.index];
+    if (!rep || !String(rep.line || "").trim() || !oldScene) {
+      rejected++;
+      return;
+    }
+    const oldWords = repairWords(oldScene.line).length;
+    const newWords = repairWords(rep.line).length;
+    if (newWords < minWords && newWords <= oldWords) {
+      rejected++;
+      return;
+    }
+    out[o.index] = {
+      line: String(rep.line).trim(),
+      visual: String(rep.visual || "").trim() || oldScene.visual || "",
+    };
+    accepted++;
+  });
+  return { scenes: out, accepted, rejected };
+}
+
+// The same count the generator reports as "unresolved repeat(s)", exported so the repair can log
+// what it actually changed instead of only what it attempted.
+export function countScriptRepetition(scenes, priorLines = []) {
+  return countRepetition(scenes || [], priorLines);
+}
+
+// One bounded repair round. Skips the model call entirely when the script is already clean; a
+// failure propagates to the caller, which keeps the original script (non-fatal by design).
+export async function repairScriptQuality(scenes, { minWords = MIN_SCENE_WORDS, maxScenes = SCRIPT_REPAIR_MAX_SCENES, priorLines = [], topic = "", requestScenes = null } = {}) {
+  const before = sceneWordStats(scenes || []);
+  const offenders = findScriptQualityOffenders(scenes, { minWords, priorLines });
+  const repeatsBefore = countRepetition(scenes || [], priorLines);
+  if (!offenders.length) {
+    return { scenes, offenders: [], accepted: 0, rejected: 0, skipped: 0, before, after: before, repeatsBefore, repeatsAfter: repeatsBefore };
+  }
+  const capped = offenders.slice(0, maxScenes);
+  const prompt = buildSceneRepairPrompt(scenes, capped, { minWords, priorLines, topic });
+  const ask = requestScenes || ((p, count) => requestSceneScript(p, count, count, topupMaxTokens(count), priorLines, "never", SCRIPT_MODEL));
+  const replacements = await ask(prompt, capped.length);
+  const merged = mergeRepairedScenes(scenes, capped, replacements, { minWords });
+  return {
+    scenes: merged.scenes,
+    offenders: capped,
+    accepted: merged.accepted,
+    rejected: merged.rejected,
+    skipped: offenders.length - capped.length,
+    before,
+    after: sceneWordStats(merged.scenes),
+    repeatsBefore,
+    repeatsAfter: countRepetition(merged.scenes, priorLines),
+  };
+}
+
 // One bounded regeneration of the closing call-to-action line (2026-12-09, approved by main
 // after run 48307080368 refused an upload because the closing scene was a verbatim repeat of
 // an earlier scene). ONE call on the small 8B model, never a loop. Returns { line, model } or
