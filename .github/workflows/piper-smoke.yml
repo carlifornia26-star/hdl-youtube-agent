@@ -6,8 +6,9 @@ name: Piper voice smoke test
 # neuron cost - a piper regression is a broken voice, not a broken video, and it shows up here in
 # seconds rather than costing a whole video run (about 2,925 neurons) to discover.
 #
-# The voice list is NOT duplicated here: the job reads PIPER_LANG_VOICES out of scripts/voice.js,
-# so a voice added to the pipeline is covered by this test the next morning without an edit.
+# The voice list is NOT duplicated here: the job reads PIPER_LANG_VOICES out of
+# scripts/piper-voices.js (a dependency-free module, so this job needs no npm install), and a voice
+# added to the pipeline is covered by this test the next morning without an edit.
 
 on:
   schedule:
@@ -40,7 +41,7 @@ jobs:
       - name: Read the voice map from the pipeline's own source
         run: |
           set -euo pipefail
-          node -e "import('./scripts/voice.js').then(m => console.log(JSON.stringify(m.PIPER_LANG_VOICES)))" > "$RUNNER_TEMP/voices.json"
+          node -e "import('./scripts/piper-voices.js').then(m => console.log(JSON.stringify(m.PIPER_LANG_VOICES)))" > "$RUNNER_TEMP/voices.json"
           echo "Voices under test:"
           cat "$RUNNER_TEMP/voices.json"
 
