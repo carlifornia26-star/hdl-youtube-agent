@@ -1,0 +1,50 @@
+name: Piper voice smoke test
+
+# 2026-12-20 (main): the daily video now narrates in English (Kokoro), so nothing in the video
+# pipeline exercises the seven Piper voices any more. This job does it directly instead: one fixed
+# paragraph per voice, synthesized and measured. No Workers AI call, no render, no upload, no
+# neuron cost - a piper regression is a broken voice, not a broken video, and it shows up here in
+# seconds rather than costing a whole video run (about 2,925 neurons) to discover.
+#
+# The voice list is NOT duplicated here: the job reads PIPER_LANG_VOICES out of scripts/voice.js,
+# so a voice added to the pipeline is covered by this test the next morning without an edit.
+
+on:
+  schedule:
+    - cron: "0 5 * * *"   # daily, 05:00 UTC - after the 02:00Z teaser slot, before the 18:00Z countdown
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout latest repository state
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install piper-tts
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet piper-tts
+          python -c "import piper; print('piper-tts importable')"
+
+      - name: Read the voice map from the pipeline's own source
+        run: |
+          set -euo pipefail
+          node -e "import('./scripts/voice.js').then(m => console.log(JSON.stringify(m.PIPER_LANG_VOICES)))" > "$RUNNER_TEMP/voices.json"
+          echo "Voices under test:"
+          cat "$RUNNER_TEMP/voices.json"
+
+      - name: Synthesize and check every voice
+        run: |
+          set -euo pipefail
+          python3 scripts/piper-smoke.py "$RUNNER_TEMP/voices.json"
