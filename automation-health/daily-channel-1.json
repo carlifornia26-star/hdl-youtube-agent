@@ -1,12 +1,12 @@
 {
   "channel": "1",
-  "status": "failure",
-  "checkedAt": "2026-12-18T09:05:01.326Z",
-  "repositoryCommitSha": "5d4a0839b3c2c28b09d413987e82c121276b123f",
+  "status": "success",
+  "checkedAt": "2026-12-20T10:34:41.655Z",
+  "repositoryCommitSha": "256e9654ee47495c7d709a0ebf3739dacf18191c",
   "captionTracks": {
-    "videoId": "ISpggIpktjo",
+    "videoId": "X4FxOdcU9sI",
     "engine": "argos-local",
-    "generatedAt": "2026-12-18T09:04:14.116Z",
+    "generatedAt": "2026-12-20T10:34:41.303Z",
     "expectedLanguages": [
       "es",
       "fr",
@@ -24,31 +24,31 @@
       "tr",
       "vi"
     ],
-    "allLanguagesPresent": false,
+    "allLanguagesPresent": true,
     "englishCaptionOk": true,
-    "shortVideoId": "xTFCJv_KreA",
+    "shortVideoId": "bP9bNbg6hzM",
     "shortCaptionStatus": {
       "en": "ok",
-      "es": "failed:No translated lines for es",
-      "pt": "failed:No translated lines for pt",
-      "hi": "failed:No translated lines for hi"
+      "es": "ok",
+      "pt": "ok",
+      "hi": "ok"
     },
     "status": {
-      "es": "failed:after-retry:translate-captions.py exited 1 for es: _pickle.UnpicklingError: Cannot use ``weights_only=True`` with a checkpoint that is not in the zipfile format, such as on",
-      "fr": "failed:after-retry:translate-captions.py exited 1 for fr: _pickle.UnpicklingError: Cannot use ``weights_only=True`` with a checkpoint that is not in the zipfile format, such as on",
-      "pt": "failed:after-retry:translate-captions.py exited 1 for pt: _pickle.UnpicklingError: Cannot use ``weights_only=True`` with a checkpoint that is not in the zipfile format, such as on",
-      "de": "failed:after-retry:translate-captions.py exited 1 for de: _pickle.UnpicklingError: Cannot use ``weights_only=True`` with a checkpoint that is not in the zipfile format, such as on",
-      "hi": "failed:after-retry:translate-captions.py exited 1 for hi: _pickle.UnpicklingError: Cannot use ``weights_only=True`` with a checkpoint that is not in the zipfile format, such as on",
-      "ar": "failed:after-retry:translate-captions.py exited 1 for ar: _pickle.UnpicklingError: Cannot use ``weights_only=True`` with a checkpoint that is not in the zipfile format, such as on",
-      "id": "failed:after-retry:translate-captions.py exited 1 for id: _pickle.UnpicklingError: Cannot use ``weights_only=True`` with a checkpoint that is not in the zipfile format, such as on",
-      "sw": "failed:after-retry:translate-captions.py exited 1 for sw: _pickle.UnpicklingError: Cannot use ``weights_only=True`` with a checkpoint that is not in the zipfile format, such as on",
-      "ja": "failed:after-retry:translate-captions.py exited 1 for ja: _pickle.UnpicklingError: Cannot use ``weights_only=True`` with a checkpoint that is not in the zipfile format, such as on",
-      "ru": "failed:after-retry:translate-captions.py exited 1 for ru: _pickle.UnpicklingError: Cannot use ``weights_only=True`` with a checkpoint that is not in the zipfile format, such as on",
-      "ko": "failed:after-retry:translate-captions.py exited 1 for ko: _pickle.UnpicklingError: Cannot use ``weights_only=True`` with a checkpoint that is not in the zipfile format, such as on",
-      "zh": "failed:after-retry:translate-captions.py exited 1 for zh: _pickle.UnpicklingError: Cannot use ``weights_only=True`` with a checkpoint that is not in the zipfile format, such as on",
-      "it": "failed:after-retry:translate-captions.py exited 1 for it: _pickle.UnpicklingError: Cannot use ``weights_only=True`` with a checkpoint that is not in the zipfile format, such as on",
-      "tr": "failed:after-retry:translate-captions.py exited 1 for tr: _pickle.UnpicklingError: Cannot use ``weights_only=True`` with a checkpoint that is not in the zipfile format, such as on",
-      "vi": "failed:after-retry:translate-captions.py exited 1 for vi: _pickle.UnpicklingError: Cannot use ``weights_only=True`` with a checkpoint that is not in the zipfile format, such as on"
+      "es": "ok",
+      "fr": "ok",
+      "pt": "ok",
+      "de": "ok",
+      "hi": "ok",
+      "ar": "ok",
+      "id": "ok",
+      "sw": "ok",
+      "ja": "ok",
+      "ru": "ok",
+      "ko": "ok",
+      "zh": "ok",
+      "it": "ok",
+      "tr": "ok",
+      "vi": "ok"
     }
   },
   "keywordFile": {
@@ -56,7 +56,7 @@
     "week": null
   },
   "workflow": "HDL Daily YouTube Teaser",
-  "runId": "50252179769",
-  "runNumber": "501",
-  "eventName": "schedule"
+  "runId": "50610071403",
+  "runNumber": "504",
+  "eventName": "workflow_dispatch"
 }

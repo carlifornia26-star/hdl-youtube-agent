@@ -1,6 +1,12 @@
 {
   "picks": [
     {
+      "date": "2026-12-20",
+      "channel": "1",
+      "term": "Electricity",
+      "headline": null
+    },
+    {
       "date": "2026-12-19",
       "channel": "2",
       "term": "Powerball Results 2026",
@@ -473,13 +479,7 @@
       "channel": "4",
       "term": "Black Friday 2026",
       "headline": null
-    },
-    {
-      "date": "2026-10-21",
-      "channel": "3",
-      "term": "Amazon Australia Prime Price Increase",
-      "headline": null
     }
   ],
-  "updated_at": "2026-12-19T07:41:58.248Z"
+  "updated_at": "2026-12-20T09:57:01.610Z"
 }
