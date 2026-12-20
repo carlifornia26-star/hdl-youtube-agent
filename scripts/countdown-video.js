@@ -167,7 +167,13 @@ const FORMATS = [
   },
   {
     id: "genre-spotlight",
-    title: (month, year, genre) => `Top 10 ${genre} Series You Need to Watch in ${year}`,
+    // A genre can be absent: selectShows() returns genre: null whenever the dominant-genre
+    // branch does not fire, and the old template interpolated that straight into the title -
+    // on 2026-12-15 it published "Top 10 null Series You Need to Watch in 2026" (held private).
+    title: (month, year, genre) =>
+      genre
+        ? `Top 10 ${genre} Series You Need to Watch in ${year}`
+        : `Top 10 Best Series You Need to Watch in ${year}`,
     brief: "the 10 best series of ONE dominant genre this year - pick the genre with the strongest verified candidates in the pool",
     thumbKeyword: "cinema seats red dark",
     number: "TOP 10",
@@ -180,6 +186,20 @@ const FORMATS = [
     number: "NEW",
   },
 ];
+
+// No title leaves this file without passing this check. On 2026-12-15 the genre-spotlight format
+// ran without a genre and the title interpolated "null" straight through to YouTube; the video was
+// uploaded private and only caught by eye three days later. The guard is deliberately dumb and
+// total: it refuses the upload instead of rewriting the words, so a bad title shows up as a failed
+// run in the log rather than as something a viewer reads.
+const PLACEHOLDER_TITLE = /(^|[\s(])(null|undefined|NaN|\[object Object\])([\s).,:;!?]|$)|\{\{|\}\}|\$\{/i;
+export function assertPublishableTitle(title) {
+  const t = String(title || "").trim();
+  if (!t) throw new Error("Refusing to publish: the title is empty.");
+  if (PLACEHOLDER_TITLE.test(t)) throw new Error(`Refusing to publish a title with an unfilled placeholder: "${t}"`);
+  if (t.length > 100) throw new Error(`Refusing to publish: the title is ${t.length} characters, over YouTube's 100-character limit.`);
+  return t;
+}
 
 async function loadState() {
   try {
@@ -914,12 +934,12 @@ async function main() {
   );
 
   // 6) Title, description, tags, localizations.
-  const enTitle = format.title(monthName, year, genre);
+  const enTitle = assertPublishableTitle(format.title(monthName, year, genre));
   const rankedList = shows
     .map((s, i) => `#${shows.length - i} ${s.name} - ${s.network || "streaming"}${s.rating ? ` (rating ${s.rating})` : ""}`)
     .join("\n");
   const enDescription =
-    `${format.title(monthName, year, genre)} - a faceless countdown built from current public data.\n\n` +
+    `${enTitle} - a faceless countdown built from current public data.\n\n` +
     `${rankedList}\n\n` +
     `Rankings and metadata verified against Wikipedia and TVMaze on ${now.toISOString().slice(0, 10)}. ` +
     `No copyrighted clips or posters are used in this video - all footage is licensed stock.\n\n` +
@@ -943,8 +963,28 @@ async function main() {
   let attributionSuffix = "";
   try {
     const photoPath = path.join(BUILD_DIR, "thumb_src.jpg");
-    const photo = await fetchUnsplashPhoto(format.thumbKeyword, photoPath, 0);
-    if (photo) attributionSuffix = `\n\n${unsplashAttributionLine(photo)}`;
+    // Every video needs its own image (main, 2026-12-20). The old call passed index 0 for a fixed
+    // keyword, so every run of the same format fetched the identical Unsplash photo and consecutive
+    // uploads looked the same. The query now leads with the subject (the dominant genre, or the top
+    // show's genre) and the index rotates by day across the ten results, so two consecutive uploads
+    // cannot resolve to the same photo unless the whole pool is one image.
+    const dayIndex = Math.floor(Date.now() / 86400000);
+    const subject = String(genre || shows[0]?.genres?.[0] || "").trim().toLowerCase();
+    const photoQueries = [...new Set([subject ? `${subject} cinema` : null, subject || null, format.thumbKeyword].filter(Boolean))];
+    let photo = null;
+    for (const q of photoQueries) {
+      try {
+        photo = await fetchUnsplashPhoto(q, photoPath, dayIndex % 10);
+        if (photo) {
+          console.log(`Thumbnail photo: query "${q}", index ${dayIndex % 10}, photo ${photo.photoId}`);
+          break;
+        }
+      } catch (e) {
+        console.warn(`Unsplash query "${q}" gave no usable photo: ${e.message}`);
+      }
+    }
+    if (!photo) throw new Error(`No Unsplash photo for any thumbnail query (${photoQueries.join(" | ")})`);
+    attributionSuffix = `\n\n${unsplashAttributionLine(photo)}`;
     thumbPath = await generateThumbnail({
       imagePath: photoPath,
       outPath: path.join(BUILD_DIR, "thumbnail.jpg"),
