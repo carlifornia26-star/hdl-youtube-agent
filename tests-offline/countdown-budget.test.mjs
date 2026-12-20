@@ -41,7 +41,7 @@ test("the short-script check is a top-up trigger, never a refusal", () => {
 
 test("encoded master duration gate is unconditional and precedes first upload", () => {
   assert.doesNotMatch(SRC, /COUNTDOWN_ALLOW_SHORT_PUBLISH/);
-  const gate = SRC.indexOf('await requireLongFormMaster(finalMasterPath, "upload")');
+  const gate = SRC.indexOf('await requireLongFormMaster(uploadPath, "upload")');
   const firstUpload = SRC.indexOf("await uploadVideo(");
   assert.ok(gate > 0 && firstUpload > gate);
 });
