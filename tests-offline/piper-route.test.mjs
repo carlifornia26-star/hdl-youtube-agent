@@ -8,6 +8,10 @@ import { readFileSync } from "node:fs";
 import { PIPER_LANG_VOICES, piperVoiceForLanguage } from "../scripts/voice.js";
 
 const SRC = readFileSync(new URL("../scripts/voice.js", import.meta.url), "utf8");
+// 2026-12-20: the voice map and the trim table moved to the dependency-free scripts/piper-voices.js
+// so the daily piper smoke test can read them on a runner with no npm install. voice.js re-exports
+// them, and still applies the trim itself.
+const VOICES_SRC = readFileSync(new URL("../scripts/piper-voices.js", import.meta.url), "utf8");
 
 test("every rotation language except English and Bengali has a Piper voice", () => {
   for (const lang of ["es", "pt", "fr", "zh", "hi", "ar", "ru"]) {
@@ -21,7 +25,7 @@ test("every rotation language except English and Bengali has a Piper voice", () 
 });
 
 test("Arabic and Russian are trimmed at synthesis, not left to normalisation", () => {
-  assert.match(SRC, /const PIPER_TRIM_DB = \{ ar: -3, ru: -3 \}/, "full-scale Piper voices get a -3dB trim");
+  assert.match(VOICES_SRC, /PIPER_TRIM_DB = \{ ar: -3, ru: -3 \}/, "full-scale Piper voices get a -3dB trim");
   assert.match(SRC, /volume=\$\{trim\}dB/, "the trim is applied with ffmpeg after synthesis");
 });
 
