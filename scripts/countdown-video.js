@@ -24,6 +24,9 @@ import {
   VIDEO_LANGS,
   normalizeSpokenSentence,
   repairRepeatedSentences,
+  repairScriptQuality,
+  MIN_SCENE_WORDS,
+  SCRIPT_REPAIR_MAX_SCENES,
   wordCount,
   logAiUsageSummary,
   runWorkersAi,
@@ -778,6 +781,33 @@ async function main() {
       );
     }
   }
+  // Script quality repair (main, 2026-12-20): the same one bounded call the teaser path uses,
+  // enforcing the per-scene word minimum on the countdown too. It runs only on a public (non-held)
+  // run, the same cost rule the expansion call above follows - a localized private run is a test
+  // and does not spend an extra call - and it runs BEFORE the ceiling clamp, so anything it adds
+  // past the ceiling is trimmed by the unchanged clamp/drop logic below rather than by a new one.
+  if (!rotationRequiresPrivate(rotationRun)) {
+    try {
+      const quality = await repairScriptQuality(scenes, {
+        minWords: MIN_SCENE_WORDS,
+        maxScenes: SCRIPT_REPAIR_MAX_SCENES,
+        topic: `${monthName} ${year} series countdown`,
+      });
+      if (quality.accepted) {
+        scenes = quality.scenes;
+        console.log(
+          `Script quality repair: rewrote ${quality.accepted}/${quality.offenders.length} offending scene(s); ` +
+            `words ${quality.before.totalWords} -> ${quality.after.totalWords}, mean ${quality.before.mean.toFixed(1)} -> ${quality.after.mean.toFixed(1)}, ` +
+            `min ${quality.before.min} -> ${quality.after.min}; repeats ${quality.repeatsBefore} -> ${quality.repeatsAfter}`
+        );
+      } else if (quality.offenders.length) {
+        console.warn(`Script quality repair: ${quality.offenders.length} offending scene(s) found, none improved (${quality.rejected} refused) - keeping the script as it was.`);
+      }
+    } catch (err) {
+      console.warn("Script quality repair failed (non-fatal, countdown script unchanged):", err.message);
+    }
+  }
+
   const repair = repairRepeatedSentences(scenes);
   if (repair.removedSentences || repair.removedScenes) {
     console.warn(`Repeat repair: removed ${repair.removedSentences} duplicate sentence(s), dropped ${repair.removedScenes} empty scene(s) before build.`);
