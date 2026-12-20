@@ -65,14 +65,14 @@ test("top-up is disabled in this build and the loop is a no-op", async () => {
 
 test("an encoded short master stops before the first upload, with no start-time estimate fallback", () => {
   assert.doesNotMatch(SRC, /ALLOW_SHORT_PUBLISH/);
-  const gate = SRC.indexOf('await requireLongFormMaster(finalMasterPath, "upload")');
+  const gate = SRC.indexOf('await requireLongFormMaster(uploadPath, "upload")');
   const firstUpload = SRC.indexOf("uploadVideo({");
   assert.ok(gate > 0 && firstUpload > gate);
 });
 
 test("the published runtime is probed on the encoded master and recorded on the manifest", () => {
   assert.match(SRC, /ENCODED MASTER RUNTIME: \$\{publishedSeconds\.toFixed\(1\)\}s/, "published runtime is logged");
-  assert.match(SRC, /publishedSeconds = await requireLongFormMaster\(finalMasterPath, "upload"\)/, "the number comes from the master, not the scene sum");
+  assert.match(SRC, /publishedSeconds = await requireLongFormMaster\(uploadPath, "upload"\)/, "the number comes from the master, not the scene sum");
   assert.match(SRC, /published_runtime_seconds: Math\.round\(publishedSeconds\)/, "manifest carries the published runtime");
   const probe = SRC.indexOf("ENCODED MASTER RUNTIME:");
   const firstUpload = SRC.indexOf("uploadVideo({");
