@@ -48,10 +48,16 @@ test("R1: covered-openings block still passed through", () => {
   assert.match(p, /ALREADY COVERED/);
 });
 
-test("R2: main-script prompt carries hard per-scene floor and total-word floor", () => {
+test("R2: main-script prompt carries a hard per-scene word requirement, not just a total", () => {
   const src = readFileSync(new URL("../scripts/cf-ai.js", import.meta.url), "utf8");
-  assert.match(src, /4-6 full sentences and MUST be at least 45 words/);
-  assert.match(src, /Deliver at least \$\{runtimeBudget\.targetWords\} distinct spoken words after duplicates are removed/);
+  // 2026-12-20 (main): the single total was not checkable - run 50610071403 shipped 35 scenes at
+  // 25.6 words against a 1,470-word budget. The prompt now states a per-scene number and the
+  // arithmetic that ties it to the budget, and the same number is what the repair enforces.
+  assert.match(src, /THIS IS A PER-SCENE WORD REQUIREMENT, NOT A TOTAL/);
+  assert.match(src, /every single scene's line must be at least \$\{perSceneTarget\} words/);
+  assert.match(src, /\$\{SCRIPT_MIN_SCENES\} scenes at \$\{perSceneTarget\} words is \$\{SCRIPT_MIN_SCENES \* perSceneTarget\} words/);
+  assert.match(src, /const perSceneTarget = perSceneWordTarget\(runtimeBudget\.targetWords, SCRIPT_MIN_SCENES\)/);
+  assert.match(src, /export function perSceneWordTarget\(targetWords, sceneCount = SCRIPT_MIN_SCENES\)/);
 });
 
 test("guardrails: duration floor and gate wording unchanged", () => {
