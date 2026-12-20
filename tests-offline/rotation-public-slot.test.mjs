@@ -38,3 +38,10 @@ test("the rotation hold still holds non-English and piper voices private", () =>
 test("the weekly rotation map itself is unchanged", () => {
   assert.match(lang, /1: "zh",\s*\n\s*2: "hi",\s*\n\s*3: "es",\s*\n\s*4: "ar",\s*\n\s*5: "en",\s*\n\s*6: "pt",\s*\n\s*0: "fr",/);
 });
+
+test("the weekly localized private test is scheduled on Sundays, channel 1, day rotation", () => {
+  assert.match(wf, /- cron: "0 4 \* \* 0"/);
+  assert.match(wf, /"0 4 \* \* 0"\)\s+CHANNEL="1"/);
+  // and that run must NOT get the English pin - it is the localized test, held private by the hold
+  assert.match(wf, /if \[ "\$SCHED" = "0 4 \* \* 0" \]; then REQ=""; fi/);
+});
