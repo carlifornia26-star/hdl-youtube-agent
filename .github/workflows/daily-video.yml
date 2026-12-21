@@ -551,13 +551,12 @@ jobs:
             MUSIC_HISTORY="used-music-$CH.json"
           fi
 
-          git add \
-            "$MANIFEST" \
-            "$CLIP_HISTORY" \
-            "$MUSIC_HISTORY" \
-            community-posts/ \
-            automation-health/ \
-            2>/dev/null || true
+          # 2026-12-21 (main): commit EVERY generated file, not a hand-maintained list. Run
+          # 50762100996 committed the listed paths, left other generated files unstaged, and then
+          # could not rebase after a rejected push ("cannot rebase: You have unstaged changes"), so a
+          # video that had already published left no record in the repository. build/ is excluded
+          # because it holds the rendered master (1-2GB).
+          git add -A -- . ':(exclude)build' ':(exclude)node_modules' 2>/dev/null || true
 
           # Trending-term history (shared by all channels, so a term isn't reused the same day or
           # within a week). Added on its own: `git add` with a missing path fails the whole command,
@@ -574,6 +573,8 @@ jobs:
           git commit \
             -m "Update daily upload state and health (channel $CH) [skip ci]"
 
+          # Retry a rejected push: fetch, replay our single commit on top of origin/main with
+          # autostash (belt and braces - the tree should already be clean), push again.
           for attempt in 1 2 3; do
             echo "Git push attempt $attempt..."
 
@@ -584,17 +585,31 @@ jobs:
 
             if [ "$attempt" -lt 3 ]; then
               echo "Push failed. Synchronizing with origin/main..."
-
-              git fetch origin main
-
-              git rebase origin/main || {
-                echo "Rebase failed."
-                exit 1
-              }
+              git fetch origin main || true
+              if ! git rebase --autostash origin/main; then
+                echo "Rebase failed; abandoning the replay rather than leaving a half-rebased tree."
+                git rebase --abort 2>/dev/null || true
+                break
+              fi
             fi
           done
 
-          echo "Git push failed after 3 attempts."
+          # 2026-12-21 (main): never lose the record silently. If the state cannot reach main, copy it
+          # where the run artifact picks it up and fail the step loudly, naming what is missing.
+          echo "::error title=State push failed::The video may already be published but the repository record did NOT land. State copied to build/qc/state-fallback/ for recovery."
+          mkdir -p build/qc/state-fallback
+          cp "$MANIFEST" "$CLIP_HISTORY" "$MUSIC_HISTORY" trend-history.json 2>/dev/null || true
+          cp automation-health/*.json build/qc/state-fallback/ 2>/dev/null || true
+          cp community-posts/* build/qc/state-fallback/ 2>/dev/null || true
+          {
+            echo "channel=$CH"
+            echo "run_id=${GITHUB_RUN_ID:-unknown}"
+            echo "head_sha=$(git rev-parse HEAD)"
+            echo "local_commit=$(git rev-parse HEAD 2>/dev/null)"
+            echo "origin_main=$(git rev-parse origin/main 2>/dev/null || echo unknown)"
+            echo "written_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } > build/qc/state-fallback/RECOVERY.txt
+          echo "State written to build/qc/state-fallback/ and attached to this run's artifact."
           exit 1
 
       - name: Upload run artifacts
