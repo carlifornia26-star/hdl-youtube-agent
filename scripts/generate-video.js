@@ -1,4 +1,4 @@
-import { MASTER_TARGET_SECONDS as TARGET_MIN_SECONDS, masterWordBudget, logUsableWordBudget } from "./runtime-budget.js";
+import { MASTER_TARGET_SECONDS as TARGET_MIN_SECONDS, masterWordBudget, logUsableWordBudget, applySpeechCeiling } from "./runtime-budget.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { pickTodaysBook, pickTodaysBookForChannel } from "./catalog.js";
@@ -897,6 +897,32 @@ async function main() {
     console.log(
       `Script word stats (final pre-build): scenes=${ws.scenes} totalWords=${ws.totalWords} mean=${ws.mean.toFixed(1)} median=${ws.median} min=${ws.min} max=${ws.max} words/scene`
     );
+  }
+
+  // 2a-ceiling) Speech ceiling (main, 2026-12-21). The 480s gate is a floor and nothing bounded the
+  // top: run 50762100996 published a 982s master against a 500s budget, twice the channel's longest
+  // long-form. Warn at 660s of estimated speech, and past 780s drop trailing scenes WHOLE - no line is
+  // rewritten, and the cut lands on a scene boundary, which is the only boundary this script has (a
+  // teaser scene carries no section marker). The log names the word count it fired at and the first
+  // scene it did not keep, so a cut is never silent.
+  const ceiling = applySpeechCeiling({
+    sceneWords: scenes.map((s) => wordCount(s.line)),
+    wordsPerSecond: runtimeBudget.wordsPerSecond,
+  });
+  if (ceiling.warned && !ceiling.cut) {
+    console.warn(
+      `SPEECH CEILING WARNING: estimated ${Math.round(ceiling.totalSeconds)}s of speech from ${ceiling.totalWords} words ` +
+        `at ${runtimeBudget.wordsPerSecond} words/s - over the ${ceiling.warnSeconds}s warning line, under the ${ceiling.ceilingSeconds}s ceiling. Publishing as written.`
+    );
+  }
+  if (ceiling.cut) {
+    console.warn(
+      `SPEECH CEILING FIRED: estimated ${Math.round(ceiling.beforeSeconds)}s of speech from ${ceiling.beforeWords} words ` +
+        `at ${runtimeBudget.wordsPerSecond} words/s, over the ${ceiling.ceilingSeconds}s ceiling. Dropped the last ` +
+        `${ceiling.droppedScenes} scene(s) whole; cut before scene ${ceiling.keepScenes + 1} of ${scenes.length}. ` +
+        `Keeping ${ceiling.keepScenes} scene(s), ${ceiling.afterWords} words, ~${Math.round(ceiling.afterSeconds)}s. Nothing was rewritten.`
+    );
+    scenes = scenes.slice(0, ceiling.keepScenes);
   }
 
   const built = [];
