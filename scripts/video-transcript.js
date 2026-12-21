@@ -51,8 +51,10 @@ async function main() {
     console.log("TRANSCRIPT NO_ENGLISH_TRACK");
     return;
   }
-  const dl = await youtube.captions.download({ id: en.id, tfmt: "srt" });
-  const cues = parseSrt(dl.data);
+  // googleapis returns a stream unless a text responseType is requested; the first attempt got an
+  // empty parse for exactly that reason.
+  const dl = await youtube.captions.download({ id: en.id, tfmt: "srt" }, { responseType: "text" });
+  const cues = parseSrt(typeof dl.data === "string" ? dl.data : String(dl.data || ""));
   if (!cues.length) {
     console.log("TRANSCRIPT EMPTY_OR_UNPARSEABLE");
     return;
