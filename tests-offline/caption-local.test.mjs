@@ -160,7 +160,7 @@ print("detector OK")
   assert.match(checks, /detector OK/);
 });
 
-test("publication gate: English fail-closed on main+Short, translated-track debt publishes loudly", () => {
+test("publication gate: English fail-closed on main+Short, translated-track debt publishes and stays successful", () => {
   // Current owner-instructed semantics (owner instruction 2026-11-10, "every video should stay
   // scheduled and released at a specific time everyday on every channel", gate change cbef97d0):
   // a missing/failed/never-attempted TRANSLATED track no longer holds the videos private - the
@@ -178,16 +178,19 @@ test("publication gate: English fail-closed on main+Short, translated-track debt
     const fakeProcess = { exitCode: 0 };
     return { fn: () => check(...args, fakeProcess, silent), fakeProcess };
   };
-  // Translated-track debt (missing, failed, or skipped) publishes but fails the run loudly.
+  // Translated-track debt (missing, failed, or skipped) publishes AND the run stays successful
+  // (main, 2026-12-21): run 50252179769 published ISpggIpktjo and then exited 1 on caption debt, so
+  // Actions showed a red run for a video that was live. The debt is still named in the log, written
+  // to captions-status.json and cleared by the Repair Captions workflow; only the exit status moved.
   for (const status of [undefined, "failed:after-retry", "skipped:no-localization"]) {
     const { fn, fakeProcess } = probe(true, langs, { ...good, ja: status }, "short-id", ["es", "pt", "hi"], short);
     assert.doesNotThrow(fn, `translated debt (ja=${status}) must not hold publication`);
-    assert.equal(fakeProcess.exitCode, 1, `debt must fail the run loudly for ja=${status}`);
+    assert.equal(fakeProcess.exitCode, 0, `a published run must stay successful for ja=${status}`);
   }
   {
     const { fn, fakeProcess } = probe(true, langs, good, "short-id", ["es", "pt", "hi"], { ...short, pt: "failed" });
     assert.doesNotThrow(fn, "Short translated debt must not hold publication");
-    assert.equal(fakeProcess.exitCode, 1, "Short translated debt must fail the run loudly");
+    assert.equal(fakeProcess.exitCode, 0, "Short translated debt must not fail an already-published run");
   }
   // Fully captioned main + Short: no debt, exitCode untouched. No Short: no Short debt.
   for (const args of [
