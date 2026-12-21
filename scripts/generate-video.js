@@ -1,3 +1,4 @@
+import { applyHookCheck } from "./hook-check.js";
 import { MASTER_TARGET_SECONDS as TARGET_MIN_SECONDS, masterWordBudget, logUsableWordBudget, applySpeechCeiling } from "./runtime-budget.js";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -897,6 +898,23 @@ async function main() {
     console.log(
       `Script word stats (final pre-build): scenes=${ws.scenes} totalWords=${ws.totalWords} mean=${ws.mean.toFixed(1)} median=${ws.median} min=${ws.min} max=${ws.max} words/scene`
     );
+  }
+
+  // 2a-hook) Hook restatement check (main, 2026-12-21): run 50762100996 opened twice on the same
+  // subject - "people are searching for openai..." then "people are searching openai let s find out
+  // why...". If the second scene's first sentence restates the first scene's, cut the second scene's
+  // first two sentences and keep it from its third. Both openings are quoted in the log so a wrong
+  // cut is visible, not silent.
+  const hook = applyHookCheck(scenes.map((s) => s.line));
+  if (hook.changed) {
+    console.warn(
+      `HOOK RESTATEMENT: the first two scenes announced the same subject ("${hook.phrase}"). ` +
+        `First opening: ${JSON.stringify(hook.firstOpening)}. Second opening: ${JSON.stringify(hook.secondOpening)}. ` +
+        (hook.action === "trimmed-second-opening"
+          ? `Removed the second scene's first ${hook.removedSentences} sentence(s); it now opens at its third.`
+          : `The second scene had only ${hook.removedSentences} sentence(s), so it was dropped whole.`)
+    );
+    scenes = scenes.map((s, i) => (i < hook.lines.length ? { ...s, line: hook.lines[i] } : s)).slice(0, hook.lines.length);
   }
 
   // 2a-ceiling) Speech ceiling (main, 2026-12-21). The 480s gate is a floor and nothing bounded the
