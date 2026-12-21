@@ -72,8 +72,13 @@ export function assertMasterDuration(seconds, filename, stage) {
 // the shape that already works rather than shortening good writing: nothing already written is
 // rewritten, the tail is dropped whole-scene at a scene boundary, and the log records the word count
 // it fired at and the first scene it did not keep.
-export const TEASER_CEILING_SECONDS = 780;
-export const TEASER_CEILING_WARN_SECONDS = 660;
+// 620s, not 780 (main, 2026-12-21): the teaser budget is 500s and the countdown bounds itself at
+// about 1.03x its own budget, so 780 was 1.56x - generous enough to let a 982s outlier through again
+// with room to spare. 620 is 1.24x: a genuinely long script keeps its content, it stays inside the
+// channel's existing 5-to-13-minute shape, and a 16-minute cut is stopped while it is still a
+// long-form. Warn at 540, before the ceiling, so a run that is merely long says so.
+export const TEASER_CEILING_SECONDS = 620;
+export const TEASER_CEILING_WARN_SECONDS = 540;
 
 // Pure: takes the per-scene word counts (computed with the same counter the budget uses) and decides
 // how much of the tail to drop. Never returns fewer than one scene, and never splits a scene.
