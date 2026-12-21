@@ -69,7 +69,9 @@ async function main() {
   for (let i = 0; i < cues.length; i++) {
     cur.text.push(cues[i].text);
     const next = cues[i + 1];
-    if (!next || next.start - cues[i].end > gap) {
+    // gap <= 0 means "one section per cue": caption cues here are one per narration block, so this
+    // is the per-scene word-count shape the owner asked for when no gaps separate the scenes.
+    if (!next || gap <= 0 || next.start - cues[i].end > gap) {
       sections.push({ start: cur.start, end: cues[i].end, text: cur.text.join(" ") });
       if (next) cur = { start: next.start, text: [] };
     }
