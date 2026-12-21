@@ -33,5 +33,12 @@
         "Fightland"
       ]
     }
-  ]
+  ],
+  "formatPin": {
+    "formatId": "top10-year",
+    "remaining": 2,
+    "total": 2,
+    "setAt": "2026-12-21",
+    "reason": "Title-format test (main 2026-12-21): two countdown titles in the list shape of 5fdOkFm3hf8, then back to the normal rotation."
+  }
 }
