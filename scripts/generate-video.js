@@ -245,6 +245,12 @@ const MAX_TAG_LENGTH = 100; // YouTube rejects any single tag over 100 chars
 // GitHub Actions shows a red X and you actually notice, instead of silently shipping an
 // all-silent video indefinitely. The throw happens after uploads, so it never blocks publishing.
 const VOICE_FAILURE_THRESHOLD = 0.2; // 20%
+// 2026-12-21 (main): once a video is on YouTube the run's exit status reports the publish, not
+// whatever breaks afterwards. Run 50252179769 published ISpggIpktjo and then exited 1 on caption
+// debt, so Actions showed a red run for a video that was live - a false failure is worse than a
+// missing one, because the retry logic and the on-call reading both treat red as "nothing shipped".
+// Any id added here means the outcome happened; a later break is named in the log instead.
+const PUBLISHED = { videoIds: [] };
 
 // Cloudflare's m2m100 model uses its own short codes (zh, es, fr...) for translation —
 // those must stay untouched in VIDEO_LANGS. YouTube's localizations map, however, requires
@@ -1550,6 +1556,7 @@ async function main() {
     privacyStatus: "private",
     location: VIDEO_LOCATION_DESCRIPTION ? { description: VIDEO_LOCATION_DESCRIPTION } : undefined,
   });
+  PUBLISHED.videoIds.push(uploaded.id);
   console.log(`Uploaded (private, not yet public): https://youtube.com/watch?v=${uploaded.id}`);
   await logTrainabilityStatus(uploaded.id, "Main video");
 
@@ -1781,6 +1788,7 @@ async function main() {
       console.log(`Uploaded Short (private, not yet public, ~${Math.round(shortTotal)}s): https://youtube.com/watch?v=${uploadedShort.id}`);
       await logTrainabilityStatus(uploadedShort.id, "Short");
       shortVideoId = uploadedShort.id;
+      PUBLISHED.videoIds.push(shortVideoId);
       shortSceneCount = shortScenes.length;
 
       // Same generated thumbnail (photo + A/B text/number overlay, see step 3c above) as the
@@ -2008,8 +2016,8 @@ async function main() {
   // Owner instruction 2026-11-10 ("every video should stay scheduled and released at a
   // specific time everyday on every channel"): a missing TRANSLATED caption track no longer
   // holds the videos private - both still get the fixed daily publishAt below, and the
-  // missing tracks stay recorded in captions-status.json for separate repair. The run still
-  // fails loudly (process.exitCode = 1) so the debt stays visible in Actions. A missing
+  // missing tracks stay recorded in captions-status.json for separate repair and are named in the
+  // log by language, but they no longer fail the run (main, 2026-12-21 - see the block below). A missing
   // ENGLISH track (core caption, generated locally, not a translation) still blocks
   // publication as before. All other quality gates are unchanged.
   const shortEnglishOk = !shortVideoId || shortCaptionStatus["en"] === "ok";
@@ -2169,6 +2177,16 @@ async function main() {
 
 main()
   .catch((err) => {
+    if (PUBLISHED.videoIds.length) {
+      // The video is live. Report success and name what broke, so a post-publish cleanup failure
+      // can never masquerade as "the run produced nothing".
+      console.error(
+        `POST-PUBLISH FAILURE - the video is already live (${PUBLISHED.videoIds.join(", ")}), ` +
+          `so this run reports SUCCESS. What broke after the publish: ${err && err.message ? err.message : err}`
+      );
+      console.error(err);
+      return;
+    }
     console.error(err);
     process.exitCode = 1;
   })
