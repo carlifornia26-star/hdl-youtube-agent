@@ -203,6 +203,14 @@ export function pickFormat(state) {
   return FORMATS[dayOfYear % FORMATS.length];
 }
 
+// QUEUED (main, 2026-12-21), after the format test above: a TITLE-ONLY pair. Split the title
+// template from the brief/thumbnailKeyword so a run can keep the rotation's content angle and vary
+// only the wording. Do not build it before the format test has reported: if the format test shows
+// nothing, title-only is the natural follow-up; if it shows something, the split says which part
+// did the work. And when reporting either result, the claim is what was actually varied - "the list
+// format did better", never "list titles did better", because this format carries the brief, the
+// thumbnail and the number text as well as the title.
+//
 // main, 2026-12-21: a title-format test. Bruce's public read found one countdown at 5 views
 // (5fdOkFm3hf8, format top10-year) and the rest at 1, which is not evidence of anything on its own,
 // so the next two successful runs are pinned to that same list format and compared against the
