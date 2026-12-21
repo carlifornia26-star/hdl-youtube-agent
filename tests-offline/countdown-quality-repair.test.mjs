@@ -14,8 +14,12 @@ test("the countdown imports the repair and the same per-scene minimum as the tea
   assert.match(src, /SCRIPT_REPAIR_MAX_SCENES,/);
 });
 
-test("the repair is gated exactly like the expansion call: public runs only", () => {
-  assert.match(src, /if \(!rotationRequiresPrivate\(rotationRun\) && countdownNeedsExpansion\(scenes\)\)/);
+test("the expansion call is ungated (2026-12-21) and the repair is still gated", () => {
+  // main, 2026-12-21: four of six non-producing runs were localized runs whose masters came in
+  // short, and every one skipped the expansion because it was held. Expansion now runs on every
+  // countdown run; the repair stays gated so the two can still be told apart.
+  assert.match(src, /if \(countdownNeedsExpansion\(scenes\)\) \{/);
+  assert.doesNotMatch(src, /!rotationRequiresPrivate\(rotationRun\) && countdownNeedsExpansion/);
   assert.match(src, /if \(!rotationRequiresPrivate\(rotationRun\)\) \{\s*\n\s*try \{\s*\n\s*const quality = await repairScriptQuality\(/);
 });
 
