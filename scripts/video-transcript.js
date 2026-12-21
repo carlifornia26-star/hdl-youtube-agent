@@ -101,6 +101,14 @@ async function main() {
   console.log(`REPEAT repeatedOpenings=${near.length}`);
   for (const [s, n] of near.slice(0, 8)) console.log(`REPEAT x${n} opening | ${s.slice(0, 110)}`);
 
+  // Sampled openings across the whole cut: five evenly spaced points let a reader judge whether the
+  // video keeps saying the same thing in different words, which word counts alone cannot show.
+  const step = Math.max(1, Math.floor(sections.length / 6));
+  sections.forEach((s, i) => {
+    if (i % step !== 0) return;
+    console.log(`SAMPLE ${i + 1}/${sections.length} @${Math.round(s.start)}s | ${norm(s.text).slice(0, 120)}`);
+  });
+
   console.log(`FIRST_SENTENCE | ${sentences[0]?.slice(0, 160)}`);
   console.log(`SECOND_SENTENCE | ${sentences[1]?.slice(0, 160)}`);
   console.log(`LAST_SENTENCE | ${sentences[sentences.length - 1]?.slice(0, 160)}`);
