@@ -65,3 +65,53 @@ export function assertMasterDuration(seconds, filename, stage) {
   }
   return seconds;
 }
+
+// Speech ceiling for the teaser path (main, 2026-12-21). The 480s gate is a floor; until now nothing
+// bounded the top, and run 50762100996 published a 982-second master against a 500-second budget -
+// 196% of target, and twice the longest long-form on the channel. The ceiling keeps the cut inside
+// the shape that already works rather than shortening good writing: nothing already written is
+// rewritten, the tail is dropped whole-scene at a scene boundary, and the log records the word count
+// it fired at and the first scene it did not keep.
+export const TEASER_CEILING_SECONDS = 780;
+export const TEASER_CEILING_WARN_SECONDS = 660;
+
+// Pure: takes the per-scene word counts (computed with the same counter the budget uses) and decides
+// how much of the tail to drop. Never returns fewer than one scene, and never splits a scene.
+export function applySpeechCeiling({
+  sceneWords,
+  wordsPerSecond,
+  ceilingSeconds = TEASER_CEILING_SECONDS,
+  warnSeconds = TEASER_CEILING_WARN_SECONDS,
+} = {}) {
+  const words = Array.isArray(sceneWords) ? sceneWords : [];
+  const totalWords = words.reduce((a, b) => a + (Number.isFinite(b) ? b : 0), 0);
+  const seconds = wordsPerSecond > 0 ? totalWords / wordsPerSecond : 0;
+  const result = {
+    totalWords,
+    totalSeconds: seconds,
+    warned: seconds > warnSeconds,
+    cut: false,
+    keepScenes: words.length,
+    droppedScenes: 0,
+    beforeWords: totalWords,
+    afterWords: totalWords,
+    beforeSeconds: seconds,
+    afterSeconds: seconds,
+    ceilingSeconds,
+    warnSeconds,
+  };
+  if (!(seconds > ceilingSeconds) || words.length === 0) return result;
+
+  let keep = words.length;
+  let running = totalWords;
+  while (keep > 1 && running / wordsPerSecond > ceilingSeconds) {
+    keep--;
+    running -= Number.isFinite(words[keep]) ? words[keep] : 0;
+  }
+  result.cut = true;
+  result.keepScenes = keep;
+  result.droppedScenes = words.length - keep;
+  result.afterWords = running;
+  result.afterSeconds = running / wordsPerSecond;
+  return result;
+}
