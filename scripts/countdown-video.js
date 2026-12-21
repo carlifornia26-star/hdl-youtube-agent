@@ -760,7 +760,13 @@ async function main() {
 
   // 2) Script (Workers AI, JSON schema, quota fallback to the 8B model).
   let scenes = await generateCountdownScript({ format, shows, genre, monthName, year, runtimeBudget });
-  if (!rotationRequiresPrivate(rotationRun) && countdownNeedsExpansion(scenes)) {
+  // 2026-12-21 (main): the expansion call is NO LONGER gated on the run being public. Evidence:
+  // four of the six runs that produced no video were localized runs whose masters came in short
+  // (es 340.8s, ar 342.1s and 393.3s, fr 470.1s), and every one of them skipped this expansion
+  // because it was held. The localized path was thin by construction, not by model behaviour, and
+  // it is the path the rotation depends on. The script quality repair below stays gated for now so
+  // the two can still be told apart.
+  if (countdownNeedsExpansion(scenes)) {
     const before = scenes.reduce((a, s) => a + wordCount(s.line), 0);
     const shortScenes = findShortScenes(scenes);
     console.warn(`Countdown script is short (${before} words, ${shortScenes.length} scene(s) under their minimum); one expansion call.`);
