@@ -2023,12 +2023,17 @@ async function main() {
   const missingShortCaptions = shortVideoId
     ? SHORT_CAPTION_LANGS.filter((lang) => shortCaptionStatus[lang] !== "ok") : [];
   if (missingMainCaptions.length || missingShortCaptions.length) {
+    // 2026-12-21 (main): a run that has published is a successful run. Run 50252179769 published
+    // ISpggIpktjo and then exited 1 on caption debt, so Actions showed a red run for a video that
+    // was live - which hides the real failures among false ones. The debt still has to be visible:
+    // it is named here by language, written to captions-status.json and to the run's health record,
+    // and it is what the Repair Captions workflow exists to clear. What changes is only the exit
+    // status, which now reflects the publish.
     console.error(
-      `Caption debt (scheduling anyway per owner instruction 2026-11-10): main missing ` +
+      `CAPTION DEBT (video already published, run still successful): main missing ` +
         `[${missingMainCaptions.join(", ")}]; Short missing [${missingShortCaptions.join(", ")}]. ` +
-        `Recorded in captions-status.json for separate repair; this run still fails loudly so the debt stays visible.`
+        `Recorded in captions-status.json for separate repair - run the Repair Captions workflow for these languages.`
     );
-    process.exitCode = 1;
   }
   // CAPTION_PUBLICATION_GATE_END
 
