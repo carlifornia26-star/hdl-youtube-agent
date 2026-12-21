@@ -1,0 +1,97 @@
+name: Upload a finished trailer (Cloud Palat)
+# One-off: download two finished renders from URLs and publish them to channel 1 with the channel-1
+# credentials - the same credential set the daily teaser uses, which is the only thing that can
+# publish to @Highdefinitionlearning. The script prints the authenticated channel before it uploads,
+# so a wrong-channel mistake is visible in the log rather than discovered later.
+#
+# Nothing here renders, trims or modifies the files. The temp copies live only on the runner.
+on:
+  workflow_dispatch:
+    inputs:
+      wide_url:
+        description: "URL of the 1920x1080 cut"
+        required: true
+      vertical_url:
+        description: "URL of the 1080x1920 cut (leave empty to skip the Short)"
+        required: false
+        default: ""
+      wide_title:
+        description: "Title for the wide cut"
+        required: true
+        default: "Cloud Palat - Food Discovery Trailer"
+      short_title:
+        description: "Title for the vertical cut"
+        required: false
+        default: "Cloud Palat - Food Discovery Trailer #Shorts"
+      description:
+        description: "Description used for both"
+        required: true
+        default: "Cloud Palat is a food discovery app from HDL Group. Find dishes, places and flavours worth the trip: https://cloud-palat.pages.dev
+
+Built by HDL Group with AI-assisted tools."
+      privacy:
+        description: "public, unlisted or private"
+        required: true
+        default: "public"
+        type: choice
+        options: ["public", "unlisted", "private"]
+permissions:
+  contents: read
+concurrency:
+  group: upload-trailer
+  cancel-in-progress: false
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Download the renders
+        env:
+          WIDE_URL: ${{ inputs.wide_url }}
+          VERTICAL_URL: ${{ inputs.vertical_url }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/trailer
+          curl -fsSL --retry 3 --retry-delay 5 -o build/trailer/wide.mp4 "$WIDE_URL"
+          echo "Wide: $(stat -c%s build/trailer/wide.mp4) bytes"
+          if [ -n "${VERTICAL_URL:-}" ]; then
+            curl -fsSL --retry 3 --retry-delay 5 -o build/trailer/vertical.mp4 "$VERTICAL_URL"
+            echo "Vertical: $(stat -c%s build/trailer/vertical.mp4) bytes"
+          fi
+          # A tiny file means the URL served an error page rather than the render.
+          for f in build/trailer/*.mp4; do
+            size=$(stat -c%s "$f")
+            if [ "$size" -lt 1000000 ]; then echo "::error::$f is only $size bytes - not a video"; exit 1; fi
+          done
+      - name: Upload the wide cut
+        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          VIDEO_PATH: build/trailer/wide.mp4
+          TITLE: ${{ inputs.wide_title }}
+          DESCRIPTION: ${{ inputs.description }}
+          PRIVACY: ${{ inputs.privacy }}
+          TAGS: "Cloud Palat, food discovery, HDL Group, trailer"
+        run: node scripts/upload-trailer.js
+      - name: Upload the vertical cut as a Short
+        if: ${{ inputs.vertical_url != '' }}
+        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          VIDEO_PATH: build/trailer/vertical.mp4
+          TITLE: ${{ inputs.short_title }}
+          DESCRIPTION: ${{ inputs.description }}
+          PRIVACY: ${{ inputs.privacy }}
+          TAGS: "Cloud Palat, food discovery, HDL Group, Shorts"
+        run: node scripts/upload-trailer.js
+      - name: Remove the temp copies
+        if: always()
+        run: rm -rf build/trailer
