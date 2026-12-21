@@ -189,7 +189,7 @@ async function loadState() {
   try {
     return JSON.parse(await fs.readFile(STATE_PATH, "utf8"));
   } catch {
-    return { usedSeries: [], lastFormatIds: [], videos: [] };
+    return { usedSeries: [], lastFormatIds: [], videos: [], formatPin: null };
   }
 }
 
@@ -201,6 +201,20 @@ export function pickFormat(state) {
     if (!state.lastFormatIds.slice(-2).includes(f.id)) return f;
   }
   return FORMATS[dayOfYear % FORMATS.length];
+}
+
+// main, 2026-12-21: a title-format test. Bruce's public read found one countdown at 5 views
+// (5fdOkFm3hf8, format top10-year) and the rest at 1, which is not evidence of anything on its own,
+// so the next two successful runs are pinned to that same list format and compared against the
+// channel's recent baseline. The pin lives in countdown-state.json and is consumed by a PUBLISHED
+// run, not by a failed one: a run that uploads nothing has not tested a title. It clears itself at
+// zero, so this cannot quietly become the permanent format.
+export function applyFormatPin(state, format) {
+  const pin = state && state.formatPin;
+  if (!pin || !(pin.remaining > 0)) return { format, pinned: false, remaining: 0 };
+  const pinned = FORMATS.find((f) => f.id === pin.formatId);
+  if (!pinned) return { format, pinned: false, remaining: pin.remaining };
+  return { format: pinned, pinned: true, remaining: pin.remaining };
 }
 
 // Pick today's 10 shows out of the verified pool, honoring the format and the recent-use
@@ -729,8 +743,13 @@ async function main() {
   await fs.mkdir(BUILD_DIR, { recursive: true });
 
   const state = await loadState();
-  const format = pickFormat(state);
-  console.log(`Countdown format today: ${format.id}`);
+  const pinned = applyFormatPin(state, pickFormat(state));
+  const format = pinned.format;
+  console.log(
+    pinned.pinned
+      ? `Countdown format today: ${format.id} (PINNED for the title-format test, ${pinned.remaining} of ${state.formatPin.total ?? "?"} left)`
+      : `Countdown format today: ${format.id}`
+  );
 
   // 1) Research: verified current series data. No verified pool, no video - fail loudly.
   const pool = await researchSeries({ year });
@@ -1157,6 +1176,16 @@ async function main() {
   state.lastFormatIds.push(format.id);
   state.videos.unshift({ videoId: uploaded.id, title: enTitle, format: format.id, publishAt: confirmedPublishAt, shows: shows.map((s) => s.name) });
   state.videos = state.videos.slice(0, 60);
+  // The format pin is consumed by a published run only (see applyFormatPin).
+  if (pinned.pinned && state.formatPin) {
+    state.formatPin.remaining = Math.max(0, state.formatPin.remaining - 1);
+    if (state.formatPin.remaining === 0) {
+      console.log(`Title-format test: pin cleared after this run (${format.id} was the last pinned one).`);
+      delete state.formatPin;
+    } else {
+      console.log(`Title-format test: ${state.formatPin.remaining} pinned run(s) left.`);
+    }
+  }
   await fs.writeFile(STATE_PATH, JSON.stringify(state, null, 2) + "\n");
 
   await saveUsedClipIds([...recentlyUsedIds, ...newlyUsedIds]);
