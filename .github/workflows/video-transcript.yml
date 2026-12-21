@@ -1,0 +1,61 @@
+name: Video transcript shape (read-only)
+# Read-only: prints a shape report for one video's English caption track - totals, per-section word
+# counts, repeated sentences and openings. Used when the script file itself did not land in the repo.
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "Channel whose credentials own the video (1-4)"
+        required: true
+        default: "1"
+        type: choice
+        options: ["1", "2", "3", "4"]
+      video_id:
+        description: "Video ID"
+        required: true
+      gap_seconds:
+        description: "Gap in seconds that separates sections (default 1.0)"
+        required: false
+        default: "1.0"
+permissions:
+  contents: read
+concurrency:
+  group: video-transcript
+  cancel-in-progress: false
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Print the shape report
+        env:
+          VIDEO_ID: ${{ inputs.video_id }}
+          GAP_SECONDS: ${{ inputs.gap_seconds }}
+          C1_ID: ${{ secrets.YT_CLIENT_ID }}
+          C1_SEC: ${{ secrets.YT_CLIENT_SECRET }}
+          C1_TOK: ${{ secrets.YT_REFRESH_TOKEN }}
+          C2_ID: ${{ secrets.YOUTUBE_CLIENT_ID_2 }}
+          C2_SEC: ${{ secrets.YOUTUBE_CLIENT_SECRET_2 }}
+          C2_TOK: ${{ secrets.YOUTUBE_REFRESH_TOKEN_2 }}
+          C3_ID: ${{ secrets.YOUTUBE_CLIENT_ID_3 }}
+          C3_SEC: ${{ secrets.YOUTUBE_CLIENT_SECRET_3 }}
+          C3_TOK: ${{ secrets.YOUTUBE_REFRESH_TOKEN_3 }}
+          C4_ID: ${{ secrets.YOUTUBE_CLIENT_ID_4 }}
+          C4_SEC: ${{ secrets.YOUTUBE_CLIENT_SECRET_4 }}
+          C4_TOK: ${{ secrets.YOUTUBE_REFRESH_TOKEN_4 }}
+        run: |
+          set -uo pipefail
+          case "${{ inputs.channel }}" in
+            1) CID="$C1_ID"; CSEC="$C1_SEC"; CTOK="$C1_TOK" ;;
+            2) CID="$C2_ID"; CSEC="$C2_SEC"; CTOK="$C2_TOK" ;;
+            3) CID="$C3_ID"; CSEC="$C3_SEC"; CTOK="$C3_TOK" ;;
+            4) CID="$C4_ID"; CSEC="$C4_SEC"; CTOK="$C4_TOK" ;;
+            *) echo "Invalid channel"; exit 1 ;;
+          esac
+          YT_CLIENT_ID="$CID" YT_CLIENT_SECRET="$CSEC" YT_REFRESH_TOKEN="$CTOK" node scripts/video-transcript.js
