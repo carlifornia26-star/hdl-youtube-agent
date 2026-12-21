@@ -171,7 +171,12 @@ const FORMATS = [
   },
   {
     id: "genre-spotlight",
-    title: (month, year, genre) => `Top 10 ${genre} Series You Need to Watch in ${year}`,
+    // selectShows() returns genre: null whenever the genre pool is too thin to fill 10, and that
+    // null used to reach the title verbatim: z31dUPuhiCk (20 Dec) went out as "Top 10 null Series
+    // You Need to Watch in 2026". A title is the one thing a viewer sees before deciding, so the
+    // fallback drops the genre rather than printing a JavaScript value.
+    title: (month, year, genre) =>
+      genre ? `Top 10 ${genre} Series You Need to Watch in ${year}` : `Top 10 Series You Need to Watch in ${year}`,
     brief: "the 10 best series of ONE dominant genre this year - pick the genre with the strongest verified candidates in the pool",
     thumbKeyword: "cinema seats red dark",
     number: "TOP 10",
