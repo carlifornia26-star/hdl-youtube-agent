@@ -8,7 +8,10 @@
 // Env: YT_CLIENT_ID, YT_CLIENT_SECRET, YT_REFRESH_TOKEN, LABEL, MAX_VIDEOS (optional safety cap).
 import { google } from "googleapis";
 
-const ARTEFACT = /[{}]|\bnull\b|\bundefined\b|\[object |\$\{|NaN|%s|%d/i;
+// Case-SENSITIVE on purpose: with /i, "NaN" matches the "nan" inside "finance" and "Binance", which
+// turned the first run of this audit into a list of innocent titles. JavaScript prints these values
+// in exactly this casing, so exact casing is also the more precise test.
+const ARTEFACT = /[{}]|\[object |\$\{|\bnull\b|\bundefined\b|\bNaN\b|%s|%d/;
 
 async function main() {
   const label = process.env.LABEL || "?";
