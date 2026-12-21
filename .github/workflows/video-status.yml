@@ -6,8 +6,12 @@ on:
   workflow_dispatch:
     inputs:
       video_ids:
-        description: "Comma-separated video ids"
+        description: "Comma-separated video ids, or ALL for each channel's recent uploads"
         required: true
+      channels:
+        description: "Which channel credential sets to use, space separated (default all four)"
+        required: false
+        default: "1 2 3 4"
 permissions:
   contents: read
 concurrency:
@@ -27,6 +31,7 @@ jobs:
       - name: Read status under each channel's credentials
         env:
           VIDEO_IDS: ${{ inputs.video_ids }}
+          CHANNELS_IN: ${{ inputs.channels }}
           C1_ID: ${{ secrets.YT_CLIENT_ID }}
           C1_SEC: ${{ secrets.YT_CLIENT_SECRET }}
           C1_TOK: ${{ secrets.YT_REFRESH_TOKEN }}
@@ -41,7 +46,7 @@ jobs:
           C4_TOK: ${{ secrets.YOUTUBE_REFRESH_TOKEN_4 }}
         run: |
           set -uo pipefail
-          for ch in 1 2 3 4; do
+          for ch in ${CHANNELS_IN:-1 2 3 4}; do
             case "$ch" in
               1) CID="$C1_ID"; CSEC="$C1_SEC"; CTOK="$C1_TOK" ;;
               2) CID="$C2_ID"; CSEC="$C2_SEC"; CTOK="$C2_TOK" ;;
