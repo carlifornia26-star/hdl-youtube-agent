@@ -14,11 +14,11 @@ test("a script inside the warning line is untouched", () => {
 });
 
 test("between the warning line and the ceiling: warn, publish as written", () => {
-  const words = Array.from({ length: 30 }, () => 60); // 1,800 words ~ 695s
+  const words = Array.from({ length: 25 }, () => 60); // 1,500 words ~ 579s
   const r = applySpeechCeiling({ sceneWords: words, wordsPerSecond: WPS });
   assert.equal(r.warned, true);
   assert.equal(r.cut, false);
-  assert.equal(r.keepScenes, 30);
+  assert.equal(r.keepScenes, 25);
   assert.ok(r.totalSeconds > TEASER_CEILING_WARN_SECONDS && r.totalSeconds < TEASER_CEILING_SECONDS);
 });
 
