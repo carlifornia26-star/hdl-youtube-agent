@@ -187,10 +187,45 @@ export function predictEffectiveWps({ words, scenes, cleanWps, overheadSeconds }
   return words / predictSeconds({ words, scenes, cleanWps, overheadSeconds });
 }
 
-async function measureOneCall(voice, text, dir, tag) {
-  const out = path.join(dir, `${voice}-${tag}.wav`);
-  await synthesizeVoice(text, out, voice);
-  return { seconds: await probeDuration(out), words: wordCount(text) };
+// One Kokoro instance for the whole job, duration read from the samples. Why not synthesizeVoice:
+// in this job it failed deterministically for af_nicole on a passage the direct generate() call
+// synthesizes fine in the same run (peak 1.06e10, four attempts, twice over), so the pipeline wrapper
+// is the unstable part here rather than the voice. The direct call is also what produced identical
+// numbers across three separate runs (af_nicole 41.55s, af_heart 26.68s) - the repeatability a
+// measurement table needs.
+let ttsPromise = null;
+function getTts() {
+  if (!ttsPromise) {
+    ttsPromise = import("kokoro-js").then(({ KokoroTTS }) =>
+      KokoroTTS.from_pretrained(MODEL_ID, { dtype: "q8", device: "cpu" })
+    );
+  }
+  return ttsPromise;
+}
+
+async function measureOneCall(voice, text, dir, tag, attempts = 4) {
+  const tts = await getTts();
+  const speed = Number(process.env.KOKORO_SPEED || 0.92);
+  let lastErr;
+  for (let i = 1; i <= attempts; i++) {
+    try {
+      const audio = await tts.generate(text, { voice, speed });
+      const samples = audio.audio;
+      const rate = audio.sampling_rate || audio.samplingRate || 24000;
+      const seconds = samples.length / rate;
+      let peak = 0;
+      for (let k = 0; k < samples.length; k++) {
+        const a = Math.abs(samples[k]);
+        if (a > peak) peak = a;
+      }
+      if (!(seconds > 0) || peak > 4) throw new Error(`degenerate audio (peak=${peak.toExponential(2)}, seconds=${seconds})`);
+      return { seconds, words: wordCount(text), attempts: i };
+    } catch (err) {
+      lastErr = err;
+      console.warn(`measureOneCall ${voice}/${tag}: attempt ${i}/${attempts} failed: ${err.message}`);
+    }
+  }
+  throw lastErr;
 }
 
 // The two-call model measurement for one voice: one long passage, one short passage, each a single
