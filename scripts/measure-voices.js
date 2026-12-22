@@ -30,6 +30,21 @@ export const MEASURE_PASSAGE =
   "waiting for something to watch next, this one rewards the time you give it, and it is the kind of " +
   "show that stays with you for a few days after the final episode.";
 
+// The long half of the two-point overhead measurement. Same register as the short passage, roughly
+// three times the length, so one call and two calls give two equations for the clean rate and the
+// per-call overhead (main, 2026-12-22).
+export const MEASURE_PASSAGE_LONG =
+  MEASURE_PASSAGE +
+  " Number four is the one nobody expected to work, and it works because the writing never asks the " +
+  "audience to be patient for nothing. Every episode hands over one piece of information the story " +
+  "needs, and the show trusts you to keep up. The cast is small enough that each of them gets a " +
+  "story rather than a slot, and the direction knows when to sit still and let a room be quiet. It " +
+  "is not the loudest thing on television this year, but it is the one people keep bringing up in " +
+  "conversation weeks after the finale, which is a harder thing to earn than a strong opening " +
+  "weekend. If you have been putting it off because the premise sounds familiar, the execution is " +
+  "what separates it from the other shows that tried the same idea. It is the kind of series that " +
+  "makes the case for watching television slowly, one episode a night, instead of all at once.";
+
 const MODEL_ID = "onnx-community/Kokoro-82M-v1.0-ONNX";
 
 function wordCount(text) {
@@ -65,17 +80,26 @@ async function main() {
     );
   }
 
-  // Production-shaped pass: same voices, scene-sized calls, words against finished runtime. Run
-  // after the clean pass so the two numbers for the same voice sit next to each other and the
-  // non-speech share is visible per voice rather than assumed uniform (main, 2026-12-22).
+  // Two-call rate model: clean rate and per-call overhead, then the runtime predicted for a real
+  // countdown shape. Run after the clean pass so both halves of the arithmetic are in the log.
   if (String(process.env.MEASURE_PRODUCTION || "").toLowerCase() === "true") {
     for (const voice of voices) {
-      const p = await measureProduction(voice, { speed });
+      const m = await measureRateModel(voice, { speed });
       console.log(
-        `PROD ${voice}\twords=${p.words}\tscenes=${p.scenes}\tvoice_seconds=${p.voiceSeconds.toFixed(2)}\t` +
-          `finished_seconds=${p.finishedSeconds.toFixed(2)}\tfinished_wps=${p.finishedWps.toFixed(3)}\t` +
-          `clean_wps=${p.cleanWps.toFixed(3)}\tnon_speech_share=${(p.nonSpeechShare * 100).toFixed(1)}%`
+        `MODEL ${voice}\tshort=${m.short.words}w/${m.short.seconds.toFixed(2)}s\tlong=${m.long.words}w/${m.long.seconds.toFixed(2)}s\t` +
+          `clean_wps=${m.cleanWps.toFixed(3)}\toverhead_per_call=${m.overheadSeconds.toFixed(3)}s`
       );
+      for (const shape of [
+        { words: 1342, scenes: 32, label: "countdown-1342w-32scenes" },
+        { words: 1295, scenes: 32, label: "countdown-budget-32scenes" },
+        { words: 1686, scenes: 35, label: "teaser-1686w-35scenes" },
+      ]) {
+        const predicted = predictSeconds({ ...shape, cleanWps: m.cleanWps, overheadSeconds: m.overheadSeconds });
+        console.log(
+          `PREDICT ${voice}\t${shape.label}\tpredicted_seconds=${predicted.toFixed(1)}\t` +
+            `predicted_wps=${(shape.words / predicted).toFixed(3)}`
+        );
+      }
     }
   }
 
@@ -137,6 +161,53 @@ export async function measureProduction(voice, { scenes = 3, speed = 0.92 } = {}
     finishedWps: words / finishedSeconds,
     nonSpeechShare: 1 - voiceSeconds / finishedSeconds,
   };
+}
+
+// A voice's effective rate is not a property of the voice alone: the pipeline calls the synthesizer
+// once per scene, and every call carries its own lead-in and trailing silence. So runtime is
+//   seconds = words / cleanRate + scenes * overheadSeconds
+// Two single-call measurements, one long passage and one short, give cleanRate and overheadSeconds
+// exactly - no fitting, no assumed factor (main, 2026-12-22). The earlier 0.67 "factor" was this
+// overhead divided by an arbitrary scene count, which is why it did not survive a second script
+// shape.
+export function deriveRateModel({ shortWords, shortSeconds, longWords, longSeconds }) {
+  const dWords = longWords - shortWords;
+  const dSeconds = longSeconds - shortSeconds;
+  if (!(dWords > 0) || !(dSeconds > 0)) {
+    throw new Error(`Cannot derive a rate model: the long passage must be longer in both words and seconds (dWords=${dWords}, dSeconds=${dSeconds}).`);
+  }
+  const cleanWps = dWords / dSeconds;
+  const overheadSeconds = shortSeconds - shortWords / cleanWps;
+  return { cleanWps, overheadSeconds: Math.max(0, overheadSeconds) };
+}
+
+export function predictSeconds({ words, scenes, cleanWps, overheadSeconds }) {
+  return words / cleanWps + scenes * overheadSeconds;
+}
+
+export function predictEffectiveWps({ words, scenes, cleanWps, overheadSeconds }) {
+  return words / predictSeconds({ words, scenes, cleanWps, overheadSeconds });
+}
+
+async function measureOneCall(voice, text, dir, tag) {
+  const out = path.join(dir, `${voice}-${tag}.wav`);
+  await synthesizeVoice(text, out, voice);
+  return { seconds: await probeDuration(out), words: wordCount(text) };
+}
+
+// The two-call model measurement for one voice: one long passage, one short passage, each a single
+// synth call, then the arithmetic above. Printed with both halves visible so any run can check it.
+export async function measureRateModel(voice, { speed = 0.92 } = {}) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "voice-model-"));
+  const short = await measureOneCall(voice, MEASURE_PASSAGE, dir, "short");
+  const long = await measureOneCall(voice, MEASURE_PASSAGE_LONG, dir, "long");
+  const model = deriveRateModel({
+    shortWords: short.words,
+    shortSeconds: short.seconds,
+    longWords: long.words,
+    longSeconds: long.seconds,
+  });
+  return { voice, short, long, ...model };
 }
 
 // Only run when invoked directly, so the passage and word count can be imported by a test.
