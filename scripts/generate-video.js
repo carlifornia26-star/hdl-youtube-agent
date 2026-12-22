@@ -672,13 +672,19 @@ async function main() {
   // Only the offending scenes are rewritten, in ONE bounded call, and the closing call-to-action
   // scene is never touched. Non-fatal by design: a failed or refused repair leaves the script
   // exactly as it was, and the claims lint below re-judges whatever actually ships.
+  let scriptRepairFailure = null;
   try {
     const repair = await repairScriptQuality(scenes, {
       minWords: MIN_SCENE_WORDS,
       maxScenes: SCRIPT_REPAIR_MAX_SCENES,
       topic: book.angle,
     });
-    if (repair.accepted) {
+    if (repair.failed) {
+      // A repair that could not run is a run-reported failure (main, 2026-12-22): the script ships
+      // un-repaired and the manifest entry carries the reason.
+      scriptRepairFailure = repair.failed;
+      console.error(`SCRIPT REPAIR FAILED (teaser script unchanged): ${repair.failed}`);
+    } else if (repair.accepted) {
       const repairFlags = lintUnsupportedClaims(repair.scenes, todaysGrounding);
       if (repairFlags.length) {
         console.warn(
@@ -2206,6 +2212,7 @@ async function main() {
       duration_seconds: Math.round(totalSeconds),
       // The track this video actually carries (main, 2026-12-22). See the same field in
       // countdown-video.js: the history file records usage, not attribution.
+      script_repair_failed: scriptRepairFailure,
       music_track: musicTrack?.title || null,
       music_attribution: musicTrack ? attributionLine(musicTrack) : null,
       duration_target_met: publishedSeconds >= TARGET_MIN_SECONDS,
