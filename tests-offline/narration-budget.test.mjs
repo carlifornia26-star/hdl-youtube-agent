@@ -56,10 +56,14 @@ test("R2: main-script prompt carries a hard per-scene word requirement, not just
   assert.match(src, /THIS IS A PER-SCENE WORD REQUIREMENT, NOT A TOTAL/);
   // 2026-12-22 (main): the per-scene line is now a band and the scene count is derived from the
   // budget, so the prompt states computed numbers instead of asserting its own arithmetic.
-  assert.match(src, /every single scene's line must be between \$\{perSceneTarget\} and \$\{REPAIR_TARGET_MAX_WORDS\} words/);
-  assert.match(src, /\$\{sceneCount\} scenes at \$\{perSceneTarget\} to \$\{REPAIR_TARGET_MAX_WORDS\} words each is/);
-  assert.match(src, /const perSceneTarget = perSceneWordTarget\(runtimeBudget\.targetWords, sceneCount\)/);
-  assert.match(src, /export function perSceneWordTarget\(targetWords, sceneCount = SCRIPT_MIN_SCENES\)/);
+  assert.match(src, /every single scene's line must be between \$\{perSceneTarget\} and \$\{perSceneMax\} words/);
+  assert.match(src, /\$\{sceneCount\} scenes at \$\{perSceneTarget\} to \$\{perSceneMax\} words each is/);
+  // 2026-12-22 (main): the per-scene floor is the divisor the count was derived from, not the
+  // 45-word quality floor - asking 45 across a count derived from a 24-word yield states false
+  // arithmetic for the run's own budget. The repair pass keeps MIN_SCENE_WORDS untouched.
+  assert.match(src, /const perSceneTarget = perSceneWordTarget\(runtimeBudget\.targetWords, sceneCount, sceneYieldWords\)/);
+  assert.match(src, /export function perSceneWordTarget\(targetWords, sceneCount = SCRIPT_MIN_SCENES, floorWords = MIN_SCENE_WORDS\)/);
+  assert.match(src, /export const MIN_SCENE_WORDS = 45;/);
 });
 
 test("guardrails: duration floor and gate wording unchanged", () => {
