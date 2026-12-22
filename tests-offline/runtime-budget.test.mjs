@@ -10,8 +10,13 @@ test("the 480s floor stays, the budget sizes to 500s from each voice's measured 
   assert.equal(masterWordBudget("af_heart").targetWords, 1295); // 2.59 wps measured
   assert.equal(masterWordBudget("piper:hi_IN-pratham-medium").targetWords, 1485); // 2.97 wps measured
   assert.equal(masterWordBudget("piper:fr_FR-siwis-medium").targetWords, 1470); // 2.94 wps measured
-  assert.equal(masterWordBudget("piper:es_ES-davefx-medium").targetWords, 1320); // unmeasured -> 2.64 baseline
-  assert.match(masterWordBudget("piper:es_ES-davefx-medium").rateSource, /provisional/);
+  // Unmeasured voices no longer inherit a family baseline (main, 2026-12-22): af_nicole had no row,
+  // inherited 2.64, spoke at 1.67, and published a 13.5-minute video. The unknown is sized at the
+  // lowest rate actually observed, so it lands short and gets extended rather than long.
+  const unmeasured = masterWordBudget("piper:es_ES-davefx-medium");
+  assert.equal(unmeasured.targetWords, 835); // ceil(500 x 1.67 pessimistic)
+  assert.match(unmeasured.rateSource, /UNMEASURED VOICE/);
+  assert.equal(masterWordBudget("af_nicole").targetWords, 835); // measured at 1.67 (single sample)
   assert.equal(masterWordBudget("af_heart").targetSeconds, 500);
   assert.equal(masterWordBudget("af_heart").floorSeconds, 480);
 });
