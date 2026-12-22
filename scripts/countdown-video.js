@@ -452,6 +452,12 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
 // 1,300 words = 1,267 rounded up to the next 50, about 2.6% margin (492s at the measured rate). The
 // floor stays at 480s because the owner's 8-minute rule is the product; the cap moves to it.
 export const COUNTDOWN_MAX_TOTAL_WORDS = 1300;
+// Runtime ceilings in SECONDS (main, 2026-12-22). The word ceiling above is derived from a words-per-
+// second constant; run 50930706040 showed that constant can be wrong by 60% on a real master, so the
+// gate that actually stops a long video is measured on the encoded file.
+export const COUNTDOWN_BUDGET_SECONDS = 500;
+export const COUNTDOWN_CEILING_WARN_SECONDS = 540;
+export const COUNTDOWN_CEILING_SECONDS = 620;
 
 export function clampLineToWords(line, maxWords) {
   const text = String(line || "").trim();
@@ -1007,6 +1013,26 @@ async function main() {
   console.log(
     `ENCODED MASTER RUNTIME: ${masterSeconds.toFixed(1)}s (${(masterSeconds / 60).toFixed(2)} min) against the ${TARGET_MIN_SECONDS}s floor`
   );
+
+  // Seconds ceiling (main, 2026-12-22). Words were always a proxy for runtime and run 50930706040
+  // proved the proxy can miss by 60%: 1,342 words, a 508s projection, an 812s master, published.
+  // Seconds are the only unit the viewer experiences, so the ceiling is seconds: warn above 540s and
+  // REFUSE the publish above 620s, whatever the word count said. This runs on the encoded master,
+  // after the floor logic, so nothing can be too short AND nothing can be far too long.
+  if (masterSeconds > COUNTDOWN_CEILING_WARN_SECONDS) {
+    const line =
+      `COUNTDOWN RUNTIME ${masterSeconds > COUNTDOWN_CEILING_SECONDS ? "CEILING EXCEEDED" : "CEILING WARNING"}: ` +
+      `encoded master is ${masterSeconds.toFixed(1)}s against a ${COUNTDOWN_BUDGET_SECONDS}s budget ` +
+      `(warn ${COUNTDOWN_CEILING_WARN_SECONDS}s, hard stop ${COUNTDOWN_CEILING_SECONDS}s).`;
+    if (masterSeconds > COUNTDOWN_CEILING_SECONDS) {
+      throw new Error(
+        `${line} Refusing to publish: the word-based budget said this was in range and the encoded ` +
+          `master is ${(masterSeconds / COUNTDOWN_BUDGET_SECONDS).toFixed(2)}x the budget. ` +
+          `Nothing is uploaded. Fix the script length or the budget, not this gate.`
+      );
+    }
+    console.warn(line);
+  }
 
   // 6) Title, description, tags, localizations.
   const enTitle = format.title(monthName, year, genre);
