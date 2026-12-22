@@ -20,7 +20,7 @@ const KOKORO_MODEL_ID = "onnx-community/Kokoro-82M-v1.0-ONNX";
 // pool's 11 voices, never all of them independently per channel. Own independent cycle (11
 // voices vs. 7 books) so voice and book drift independently instead of always pairing the same
 // two up.
-const VOICE_POOL = [
+export const VOICE_POOL = [
   "af_heart", // US female — warm, friendly
   "am_michael", // US male — grounded, professional
   "bf_emma", // UK female — sophisticated
