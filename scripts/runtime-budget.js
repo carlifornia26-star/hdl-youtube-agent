@@ -16,7 +16,17 @@ const MEASURED_VOICE_WPS = {
   "piper:fr_FR-siwis-medium": { wps: 2.94, source: "teaser 50598269039: 1,359 words / 462.2s of voice" },
   "piper:ar_JO-kareem-medium": { wps: 2.354, source: "teaser 50008212560: 901 words / 382.7s of voice" },
   "af_heart": { wps: 2.59, source: "teaser 50252179769: 1,686 words / 651.7s of voice" },
+  // Single sample (main, 2026-12-22): countdown 50930706040, 1,355 caption words over 812.1s of
+  // speech with zero gaps. Re-measure on its next run and update this row - one run is a starting
+  // point, not a calibration.
+  "af_nicole": { wps: 1.67, source: "countdown 50930706040: 1,355 words / 812.1s (single sample, re-measure)" },
 };
+
+// The lowest rate anyone has actually observed. An unmeasured voice is sized at THIS, not at a family
+// baseline (main, 2026-12-22): af_nicole had no row, inherited 2.64, spoke at 1.67, and produced a
+// 13.5-minute video that every gate passed. Bias the unknown toward short - a short script is rescued
+// by the extension and costs a few words; a too-long one costs the run.
+export const PESSIMISTIC_WPS = Math.min(...Object.values(MEASURED_VOICE_WPS).map((v) => v.wps));
 
 export function measuredNarrationRate(voice = null) {
   return (voice && MEASURED_VOICE_WPS[voice]) || null;
@@ -24,18 +34,17 @@ export function measuredNarrationRate(voice = null) {
 
 export function masterWordBudget(voice = null, { wordsPerSecond: explicitRate } = {}) {
   const measured = measuredNarrationRate(voice);
+  // Unmeasured voice: size at the pessimistic end of what has been observed, never at a baseline.
   const wordsPerSecond = Number.isFinite(explicitRate) && explicitRate > 0
     ? explicitRate
     : measured
       ? measured.wps
-      : KOKORO_BASELINE_WPS;
+      : PESSIMISTIC_WPS;
   const rateSource = Number.isFinite(explicitRate) && explicitRate > 0
     ? "caller-supplied measured rate"
     : measured
-    ? `measured ${measured.source}`
-    : !voice || voice.startsWith("piper:")
-      ? "provisional Kokoro baseline, narrator not yet calibrated"
-      : "Kokoro family baseline 49191794620";
+      ? `measured ${measured.source}`
+      : `UNMEASURED VOICE - sized at the lowest observed rate (${PESSIMISTIC_WPS} words/s), not a family baseline`;
   return {
     targetSeconds: MASTER_BUDGET_SECONDS,
     floorSeconds: MASTER_TARGET_SECONDS,
