@@ -416,6 +416,11 @@ const REPAIR_MAX_SCENE_WORDS = 60;
 // absolute cap too (main, 2026-12-22). Run 51063504237 died on the missing export before generating
 // a word, which is why import-graph.test.mjs now checks every named import in scripts/ statically.
 export const REPAIR_TARGET_MAX_WORDS = 55;
+// What the repair is FOR now (main, 2026-12-22). Run 51076262453 found 30 offending scenes, made
+// four batches of rewrites, and every single one came back no better than what it replaced. The
+// repair cannot lift a 17-word scene to 24 with this model, so it is no longer asked to: it fires on
+// repeats, repeated openings and genuinely degenerate fragments, and the length lever is gone.
+export const REPAIR_DEGENERATE_WORDS = 12;
 const REPAIR_OPENING_WORDS = 4;
 const REPAIR_PHRASE_WORDS = 6;
 
