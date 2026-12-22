@@ -406,7 +406,10 @@ export function perSceneWordTarget(targetWords, sceneCount = SCRIPT_MIN_SCENES, 
 const REPAIR_SCENES_PER_CALL = 8;
 const REPAIR_MAX_CALLS = 4;
 const REPAIR_MAX_SCENE_WORDS = 60;
-const REPAIR_TARGET_MAX_WORDS = 55;
+// Exported because generate-video.js builds the repair's band from the run's divisor and needs the
+// absolute cap too (main, 2026-12-22). Run 51063504237 died on the missing export before generating
+// a word, which is why import-graph.test.mjs now checks every named import in scripts/ statically.
+export const REPAIR_TARGET_MAX_WORDS = 55;
 const REPAIR_OPENING_WORDS = 4;
 const REPAIR_PHRASE_WORDS = 6;
 
