@@ -1,8 +1,8 @@
 {
   "channel": "1",
   "status": "failure",
-  "checkedAt": "2026-12-22T13:36:10.975Z",
-  "repositoryCommitSha": "587d9d4a6e8cdf85f65724a047ac3c0f12f92dba",
+  "checkedAt": "2026-12-22T14:13:20.130Z",
+  "repositoryCommitSha": "90b4748c0c38f913a5e2a4757bfc5fa4fcdf55eb",
   "captionTracks": {
     "videoId": "teAwoi3un0U",
     "engine": "argos-local",
@@ -56,7 +56,7 @@
     "week": null
   },
   "workflow": "HDL Daily YouTube Teaser",
-  "runId": "51067898871",
-  "runNumber": "509",
+  "runId": "51076262453",
+  "runNumber": "510",
   "eventName": "workflow_dispatch"
 }
