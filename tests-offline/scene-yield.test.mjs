@@ -11,7 +11,6 @@ import {
   readYieldHistory,
   writeYieldHistory,
   SCENE_YIELD_SEED_WORDS,
-  SCENE_YIELD_FLOOR_WORDS,
   SCENE_YIELD_HISTORY_LIMIT,
 } from "../scripts/scene-yield.js";
 
@@ -27,8 +26,11 @@ test("the divisor is the lowest observed mean, not the average", () => {
   assert.equal(pessimisticYield([{ mean: 24.3 }, { mean: 31.1 }, { mean: 28 }]), 24.3);
 });
 
-test("the divisor is floored so a pathological run cannot blow the plan up", () => {
-  assert.equal(pessimisticYield([{ mean: 3 }]), SCENE_YIELD_FLOOR_WORDS);
+test("there is no floor under the divisor, only a guard against zero", () => {
+  // main, 2026-12-22: a floor of 20 was a hard stop at the bottom of the band's spiral. The guard
+  // against an absurd plan is a cap on the scene count, not a floor under the yield.
+  assert.equal(pessimisticYield([{ mean: 3 }]), 3);
+  assert.equal(pessimisticYield([{ mean: 0.4 }]), 1);
 });
 
 test("a run appends what the generator produced and keeps the recent window", () => {
