@@ -10,6 +10,10 @@ on:
         description: "Optional comma-separated voices; empty measures the whole rotation"
         required: false
         default: ""
+      production:
+        description: "Also measure words against finished runtime (scene-sized calls plus the per-scene pad)"
+        required: false
+        default: "true"
 permissions:
   contents: read
 jobs:
@@ -26,4 +30,5 @@ jobs:
       - name: Measure every voice on the fixed passage
         env:
           VOICES: ${{ inputs.voices }}
+          MEASURE_PRODUCTION: ${{ inputs.production }}
         run: node scripts/measure-voices.js
