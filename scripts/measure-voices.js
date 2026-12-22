@@ -189,10 +189,22 @@ export function predictEffectiveWps({ words, scenes, cleanWps, overheadSeconds }
   return words / predictSeconds({ words, scenes, cleanWps, overheadSeconds });
 }
 
-async function measureOneCall(voice, text, dir, tag) {
+async function measureOneCall(voice, text, dir, tag, attempts = 4) {
   const out = path.join(dir, `${voice}-${tag}.wav`);
-  await synthesizeVoice(text, out, voice);
-  return { seconds: await probeDuration(out), words: wordCount(text) };
+  // Kokoro occasionally returns numerically blown-up samples for the same text (voice.js guards it
+  // with assertSaneSamples and this is the documented nondeterministic case). A measurement job must
+  // not fail because one call rolled badly, so retry the call itself rather than the whole voice.
+  let lastErr;
+  for (let i = 1; i <= attempts; i++) {
+    try {
+      await synthesizeVoice(text, out, voice);
+      return { seconds: await probeDuration(out), words: wordCount(text), attempts: i };
+    } catch (err) {
+      lastErr = err;
+      console.warn(`measureOneCall ${voice}/${tag}: attempt ${i}/${attempts} failed: ${err.message}`);
+    }
+  }
+  throw lastErr;
 }
 
 // The two-call model measurement for one voice: one long passage, one short passage, each a single
