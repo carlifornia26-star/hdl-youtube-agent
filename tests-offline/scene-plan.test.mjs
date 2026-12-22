@@ -64,3 +64,21 @@ test("a repair that errors stops the run instead of being swallowed", () => {
   assert.match(src, /throw new Error\(`Script quality repair errored: \$\{e\.message\}`\)/);
   assert.doesNotMatch(src, /Script quality repair failed \(non-fatal, script unchanged\)/);
 });
+
+test("the repair is a repeat and degenerate-line fixer, not a length lever", () => {
+  // Run 51076262453: 30 length offenders, four batches, 30 rewrites refused as no better. The
+  // repair no longer fires on scenes that are merely under the plan average (main, 2026-12-22).
+  const src = readFileSync(new URL("../scripts/generate-video.js", import.meta.url), "utf8");
+  assert.match(src, /minWords: REPAIR_DEGENERATE_WORDS/);
+  assert.doesNotMatch(src, /minWords: repairTargetWords/);
+  assert.match(src, /Script quality repair scope: repeats, repeated openings/);
+});
+
+test("the regenerated closing line cannot introduce a repeat", () => {
+  // The final gate refused run 51076262453 because the closing regeneration rewrote the last scene
+  // into a sentence scene 44 had already spoken. The candidate is now judged before it is kept.
+  const src = readFileSync(new URL("../scripts/generate-video.js", import.meta.url), "utf8");
+  assert.match(src, /const candidate = built\.map\(\(s, i\) => \(i === lastIdx \? \{ \.\.\.s, line: regen\.line \} : s\)\);/);
+  assert.match(src, /if \(repeatedSpokenSentences\(candidate\)\.length > finalRepeats\.length\) \{/);
+  assert.match(src, /Keeping the original closing scene\./);
+});
