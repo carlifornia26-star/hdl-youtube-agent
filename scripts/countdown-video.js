@@ -142,6 +142,28 @@ export function countdownWordBand(showsCount = COUNTDOWN_SHOWS, perShow = requir
   };
 }
 
+// Can this voice carry a fixed-show-count countdown inside its own seconds budget? (main, 2026-12-22)
+// The format's per-role minimums sum to a word floor it cannot go below; the voice's measured rate
+// turns the seconds budget into a word ceiling it must not go above. When the floor is above the
+// ceiling the format cannot be satisfied in that voice at all - af_nicole at 1.67 words/s gets 856
+// words for 500s against a 1,270-word format minimum. Nothing here lowers the floor to fit a voice:
+// it reports the contradiction so the caller refuses the run, and the fix is to derive the entry
+// count from the budget (main, 2026-12-22) rather than to keep forcing ten shows.
+export function formatFitsVoice({ runtimeBudget, maxTotalWords, showsCount = COUNTDOWN_SHOWS }) {
+  const band = countdownWordBand(showsCount);
+  const wordsPerSecond = runtimeBudget?.wordsPerSecond || NARRATION_WORDS_PER_SECOND;
+  return {
+    fits: band.min <= maxTotalWords,
+    showsCount,
+    minWords: band.min,
+    maxWords: band.max,
+    ceilingWords: maxTotalWords,
+    wordsPerSecond,
+    floorSeconds: band.min / wordsPerSecond,
+    ceilingSeconds: maxTotalWords / wordsPerSecond,
+  };
+}
+
 // The expansion trigger, derived for the scene count actually in hand rather than a flat 900.
 export function countdownMinWordsForScenes(sceneCount) {
   if (!Number.isFinite(sceneCount) || sceneCount < 2) return 900;
@@ -778,6 +800,19 @@ async function main() {
   // Derived per run from this voice's target. The old static floor let a slow voice keep a fast
   // voice's word allowance, which is exactly how a 13-minute master passed a word-based ceiling.
   const maxTotalWords = Math.ceil(runtimeBudget.targetWords * 1.025);
+  // A voice the fixed ten-show format cannot fit does not run (main, 2026-12-22). This sits before
+  // research, clip fetching and every AI call, so a mismatched voice costs nothing and no video is
+  // built that is structurally wrong. A night with no countdown is the better outcome.
+  const formatFit = formatFitsVoice({ runtimeBudget, maxTotalWords });
+  if (!formatFit.fits) {
+    throw new Error(
+      `A fixed ${formatFit.showsCount}-show countdown needs at least ${formatFit.minWords} words to fill its per-role minimums, ` +
+        `but ${rotationRun.voice} at ${runtimeBudget.wordsPerSecond} words/s gets a ${formatFit.ceilingWords}-word ceiling for ` +
+        `${TARGET_MIN_SECONDS}s of speech (about ${Math.round(formatFit.ceilingSeconds)}s at that rate) - the format cannot fit this voice. ` +
+        `Refusing before research, clips or any AI call. Deriving the entry count from the budget is the fix (main, 2026-12-22); ` +
+        `until it lands, this voice stays out of the countdown rotation.`
+    );
+  }
   const monthName = now.toLocaleString("en-US", { month: "long", timeZone: "UTC" });
   const year = now.getUTCFullYear();
   await fs.mkdir(BUILD_DIR, { recursive: true });
