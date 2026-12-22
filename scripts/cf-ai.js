@@ -487,7 +487,44 @@ export async function repairScriptQuality(scenes, { minWords = MIN_SCENE_WORDS, 
   const capped = offenders.slice(0, maxScenes);
   const prompt = buildSceneRepairPrompt(scenes, capped, { minWords, priorLines, topic });
   const ask = requestScenes || ((p, count) => requestSceneScript(p, count, count, topupMaxTokens(count), priorLines, "never", SCRIPT_MODEL));
-  const replacements = await ask(prompt, capped.length);
+  // One retry with a stricter instruction (main, 2026-12-22). The repair call failed on run
+  // 50930706040 with "Unterminated string in JSON at position 18374" - the model ran past the token
+  // cap mid-string - and the script went un-repaired for the rest of the run with only a note in the
+  // log. A retry costs one bounded call and is the difference between a repaired script and none.
+  // If the retry also fails the caller is told (failed), so the run reports it as a failure rather
+  // than a footnote.
+  let replacements;
+  let firstError = null;
+  try {
+    replacements = await ask(prompt, capped.length);
+  } catch (err) {
+    firstError = err;
+    console.warn(`Script quality repair: first attempt failed (${String(err.message).slice(0, 200)}) - retrying once with a stricter instruction.`);
+    const strictPrompt =
+      prompt +
+      "\n\nIMPORTANT: reply with ONE JSON object and nothing else - no prose before or after, no markdown fences. " +
+      "Close every string and every brace before you run out of room: if you are near the limit, write shorter sentences rather than leaving a string open.";
+    try {
+      replacements = await ask(strictPrompt, capped.length);
+    } catch (err2) {
+      console.error(
+        `SCRIPT REPAIR FAILED: both attempts failed. First: ${String(firstError.message).slice(0, 200)} | Second: ${String(err2.message).slice(0, 200)}. ` +
+          `The script goes forward un-repaired; this is a run-reported failure, not a note.`
+      );
+      return {
+        scenes,
+        offenders: capped,
+        accepted: 0,
+        rejected: 0,
+        skipped: offenders.length - capped.length,
+        before,
+        after: before,
+        repeatsBefore,
+        repeatsAfter: repeatsBefore,
+        failed: String(err2.message).slice(0, 300),
+      };
+    }
+  }
   const merged = mergeRepairedScenes(scenes, capped, replacements, { minWords });
   return {
     scenes: merged.scenes,
@@ -499,6 +536,7 @@ export async function repairScriptQuality(scenes, { minWords = MIN_SCENE_WORDS, 
     after: sceneWordStats(merged.scenes),
     repeatsBefore,
     repeatsAfter: countRepetition(merged.scenes, priorLines),
+    failed: null,
   };
 }
 
