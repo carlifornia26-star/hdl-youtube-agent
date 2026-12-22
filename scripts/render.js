@@ -101,7 +101,9 @@ export async function assertVideoQuality(filePath, { source = false, orientation
   const w = orientation === "vertical" ? 1080 : orientation === "landscape" ? 1920 : null;
   const h = orientation === "vertical" ? 1920 : orientation === "landscape" ? 1080 : null;
   if (w ? (v.width < w || v.height < h) : (Math.min(v.width,v.height) < 1080 || Math.max(v.width,v.height) < 1920)) throw new Error(`Video quality gate: ${filePath} insufficient source/output dimensions (got ${v.width}x${v.height}, source=${source}, orientation=${orientation})`);
-  console.log(JSON.stringify({qualityGate:"1080p60",filePath,source,width:v.width,height:v.height,fps,nominal}));
+  // The evidence line (main, 2026-12-22): dimensions and BOTH frame-rate fields, tagged with the run
+  // that produced it, so a gate claim can be checked against a specific run rather than remembered.
+  console.log(JSON.stringify({qualityGate:"1080p60",runId:process.env.GITHUB_RUN_ID||null,filePath,source,width:v.width,height:v.height,fps,nominal,repaired:false}));
   return v;
 }
 
@@ -117,14 +119,14 @@ export async function ensureOutputQuality(filePath, { orientation = null } = {})
     await assertVideoQuality(filePath, { orientation });
     return filePath;
   } catch (firstError) {
-    console.warn(JSON.stringify({finalOutputRepair:true,filePath,reason:firstError.message}));
+    console.warn(JSON.stringify({finalOutputRepair:true,runId:process.env.GITHUB_RUN_ID||null,filePath,reason:firstError.message}));
     const tmpPath = filePath.replace(/(\.[^./]+)$/, "-fpsrepair$1");
     try {
       await run("ffmpeg", ["-y", "-i", filePath, "-map", "0:v", "-map", "0:a?", "-r", String(OUTPUT_FPS), "-fps_mode", "cfr", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-c:a", "copy", tmpPath]);
       await fs.rename(tmpPath, filePath);
     } finally { await fs.rm(tmpPath, { force: true }); }
     await assertVideoQuality(filePath, { orientation });
-    console.log(JSON.stringify({finalOutputRepair:"recovered",filePath}));
+    console.log(JSON.stringify({finalOutputRepair:"recovered",runId:process.env.GITHUB_RUN_ID||null,filePath,repaired:true}));
     return filePath;
   }
 }
