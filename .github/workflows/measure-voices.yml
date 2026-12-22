@@ -1,0 +1,29 @@
+name: Measure Kokoro voice rates (no publishing)
+# Narrates one fixed passage in every voice of the rotation and prints words-per-second per voice.
+# Local Kokoro on CPU: no API quota, no model call, no upload, no repository state written. The rows
+# are pasted into MEASURED_VOICE_WPS in scripts/runtime-budget.js by hand, with this run's id as the
+# source, so the table stays auditable (main, 2026-12-22).
+on:
+  workflow_dispatch:
+    inputs:
+      voices:
+        description: "Optional comma-separated voices; empty measures the whole rotation"
+        required: false
+        default: ""
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Measure every voice on the fixed passage
+        env:
+          VOICES: ${{ inputs.voices }}
+        run: node scripts/measure-voices.js
