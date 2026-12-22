@@ -28,7 +28,14 @@ on:
     # no longer the goal (the goal is a fixed UTC publish time, matching a competitor who
     # publishes at a fixed UTC time year-round), so that whole DST mechanism is removed below —
     # one plain UTC cron per channel is now sufficient.
-    - cron: "0 2 * * *"   # Teaser slot A - 02:00 UTC, rotating channel (English, public)
+    # 2026-12-23 (main): the teaser runs AFTER the day's countdown, not before it. The Workers AI
+    # allowance is account-wide and resets 00:00 UTC, so a 02:00Z teaser spent the fresh pool and the
+    # 18:00Z countdown then found nothing: run 51189431978 died at its first model call with 0
+    # neurons of its own spent. The countdown is the product and its slot is fixed, so the teaser
+    # moved to 22:20Z, after the countdown lands (20:50Z-21:45Z), and the guard below holds it there.
+    # The video still waits at private with publishAt 16:00Z, so it is ready a day early rather than
+    # late.
+    - cron: "20 22 * * *"   # Teaser slot A - 22:20 UTC, rotating channel (English, public), after the countdown
     # Monthly localized video test (main, 2026-12-20): the piper VOICES are covered daily by
     # .github/workflows/piper-smoke.yml, which costs no neurons and no video run, so this end-to-end
     # localized run is only needed monthly. First Sunday of the month, 04:00 UTC, channel 1, the
@@ -64,6 +71,15 @@ on:
       # rotation still exists, but only as a PRIVATE test run - pick "auto" for the day's rotation,
       # which the rotation hold in scripts/languages.js keeps private. "en" (the default, and what
       # every scheduled run gets) is the public English slot. The hold itself is unchanged.
+      # 2026-12-23 (main): the countdown owns the Workers AI allowance for its UTC day. A manual
+      # teaser dispatch is held until that day's countdown has finished; force bypasses the hold and
+      # is logged loudly, for the case where the countdown is known dead for the day.
+      force:
+        description: "Run even if today's countdown has not finished (spends the pool the countdown needs)"
+        required: false
+        default: "false"
+        type: choice
+        options: ["false", "true"]
       language:
         description: "Narration language: en = public English slot; auto = the day's rotation (PRIVATE test run)"
         required: false
@@ -77,6 +93,7 @@ concurrency:
 
 permissions:
   contents: write
+  actions: read   # the countdown-ordering guard below reads this repo's workflow runs
 
 jobs:
   build-and-upload:
@@ -85,6 +102,45 @@ jobs:
     timeout-minutes: 120
 
     steps:
+      # Ordering rule (main, 2026-12-23): the countdown is the product and its Workers AI allowance
+      # is account-wide and daily. The teaser does not start until the countdown for this UTC day has
+      # finished, whatever the outcome. If it has not, the teaser skips the day rather than spending
+      # the pool the countdown needs. A manual run can force past this, and the log says so.
+      - name: Wait for today's countdown (Workers AI ordering)
+        id: countdown_gate
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORCE: ${{ github.event.inputs.force || 'false' }}
+        run: |
+          set -euo pipefail
+          DAY="$(date -u +%Y-%m-%d)"
+          if [ "$FORCE" = "true" ]; then
+            echo "::warning title=Countdown ordering bypassed::force=true on a manual dispatch - this run may starve today's countdown of Workers AI allowance."
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "Checking whether the $DAY (UTC) countdown has finished..."
+          BODY="$(curl -sS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/series-countdown.yml/runs?per_page=30")"
+          STATE="$(printf '%s' "$BODY" | jq -r --arg day "$DAY" '
+            [.workflow_runs[] | select(.created_at | startswith($day))]
+            | if length == 0 then "none"
+              elif any(.[]; .status == "completed") then "completed"
+              else "running" end')"
+          echo "Countdown state for $DAY: $STATE"
+          if [ "$STATE" != "completed" ]; then
+            echo "::notice title=Teaser skipped::today's countdown has not finished ($STATE). The countdown owns the Workers AI allowance for this UTC day; the teaser skips rather than spending it."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+
+      - name: Note the skip (no video will be generated)
+        if: steps.countdown_gate.outputs.skip == 'true'
+        run: |
+          echo "No teaser today: the countdown has not finished for this UTC day (see the gate above)."
+          echo "The generate/upload step is skipped; the remaining steps are bookkeeping only."
+
       - name: Checkout latest repository state
         uses: actions/checkout@v4
         with:
@@ -356,7 +412,7 @@ jobs:
           fi
 
       - name: Generate + upload today's video
-        if: steps.resolve.outputs.proceed == 'true'
+        if: steps.resolve.outputs.proceed == 'true' && steps.countdown_gate.outputs.skip != 'true'
         run: |
           set -euo pipefail
 
