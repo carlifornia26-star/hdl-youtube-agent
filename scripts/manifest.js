@@ -45,7 +45,10 @@ export async function loadRecentTitles(perChannel = 6) {
 }
 
 // entry: { video_id, short_video_id, book_slug, page_url, title, description,
-//          thumbnail_url, duration_seconds, published_at }
+//          thumbnail_url, duration_seconds, published_at, music_track, music_attribution }
+// music_track/music_attribution record WHICH track the video carries. used-music.json only knows a
+// title was used recently, not which video used it, so without these fields "what music is in that
+// video?" can only be answered by archaeology (main, 2026-12-22).
 export async function appendVideoEntry(entry) {
   const manifest = await loadManifest();
   manifest.videos.unshift(entry); // newest first — the site matches the FIRST hit per book page
