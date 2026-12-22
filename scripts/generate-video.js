@@ -9,7 +9,7 @@ import { runWorkersAi, generateScript, generateBonusScenes, topupScenesForRound,
 } from "./cf-ai.js";
 import { fetchStockClip, fetchUnsplashPhoto, unsplashAttributionLine } from "./assets.js";
 import { loadUsedClipIds, saveUsedClipIds } from "./scene-history.js";
-import { readYieldHistory, writeYieldHistory, pessimisticYield, recordYieldRun } from "./scene-yield.js";
+import { readYieldHistory, writeYieldHistory, pessimisticYield, recordYieldRun, SCENE_YIELD_FLOOR_WORDS } from "./scene-yield.js";
 import { synthesizeVoice, resolveRotationRun } from "./voice.js";
 import { assertSaneAudioFile } from "./audio-guard.js";
 import { ensurePiperVoiceForDay } from "./piper-setup.js";
