@@ -1,0 +1,16 @@
+[
+  {
+    "runId": "51067898871",
+    "recordedAt": "2026-12-22T13:28:32.306Z",
+    "scenes": 60,
+    "words": 1023,
+    "mean": 17.05,
+    "min": 12,
+    "postRepairScenes": 57,
+    "postRepairWords": 1075,
+    "postRepairMean": 18.859649122807017,
+    "finalScenes": 43,
+    "finalWords": 761,
+    "finalMean": 17.697674418604652
+  }
+]
