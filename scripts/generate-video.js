@@ -1294,11 +1294,25 @@ async function main() {
   // 2026-12-20). Run 50598269039 lost its slot at 470.1s against 480s with a correctly built
   // script; holding the last shot for the deficit keeps the invariant and the slot.
   let publishedSeconds = await probeDuration(finalMasterPath);
+  // A hold on the last shot may close a small gap; it may not manufacture a third of the runtime
+  // (main, 2026-12-22). Run 51013129000 published 480.3s where only 326.2s was content, because the
+  // extension added 154.07s of frozen frame to clear the floor. A shortfall that large means the
+  // script is wrong, and the right outcome is a failed run that says so - not a video that meets a
+  // floor by stopping. Cap: the smaller of 15s and 5% of the floor.
+  const MAX_EXTENSION_SECONDS = Math.min(15, TARGET_MIN_SECONDS * 0.05);
   if (publishedSeconds < TARGET_MIN_SECONDS) {
     const deficit = TARGET_MIN_SECONDS - publishedSeconds;
+    if (deficit > MAX_EXTENSION_SECONDS) {
+      throw new Error(
+        `Encoded master is ${publishedSeconds.toFixed(1)}s, ${deficit.toFixed(1)}s under the ${TARGET_MIN_SECONDS}s floor - ` +
+          `more than the ${MAX_EXTENSION_SECONDS.toFixed(1)}s a held last shot is allowed to cover. Refusing to publish: ` +
+          `a shortfall this large is a script that is too short, and holding a still frame for ${deficit.toFixed(0)}s would ` +
+          `meet the floor without making a video. Fix the script, not the runtime.`
+      );
+    }
     console.warn(
       `Encoded master is ${publishedSeconds.toFixed(1)}s, ${deficit.toFixed(3)}s under the ${TARGET_MIN_SECONDS}s floor - ` +
-        `holding the last shot and re-encoding instead of losing the slot.`
+        `holding the last shot for ${deficit.toFixed(1)}s (cap ${MAX_EXTENSION_SECONDS.toFixed(1)}s) and re-encoding.`
     );
     try {
       const extendedPath = path.join(BUILD_DIR, "final_mastered_extended.mp4");
