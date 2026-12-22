@@ -61,6 +61,23 @@ async function main() {
   }
   const totalWords = cues.reduce((n, c) => n + words(c.text), 0);
   const duration = cues[cues.length - 1].end;
+  // Speech against span (main, 2026-12-22): run 50930706040 encoded 812s from 1,342 words, which is
+  // far more runtime than the words need. If the caption track is contiguous the extra is inside the
+  // cues (padding between sentences); if there are gaps, the extra is silence between cues. This
+  // prints both so the cause is measured rather than guessed.
+  const speechSeconds = cues.reduce((n, c) => n + Math.max(0, c.end - c.start), 0);
+  const gaps = [];
+  for (let i = 1; i < cues.length; i++) {
+    const g = cues[i].start - cues[i - 1].end;
+    if (g > 0.05) gaps.push({ at: cues[i - 1].end, seconds: g });
+  }
+  const gapSeconds = gaps.reduce((n, g) => n + g.seconds, 0);
+  console.log(
+    `TRANSCRIPT speechSeconds=${speechSeconds.toFixed(1)} spanSeconds=${duration.toFixed(1)} ` +
+      `gapSeconds=${gapSeconds.toFixed(1)} nonSpeechPercent=${(((duration - speechSeconds) / duration) * 100).toFixed(1)}`
+  );
+  const biggest = gaps.sort((a, b) => b.seconds - a.seconds).slice(0, 8);
+  for (const g of biggest) console.log(`GAP at ${g.at.toFixed(1)}s lasts ${g.seconds.toFixed(2)}s`);
   console.log(`TRANSCRIPT totalWords=${totalWords} speechSeconds=${duration.toFixed(1)} wpm=${((totalWords / duration) * 60).toFixed(1)} cues=${cues.length}`);
 
   // Sections: split where the gap between cues exceeds GAP_SECONDS. Proxy for scene boundaries.
