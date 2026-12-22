@@ -900,6 +900,7 @@ async function main() {
   // starts publishing for real instead of holding private, BOTH gates come off - otherwise the
   // translated channels would get systematically thinner scripts than the English ones and nobody
   // would notice for months. Remove both conditions together, never just one.
+  let scriptRepairFailure = null;
   if (!rotationRequiresPrivate(rotationRun)) {
     try {
       const quality = await repairScriptQuality(scenes, {
@@ -907,7 +908,12 @@ async function main() {
         maxScenes: SCRIPT_REPAIR_MAX_SCENES,
         topic: `${monthName} ${year} series countdown`,
       });
-      if (quality.accepted) {
+      if (quality.failed) {
+        // A repair that could not run at all is a run-reported failure (main, 2026-12-22), not a note:
+        // the script ships un-repaired and the manifest entry says so.
+        scriptRepairFailure = quality.failed;
+        console.error(`SCRIPT REPAIR FAILED (countdown script unchanged): ${quality.failed}`);
+      } else if (quality.accepted) {
         scenes = quality.scenes;
         console.log(
           `Script quality repair: rewrote ${quality.accepted}/${quality.offenders.length} offending scene(s); ` +
@@ -1284,6 +1290,7 @@ async function main() {
     // Which track the video actually carries, recorded at publish time (main, 2026-12-22). The music
     // history file only knows that a title was used recently, not which video used it, which made
     // "what music is in that video?" unanswerable after the fact.
+    script_repair_failed: scriptRepairFailure,
     music_track: musicTrack?.title || null,
     music_attribution: musicTrack ? attributionLine(musicTrack) : null,
   });
