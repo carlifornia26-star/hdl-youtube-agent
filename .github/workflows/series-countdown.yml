@@ -113,6 +113,12 @@ jobs:
           echo "Repository SHA: $(git rev-parse HEAD)"
           node scripts/countdown-video.js
         env:
+          # PINNED for one run (main, 2026-12-22): the 22 Dec rotation lands on af_nicole, whose
+          # production rate we only learned from the 812s countdown it produced, and the rest of the
+          # table is still being reconciled against finished-runtime measurements. af_heart is the
+          # one voice whose production rate we trust, so it narrates tonight and the rotation resumes
+          # when the table is rebuilt. The run log says the narrator was pinned and why.
+          KOKORO_VOICE: af_heart
           CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
