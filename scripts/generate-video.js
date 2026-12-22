@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { pickTodaysBook, pickTodaysBookForChannel } from "./catalog.js";
 import { runWorkersAi, generateScript, generateBonusScenes, topupScenesForRound, generateTrendExplainer, translateMeta, translateCaptionsLocal, VIDEO_LANGS, pickTodaysFormat, sanitizeScenePauses, generateCuriosityTitle, generateNumberTitle, pickTitleStyleIndex, pickTodaysStoryMode, shiftStoryMode, getTodaysGroundingItems, getTodaysEvidenceItem, lintUnsupportedClaims, regenerateClosingLine, sceneWordStats, wordCount, logAiUsageSummary, normalizeSpokenSentence, repairRepeatedSentences, repairScriptQuality, MIN_SCENE_WORDS, SCRIPT_REPAIR_MAX_SCENES, REPAIR_TARGET_MAX_WORDS,
+  REPAIR_DEGENERATE_WORDS,
   assertScenePlanFits,
   deriveSceneCount,
 } from "./cf-ai.js";
@@ -715,17 +716,17 @@ async function main() {
     // words a scene and then measuring the result against 45 is the same contradiction as the
     // prompt's false arithmetic: it flags nearly every scene, rewrites up to the cap, inflates the
     // words, and hands the ceiling a bloated script to cut down. One number governs the run.
-    // The repair's length target is the average the plan implies, total words over scene count, since
-    // the prompt no longer states a per-scene band (main, 2026-12-22). One number, taken from the plan.
-    const repairTargetWords = Math.max(1, scenePlan.perScene);
-    const repairMaxWords = Math.max(repairTargetWords, Math.min(REPAIR_TARGET_MAX_WORDS, repairTargetWords + 10));
+    // The repair is a repeat and degenerate-line fixer, not a length lever (main, 2026-12-22). Run
+    // 51076262453 spent four batches on 30 length offenders and every rewrite came back no better
+    // than what it replaced, so the length rule now fires only on a genuinely degenerate fragment and
+    // the batches are not spent chasing the model's word count.
     console.log(
-      `Script quality repair target: ${repairTargetWords}-${repairMaxWords} words/scene (the run's ${sceneYieldWords}-word divisor); ` +
-        `${MIN_SCENE_WORDS} is now only the degenerate-scene floor, not the aim`
+      `Script quality repair scope: repeats, repeated openings, and scenes under ${REPAIR_DEGENERATE_WORDS} words; ` +
+        `no length lifting (the plan asks ${scenePlan.perScene} words a scene and the repair cannot deliver it)`
     );
     const repair = await repairScriptQuality(scenes, {
-      minWords: repairTargetWords,
-      maxWords: repairMaxWords,
+      minWords: REPAIR_DEGENERATE_WORDS,
+      maxWords: REPAIR_TARGET_MAX_WORDS,
       maxScenes: SCRIPT_REPAIR_MAX_SCENES,
       topic: book.angle,
     });
@@ -1272,10 +1273,21 @@ async function main() {
         console.warn("Closing line regeneration: voice synthesis failed, keeping the scene captions-only:", e.message);
         duration = Math.min(MAX_SCENE_SECONDS, Math.max(MIN_SCENE_SECONDS, regen.line.split(/\s+/).length / 2.3 + PADDING_SECONDS));
       }
-      const rebuilt = await buildScene({ clipPath: scene.clipPath, duration, text: regen.line, outPath, voicePath: usableVoicePath, captionStyle: captionStyleForScene(captionStyle, lastIdx) });
-      built[lastIdx] = { ...scene, line: regen.line, duration, outPath: rebuilt.outPath, voicePath: usableVoicePath };
-      totalSeconds = built.reduce((a, b) => a + b.duration, 0);
-      finalRepeats = repeatedSpokenSentences(built); // the full gate re-judges the edited scene
+      // The regenerated closing line must not introduce a repeat the pre-build repair never saw:
+      // run 51076262453 was refused at the final gate because this step rewrote the last scene into
+      // a sentence scene 44 already spoke (main, 2026-12-22). Judge the candidate first; if it is
+      // worse than what is already there, keep the original closing line.
+      const candidate = built.map((s, i) => (i === lastIdx ? { ...s, line: regen.line } : s));
+      if (repeatedSpokenSentences(candidate).length > finalRepeats.length) {
+        console.warn(
+          `Closing line regeneration refused: the new line repeats a sentence already spoken ("${regen.line.slice(0, 90)}"). Keeping the original closing scene.`
+        );
+      } else {
+        const rebuilt = await buildScene({ clipPath: scene.clipPath, duration, text: regen.line, outPath, voicePath: usableVoicePath, captionStyle: captionStyleForScene(captionStyle, lastIdx) });
+        built[lastIdx] = { ...scene, line: regen.line, duration, outPath: rebuilt.outPath, voicePath: usableVoicePath };
+        totalSeconds = built.reduce((a, b) => a + b.duration, 0);
+        finalRepeats = repeatedSpokenSentences(built); // the full gate re-judges the edited scene
+      }
     }
   }
   if (finalRepeats.length) {
