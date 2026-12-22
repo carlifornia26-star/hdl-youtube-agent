@@ -9,6 +9,7 @@ import { runWorkersAi, generateScript, generateBonusScenes, topupScenesForRound,
 } from "./cf-ai.js";
 import { fetchStockClip, fetchUnsplashPhoto, unsplashAttributionLine } from "./assets.js";
 import { loadUsedClipIds, saveUsedClipIds } from "./scene-history.js";
+import { readYieldHistory, writeYieldHistory, pessimisticYield, recordYieldRun } from "./scene-yield.js";
 import { synthesizeVoice, resolveRotationRun } from "./voice.js";
 import { assertSaneAudioFile } from "./audio-guard.js";
 import { ensurePiperVoiceForDay } from "./piper-setup.js";
@@ -531,6 +532,20 @@ async function main() {
   const runtimeBudget = masterWordBudget(narratorVoice);
   console.log(`Today's narrator voice: ${narratorVoice}`);
 
+  // Scene yield history (main, 2026-12-22). The generator writes about 24 words a scene when asked
+  // for 40-55, so the scene count is derived from the LOWEST per-run mean actually observed rather
+  // than a nominal 50. Undershoot fails the run; overshoot is trimmed by the speech ceiling, so the
+  // plan aims high on purpose. Every run appends what the generator produced, so the divisor drifts
+  // with the model instead of being hardcoded blind.
+  const yieldHistoryFile = "scene-yield-history.json";
+  const yieldHistory = await readYieldHistory(yieldHistoryFile);
+  const sceneYieldWords = pessimisticYield(yieldHistory);
+  console.log(
+    `Scene yield: divisor ${sceneYieldWords} words/scene, pessimistic of ${yieldHistory.length} recorded run(s)` +
+      `${yieldHistory.length ? ` (means ${yieldHistory.map((r) => Number(r.mean).toFixed(1)).join(", ")})` : " (none yet, using the seed)"}` +
+      ` - scene count is derived from the budget with this divisor, not a nominal 50`
+  );
+
   // Same per-channel-offset rotation pattern as pickTodaysBook — see FORMAT_POOL in cf-ai.js.
   // Directly targets "every video is shaped the same way" (the core inauthentic-content risk):
   // content already varies daily via the book; this makes the script's structural shape vary too.
@@ -593,23 +608,31 @@ async function main() {
   // not - 36 scenes at 45 words is 1,620 words, 633s at the measured rate, over the 620s ceiling -
   // and the run produced a script that split the difference instead of stopping. A configuration
   // error should stop the run with the numbers, not produce a video.
-  assertScenePlanFits({
-    scenes: deriveSceneCount(runtimeBudget.targetWords),
+  const scenePlan = assertScenePlanFits({
+    scenes: deriveSceneCount(runtimeBudget.targetWords, sceneYieldWords),
+    yieldWords: sceneYieldWords,
     wordsPerSecond: runtimeBudget.wordsPerSecond,
     ceilingSeconds: TEASER_CEILING_SECONDS,
   });
-  const rawScenes = await generateScript(book, format, Number(CHANNEL_ID) - 1, trend, storyMode, [], runtimeBudget);
+  console.log(
+    `Scene plan: ${deriveSceneCount(runtimeBudget.targetWords, sceneYieldWords)} scenes at the ${scenePlan.yieldWords}-word yield is ${scenePlan.plannedWords} words, ` +
+      `about ${scenePlan.plannedSeconds.toFixed(0)}s of speech at ${runtimeBudget.wordsPerSecond} words/s (ceiling ${TEASER_CEILING_SECONDS}s); ` +
+      `if every scene hit the ${MIN_SCENE_WORDS}-word floor instead it would be ${scenePlan.floorWords} words, ${scenePlan.floorSeconds.toFixed(0)}s`
+  );
+  const rawScenes = await generateScript(book, format, Number(CHANNEL_ID) - 1, trend, storyMode, [], runtimeBudget, sceneYieldWords);
   // Deterministic text-level fix for the "skip this don't" run-on-pause issue — see
   // sanitizeNarrationPauses in cf-ai.js. Applied here (not inside generateScript) so it also
   // catches anything a future prompt change might introduce, without relying on the model.
   let scenes = sanitizeScenePauses(rawScenes);
   console.log(`Generated ${scenes.length} scenes`);
-  // H1 observability: record the ACTUAL word counts the model wrote vs the 40-55/scene
-  // the prompt instructs. Logging only - no behavior change.
+  // H1 observability: record the ACTUAL word counts the model wrote, which is also the yield the
+  // next run's scene count is derived from.
+  let generatorWordStats = null;
   {
     const ws = sceneWordStats(scenes);
+    generatorWordStats = ws;
     console.log(
-      `Script word stats (main script): scenes=${ws.scenes} totalWords=${ws.totalWords} mean=${ws.mean.toFixed(1)} median=${ws.median} min=${ws.min} max=${ws.max} words/scene (prompt instructs 40-55)`
+      `Script word stats (main script): scenes=${ws.scenes} totalWords=${ws.totalWords} mean=${ws.mean.toFixed(1)} median=${ws.median} min=${ws.min} max=${ws.max} words/scene (generator yield; the count was derived from a ${sceneYieldWords}-word divisor)`
     );
   }
 
@@ -660,7 +683,7 @@ async function main() {
       // Flags-aware revision (2026-11-10): pass the exact rejected sentences into the
       // revision prompt so the model knows what failed. Same single revision pass, same
       // quota, lint re-checks the result unchanged.
-      const revised = sanitizeScenePauses(await generateScript(book, format, Number(CHANNEL_ID) - 1, trend, storyMode, claimFlags.map((f) => f.fullSentence || f.sentence), runtimeBudget));
+      const revised = sanitizeScenePauses(await generateScript(book, format, Number(CHANNEL_ID) - 1, trend, storyMode, claimFlags.map((f) => f.fullSentence || f.sentence), runtimeBudget, sceneYieldWords));
       const revisedFlags = lintUnsupportedClaims(revised, todaysGrounding);
       if (revisedFlags.length < claimFlags.length) {
         console.warn(`Claims lint: revision improved (${claimFlags.length} -> ${revisedFlags.length}) — using the revised script.`);
@@ -924,6 +947,28 @@ async function main() {
     console.log(
       `Script word stats (final pre-build): scenes=${ws.scenes} totalWords=${ws.totalWords} mean=${ws.mean.toFixed(1)} median=${ws.median} min=${ws.min} max=${ws.max} words/scene`
     );
+    // Carry this run's observed yield forward (main, 2026-12-22): what the GENERATOR produced is the
+    // yield, so the record keeps the pre-repair mean and minimum alongside the final numbers. The
+    // next run's divisor is the lowest mean in this file. Written even when the run later refuses to
+    // publish - a short run is exactly the evidence the divisor needs.
+    if (generatorWordStats) {
+      const nextHistory = recordYieldRun(yieldHistory, {
+        runId: process.env.GITHUB_RUN_ID || null,
+        recordedAt: new Date().toISOString(),
+        scenes: generatorWordStats.scenes,
+        words: generatorWordStats.totalWords,
+        mean: generatorWordStats.mean,
+        min: generatorWordStats.min,
+        finalScenes: ws.scenes,
+        finalWords: ws.totalWords,
+        finalMean: ws.mean,
+      });
+      await writeYieldHistory(yieldHistoryFile, nextHistory);
+      console.log(
+        `Scene yield recorded: generator mean ${generatorWordStats.mean.toFixed(1)} min ${generatorWordStats.min}, final mean ${ws.mean.toFixed(1)}; ` +
+          `divisor for the next run ${pessimisticYield(nextHistory)} words/scene from ${nextHistory.length} run(s)`
+      );
+    }
   }
 
   // 2a-hook) Hook restatement check (main, 2026-12-21): run 50762100996 opened twice on the same
