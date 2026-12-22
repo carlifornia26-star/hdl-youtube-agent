@@ -1,6 +1,39 @@
 {
   "videos": [
     {
+      "video_id": "teAwoi3un0U",
+      "short_video_id": "-TL2weTJ3Q4",
+      "book_slug": "bitcoin-standard",
+      "page_url": "https://highdefinitionlearning.pages.dev/bitcoin-standard-pure-mathematics",
+      "title": "Bitcoin Finance Meets Gcash",
+      "description": "Curious about Bitcoin & digital finance? Bitcoin Standard breaks it down.",
+      "thumbnail_url": "https://i.ytimg.com/vi/teAwoi3un0U/maxresdefault.jpg",
+      "thumbnail_variant": "A",
+      "thumbnail_bw": false,
+      "trend_term": "Gcash",
+      "trend_in_title": true,
+      "news_headline": "Don't make these holiday planning mistakes – 4 hacks powered by GCash",
+      "script_format": "cold-open",
+      "caption_style": "punchy-duo",
+      "story_mode": "case-study",
+      "evidence": {
+        "type": "stat",
+        "source": "Bitcoin protocol design",
+        "label": "VERIFIED FACT",
+        "url": null,
+        "alsoUrl": null
+      },
+      "claims_flagged": 0,
+      "duration_seconds": 326,
+      "script_repair_failed": null,
+      "music_track": "Deep Relaxation",
+      "music_attribution": "Music: \"Deep Relaxation\" by Kevin MacLeod (incompetech.com) — licensed under Creative Commons: By Attribution 4.0 (creativecommons.org/licenses/by/4.0/)",
+      "duration_target_met": true,
+      "published_runtime_seconds": 480,
+      "topup_enabled": false,
+      "published_at": "2026-12-22T16:00:00Z"
+    },
+    {
       "video_id": "TXwLG7qMRqg",
       "short_video_id": "aqTHXlo-njY",
       "book_slug": "bitcoin-standard",
@@ -1093,5 +1126,5 @@
       "published_at": "2026-08-30T07:07:27.919Z"
     }
   ],
-  "updated_at": "2026-12-07T18:32:04.562Z"
+  "updated_at": "2026-12-22T09:24:03.152Z"
 }

@@ -1,6 +1,12 @@
 {
   "picks": [
     {
+      "date": "2026-12-22",
+      "channel": "2",
+      "term": "Gcash",
+      "headline": null
+    },
+    {
       "date": "2026-12-20",
       "channel": "1",
       "term": "Electricity",
@@ -473,13 +479,7 @@
       "channel": "1",
       "term": "Hang Seng Index",
       "headline": null
-    },
-    {
-      "date": "2026-10-22",
-      "channel": "4",
-      "term": "Black Friday 2026",
-      "headline": null
     }
   ],
-  "updated_at": "2026-12-20T09:57:01.610Z"
+  "updated_at": "2026-12-22T08:43:40.151Z"
 }
