@@ -558,7 +558,11 @@ export function countScriptRepetition(scenes, priorLines = []) {
 
 // One bounded repair round. Skips the model call entirely when the script is already clean; a
 // failure propagates to the caller, which keeps the original script (non-fatal by design).
-export async function repairScriptQuality(scenes, { minWords = MIN_SCENE_WORDS, maxScenes = SCRIPT_REPAIR_MAX_SCENES, priorLines = [], topic = "", requestScenes = null } = {}) {
+// minWords is the RUN'S TARGET, not an absolute floor (main, 2026-12-22). The generator is asked
+// for the divisor and the repair now measures against the same divisor, so one number governs the
+// run instead of three that disagree. MIN_SCENE_WORDS survives only as the degenerate-scene floor
+// in findScriptQualityOffenders' default; a run that passes a divisor overrides it deliberately.
+export async function repairScriptQuality(scenes, { minWords = MIN_SCENE_WORDS, maxWords = REPAIR_TARGET_MAX_WORDS, maxScenes = SCRIPT_REPAIR_MAX_SCENES, priorLines = [], topic = "", requestScenes = null } = {}) {
   const before = sceneWordStats(scenes || []);
   const offenders = findScriptQualityOffenders(scenes, { minWords, priorLines });
   const repeatsBefore = countRepetition(scenes || [], priorLines);
@@ -566,7 +570,7 @@ export async function repairScriptQuality(scenes, { minWords = MIN_SCENE_WORDS, 
     return { scenes, offenders: [], accepted: 0, rejected: 0, skipped: 0, before, after: before, repeatsBefore, repeatsAfter: repeatsBefore };
   }
   const capped = offenders.slice(0, maxScenes);
-  const prompt = buildSceneRepairPrompt(scenes, capped, { minWords, priorLines, topic });
+  const prompt = buildSceneRepairPrompt(scenes, capped, { minWords, maxWords, priorLines, topic });
   const ask = requestScenes || ((p, count) => requestSceneScript(p, count, count, topupMaxTokens(count), priorLines, "never", SCRIPT_MODEL));
   // One retry with a stricter instruction (main, 2026-12-22). The repair call failed on run
   // 50930706040 with "Unterminated string in JSON at position 18374" - the model ran past the token
@@ -584,7 +588,7 @@ export async function repairScriptQuality(scenes, { minWords = MIN_SCENE_WORDS, 
   let firstError = null;
   try {
     for (const [b, batch] of batches.slice(0, REPAIR_MAX_CALLS).entries()) {
-      const batchPrompt = buildSceneRepairPrompt(scenes, batch, { minWords, maxWords: REPAIR_TARGET_MAX_WORDS, priorLines, topic });
+      const batchPrompt = buildSceneRepairPrompt(scenes, batch, { minWords, maxWords, priorLines, topic });
       if (batches.length > 1) console.log(`Script quality repair: batch ${b + 1}/${Math.min(batches.length, REPAIR_MAX_CALLS)} (${batch.length} scene(s))`);
       const got = await ask(batchPrompt, batch.length);
       if (!Array.isArray(got)) throw new Error(`batch ${b + 1} returned no scene array`);
@@ -597,7 +601,7 @@ export async function repairScriptQuality(scenes, { minWords = MIN_SCENE_WORDS, 
     firstError = err;
     console.warn(`Script quality repair: a batch failed (${String(err.message).slice(0, 200)}) - retrying that run once with a stricter instruction.`);
     const strictPrompt =
-      buildSceneRepairPrompt(scenes, capped.slice(0, REPAIR_SCENES_PER_CALL), { minWords, maxWords: REPAIR_TARGET_MAX_WORDS, priorLines, topic }) +
+      buildSceneRepairPrompt(scenes, capped.slice(0, REPAIR_SCENES_PER_CALL), { minWords, maxWords, priorLines, topic }) +
       "\n\nIMPORTANT: reply with ONE JSON object and nothing else - no prose before or after, no markdown fences. " +
       "Close every string and every brace before you run out of room: if you are near the limit, write shorter sentences rather than leaving a string open.";
     try {
