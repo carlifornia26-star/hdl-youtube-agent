@@ -1,9 +1,12 @@
 import { applyHookCheck } from "./hook-check.js";
-import { MASTER_TARGET_SECONDS as TARGET_MIN_SECONDS, masterWordBudget, logUsableWordBudget, applySpeechCeiling } from "./runtime-budget.js";
+import { MASTER_TARGET_SECONDS as TARGET_MIN_SECONDS, masterWordBudget, logUsableWordBudget, applySpeechCeiling, TEASER_CEILING_SECONDS } from "./runtime-budget.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { pickTodaysBook, pickTodaysBookForChannel } from "./catalog.js";
-import { runWorkersAi, generateScript, generateBonusScenes, topupScenesForRound, generateTrendExplainer, translateMeta, translateCaptionsLocal, VIDEO_LANGS, pickTodaysFormat, sanitizeScenePauses, generateCuriosityTitle, generateNumberTitle, pickTitleStyleIndex, pickTodaysStoryMode, shiftStoryMode, getTodaysGroundingItems, getTodaysEvidenceItem, lintUnsupportedClaims, regenerateClosingLine, sceneWordStats, wordCount, logAiUsageSummary, normalizeSpokenSentence, repairRepeatedSentences, repairScriptQuality, MIN_SCENE_WORDS, SCRIPT_REPAIR_MAX_SCENES } from "./cf-ai.js";
+import { runWorkersAi, generateScript, generateBonusScenes, topupScenesForRound, generateTrendExplainer, translateMeta, translateCaptionsLocal, VIDEO_LANGS, pickTodaysFormat, sanitizeScenePauses, generateCuriosityTitle, generateNumberTitle, pickTitleStyleIndex, pickTodaysStoryMode, shiftStoryMode, getTodaysGroundingItems, getTodaysEvidenceItem, lintUnsupportedClaims, regenerateClosingLine, sceneWordStats, wordCount, logAiUsageSummary, normalizeSpokenSentence, repairRepeatedSentences, repairScriptQuality, MIN_SCENE_WORDS, SCRIPT_REPAIR_MAX_SCENES,
+  assertScenePlanFits,
+  deriveSceneCount,
+} from "./cf-ai.js";
 import { fetchStockClip, fetchUnsplashPhoto, unsplashAttributionLine } from "./assets.js";
 import { loadUsedClipIds, saveUsedClipIds } from "./scene-history.js";
 import { synthesizeVoice, resolveRotationRun } from "./voice.js";
@@ -585,6 +588,16 @@ async function main() {
   } catch (e) {
     console.warn("Trend selection failed, continuing without a trend tie-in:", e.message);
   }
+  // Pre-flight before a single word is generated (main, 2026-12-22): the scene count and the
+  // per-scene floor have to fit inside the speech ceiling for the voice in use. On 22 Dec they did
+  // not - 36 scenes at 45 words is 1,620 words, 633s at the measured rate, over the 620s ceiling -
+  // and the run produced a script that split the difference instead of stopping. A configuration
+  // error should stop the run with the numbers, not produce a video.
+  assertScenePlanFits({
+    scenes: deriveSceneCount(runtimeBudget.targetWords),
+    wordsPerSecond: runtimeBudget.wordsPerSecond,
+    ceilingSeconds: TEASER_CEILING_SECONDS,
+  });
   const rawScenes = await generateScript(book, format, Number(CHANNEL_ID) - 1, trend, storyMode, [], runtimeBudget);
   // Deterministic text-level fix for the "skip this don't" run-on-pause issue — see
   // sanitizeNarrationPauses in cf-ai.js. Applied here (not inside generateScript) so it also
