@@ -45,15 +45,21 @@ async function main() {
       console.log(`CHANNEL_CREDS=${label} ${id}: already private and unscheduled - nothing to do`);
       continue;
     }
-    // Omit publishAt deliberately: that is what clears the schedule. Every other field is carried
-    // over so the update does not silently reset embedding, licensing or the audience declaration.
+    // Clearing the schedule: omitting publishAt does NOT do it (run 50946819097 and again 51044124053 -
+    // the update returns success and the schedule stays). The documented way is to set it to null, so
+    // this sends an explicit null. HOLD_UNTIL is the fallback for a video whose schedule still will
+    // not clear: pushing publishAt far into the future at least stops it publishing today, and it is
+    // reversible, which an accidental publish is not.
+    const holdUntil = String(process.env.HOLD_UNTIL || "").trim();
     const status = {
       privacyStatus: "private",
       embeddable: st.embeddable ?? true,
       license: st.license ?? "youtube",
       publicStatsViewable: st.publicStatsViewable ?? true,
       selfDeclaredMadeForKids: st.selfDeclaredMadeForKids ?? false,
+      publishAt: holdUntil || null,
     };
+    if (holdUntil) console.log(`CHANNEL_CREDS=${label} ${id}: HOLD_UNTIL=${holdUntil} - pushing the schedule out instead of clearing it`);
     await youtube.videos.update({ part: ["status"], requestBody: { id, status } });
 
     const after = await youtube.videos.list({ part: ["status"], id: [id] });
