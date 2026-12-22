@@ -9,7 +9,7 @@ import { runWorkersAi, generateScript, generateBonusScenes, topupScenesForRound,
 } from "./cf-ai.js";
 import { fetchStockClip, fetchUnsplashPhoto, unsplashAttributionLine } from "./assets.js";
 import { loadUsedClipIds, saveUsedClipIds } from "./scene-history.js";
-import { readYieldHistory, writeYieldHistory, pessimisticYield, recordYieldRun, SCENE_YIELD_FLOOR_WORDS } from "./scene-yield.js";
+import { readYieldHistory, writeYieldHistory, pessimisticYield, recordYieldRun } from "./scene-yield.js";
 import { synthesizeVoice, resolveRotationRun } from "./voice.js";
 import { assertSaneAudioFile } from "./audio-guard.js";
 import { ensurePiperVoiceForDay } from "./piper-setup.js";
@@ -614,6 +614,7 @@ async function main() {
     wordsPerSecond: runtimeBudget.wordsPerSecond,
     ceilingSeconds: TEASER_CEILING_SECONDS,
   });
+  scenePlan.perScene = Math.max(1, Math.round(scenePlan.plannedWords / deriveSceneCount(runtimeBudget.targetWords, sceneYieldWords)));
   console.log(
     `Scene plan: ${deriveSceneCount(runtimeBudget.targetWords, sceneYieldWords)} scenes at the ${scenePlan.yieldWords}-word yield is ${scenePlan.plannedWords} words, ` +
       `about ${scenePlan.plannedSeconds.toFixed(0)}s of speech at ${runtimeBudget.wordsPerSecond} words/s (ceiling ${TEASER_CEILING_SECONDS}s); ` +
@@ -714,7 +715,9 @@ async function main() {
     // words a scene and then measuring the result against 45 is the same contradiction as the
     // prompt's false arithmetic: it flags nearly every scene, rewrites up to the cap, inflates the
     // words, and hands the ceiling a bloated script to cut down. One number governs the run.
-    const repairTargetWords = Math.max(SCENE_YIELD_FLOOR_WORDS, sceneYieldWords);
+    // The repair's length target is the average the plan implies, total words over scene count, since
+    // the prompt no longer states a per-scene band (main, 2026-12-22). One number, taken from the plan.
+    const repairTargetWords = Math.max(1, scenePlan.perScene);
     const repairMaxWords = Math.max(repairTargetWords, Math.min(REPAIR_TARGET_MAX_WORDS, repairTargetWords + 10));
     console.log(
       `Script quality repair target: ${repairTargetWords}-${repairMaxWords} words/scene (the run's ${sceneYieldWords}-word divisor); ` +
@@ -758,7 +761,11 @@ async function main() {
       );
     }
   } catch (e) {
-    console.warn("Script quality repair failed (non-fatal, script unchanged):", e.message);
+    // A repair that throws used to be swallowed here, and run 51067898871 then reported numbers for
+    // a script that had never been repaired (main, 2026-12-22). A run whose repair failed cannot be
+    // read, so it stops and says why at the top of its own log.
+    console.error(`SCRIPT REPAIR ERRORED - refusing to continue with an un-repaired script: ${e.message}`);
+    throw new Error(`Script quality repair errored: ${e.message}`);
   }
   // Two yields are recorded, not one (main, 2026-12-22): what the GENERATOR produced before any
   // repair, and what the script became after it. The first is the only evidence of whether the
