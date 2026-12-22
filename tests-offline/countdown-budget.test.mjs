@@ -6,14 +6,18 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { MASTER_TARGET_SECONDS } from "../scripts/runtime-budget.js";
+import { COUNTDOWN_MAX_TOTAL_WORDS, COUNTDOWN_TARGET_WORDS } from "../scripts/countdown-video.js";
 
 const SRC = readFileSync(new URL("../scripts/countdown-video.js", import.meta.url), "utf8");
 // Measured on this pipeline: teaser run 49191794620, 883 words over 334.3s of voice (Kokoro).
 const MEASURED_WORDS_PER_SECOND = 883 / 334.3;
 
+// The cap is derived arithmetic now, not a literal, so read the value from the module itself.
 const constant = (name) => {
+  const imported = { COUNTDOWN_MAX_TOTAL_WORDS, COUNTDOWN_TARGET_WORDS }[name];
+  if (Number.isFinite(imported)) return imported;
   const m = SRC.match(new RegExp(`${name} = (\\d+)`));
-  assert.ok(m, `${name} must be a numeric literal`);
+  assert.ok(m, `${name} must be a numeric literal or an imported constant`);
   return Number(m[1]);
 };
 
@@ -27,7 +31,11 @@ test("the cap can reach the floor at the measured narration rate", () => {
   );
   assert.ok(cap - wordsNeeded < 0.1 * wordsNeeded, `cap ${cap} should sit close above ${wordsNeeded.toFixed(0)}, not wildly over`);
   // and say it in the source, so the next change to either number has to re-do the arithmetic
-  assert.match(SRC, /480 \* 2\.64 = 1,267|2\.64/, "the derivation must be stated where the cap lives");
+  assert.match(
+    SRC,
+    /480 \* 2\.56 =\s*\n?\s*1,229|2\.56/,
+    "the derivation must be stated where the cap lives, at the countdown's own measured rate"
+  );
 });
 
 test("the short-script check is a top-up trigger, never a refusal", () => {
