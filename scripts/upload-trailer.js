@@ -13,6 +13,11 @@
 //      (default false).
 import fs from "node:fs";
 import { google } from "googleapis";
+// The same fail-closed format check the teaser and countdown paths run through uploadVideo
+// (main, 2026-12-22). This path used to call videos.insert with no probe at all, which is how a
+// 30 fps master could publish against the owner's standing rule of 1080p at 60 fps or above
+// (2026-11-25). One implementation, imported rather than re-written, so the two cannot drift.
+import { ensureOutputQuality } from "./render.js";
 
 function requireEnv(name) {
   const v = process.env[name];
@@ -34,6 +39,13 @@ async function main() {
 
   const size = fs.statSync(videoPath).size;
   console.log(`UPLOAD file=${videoPath} bytes=${size}`);
+
+  // Fail closed, before any remote call: the file that ships must measure 1080p at 60 fps or above.
+  // ensureOutputQuality re-encodes the video stream once to exact CFR 60 if the probe is short and
+  // re-probes; if it still fails, it throws and nothing is uploaded. The 480-second duration gate
+  // is deliberately NOT applied here - a trailer is legitimately short (main, 2026-12-22).
+  const orientation = process.env.ORIENTATION === "vertical" ? "vertical" : process.env.ORIENTATION === "landscape" ? "landscape" : null;
+  await ensureOutputQuality(videoPath, { orientation });
   console.log(`UPLOAD title=${JSON.stringify(title)} privacy=${privacy} category=${categoryId}`);
 
   const oauth2 = new google.auth.OAuth2(process.env.YT_CLIENT_ID, process.env.YT_CLIENT_SECRET);
