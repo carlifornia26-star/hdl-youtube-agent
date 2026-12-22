@@ -74,7 +74,7 @@ async function main() {
     const wps = short.words / short.seconds;
     rows.push({ voice, seconds: short.seconds, wps });
     console.log(
-      `ROW ${voice}\twords=${short.words}\tseconds=${short.seconds.toFixed(2)}\twps=${wps.toFixed(3)}\tattempts=${short.attempts}\tgenerated_in=${((Date.now() - started) / 1000).toFixed(1)}s`
+      `ROW ${voice}\twords=${short.words}\tseconds=${short.seconds.toFixed(2)}\twps=${wps.toFixed(3)}\tattempts=${short.attempts}\tpeak=${short.peak.toExponential(2)}\tgenerated_in=${((Date.now() - started) / 1000).toFixed(1)}s`
     );
   }
 
@@ -218,8 +218,13 @@ async function measureOneCall(voice, text, dir, tag, attempts = 4) {
         const a = Math.abs(samples[k]);
         if (a > peak) peak = a;
       }
-      if (!(seconds > 0) || peak > 4) throw new Error(`degenerate audio (peak=${peak.toExponential(2)}, seconds=${seconds})`);
-      return { seconds, words: wordCount(text), attempts: i };
+      if (!(seconds > 0)) throw new Error(`no audio produced (seconds=${seconds})`);
+      // A sample spike does not change the length, and length is the only thing this job measures.
+      // Kokoro produces such spikes for some voice/text pairs deterministically (af_nicole on the
+      // short passage: peak 1.7e10 every attempt, same duration every time), and voice.js refuses
+      // them in the pipeline for good reason - a render would publish the noise. Here it is recorded
+      // and reported, not fatal: a measurement that refuses to measure is no use to anyone.
+      return { seconds, words: wordCount(text), attempts: i, peak };
     } catch (err) {
       lastErr = err;
       console.warn(`measureOneCall ${voice}/${tag}: attempt ${i}/${attempts} failed: ${err.message}`);
