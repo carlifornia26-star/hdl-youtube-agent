@@ -37,17 +37,25 @@ async function main() {
       continue;
     }
     const sn = item.snippet || {};
-    const current = String(sn.description || "");
+    const raw = String(sn.description || "");
+    // Fix the glued sentence boundary while we are here (main, 2026-12-22): both trailer
+    // descriptions read "...cloud-palat.pages.devBuilt by HDL Group...", a URL with the next
+    // sentence run into it. That is a visible formatting error on a public post, so the script
+    // inserts a blank line before "Built by HDL Group" wherever a non-space character precedes it.
+    // Idempotent: text that already has whitespace there is left exactly as it is.
+    const current = raw.replace(/(\S)(Built by HDL Group)/g, "$1\n\n$2");
+    const spacingFixed = current !== raw;
+    if (spacingFixed) console.log(`CHANNEL_CREDS=${label} ${id}: inserting a blank line before "Built by HDL Group" (${raw.length} -> ${current.length} chars)`);
     const already = current.includes(credit);
     console.log(`CHANNEL_CREDS=${label} ${id}: title=${JSON.stringify(sn.title)} description_chars=${current.length} credit_present=${already}`);
-    if (already) {
-      console.log(`CHANNEL_CREDS=${label} ${id}: credit already present - nothing to write`);
+    if (already && !spacingFixed) {
+      console.log(`CHANNEL_CREDS=${label} ${id}: credit already present and spacing already correct - nothing to write`);
     } else if (write) {
       // Only the description changes. Everything else in the snippet is carried over verbatim: an
       // update that drops tags or the category would be a silent edit to the video's metadata.
       const snippet = {
         title: sn.title,
-        description: `${current.replace(/\s+$/, "")}\n\n${credit}`,
+        description: already ? current : `${current.replace(/\s+$/, "")}\n\n${credit}`,
         categoryId: sn.categoryId,
       };
       if (sn.tags) snippet.tags = sn.tags;
