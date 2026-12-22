@@ -2204,6 +2204,10 @@ async function main() {
       evidence: evidenceInfo, // { type, source, label } of the on-screen evidence card, or null
       claims_flagged: claimFlags.length, // claims-lint result at ship time (see lint step above)
       duration_seconds: Math.round(totalSeconds),
+      // The track this video actually carries (main, 2026-12-22). See the same field in
+      // countdown-video.js: the history file records usage, not attribution.
+      music_track: musicTrack?.title || null,
+      music_attribution: musicTrack ? attributionLine(musicTrack) : null,
       duration_target_met: publishedSeconds >= TARGET_MIN_SECONDS,
       published_runtime_seconds: Math.round(publishedSeconds),
       topup_enabled: TOPUP_ENABLED,
