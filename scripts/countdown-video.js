@@ -463,6 +463,9 @@ export const COUNTDOWN_CEILING_SECONDS = 620;
 // measurement with its sample, not inherited from another path. The 1.65 outlier (run 50930706040,
 // 812s from 1,342 words) is deliberately NOT what the budget is sized to - sizing every run for the
 // worst case would put normal runs under the floor. The outlier is what the seconds ceiling is for.
+// 2.56 is the MEDIAN across those runs, and it is no longer used to size a script: each voice is
+// sized from its own measured rate and an unmeasured voice from the pessimistic end. 1,280 is the
+// target a median-rate voice gets, kept as the documented reference point and the test's anchor.
 export const COUNTDOWN_WORDS_PER_SECOND = 2.56;
 export const COUNTDOWN_TARGET_WORDS = Math.ceil(COUNTDOWN_BUDGET_SECONDS * COUNTDOWN_WORDS_PER_SECOND); // 1,280
 // The clamp's ceiling, derived from the same figure: the target plus 2.5% of room, never a separate
@@ -767,10 +770,14 @@ async function main() {
   if (!rotationRun.voice) throw new Error(`No narration voice for ${rotationRun.language}; no upload.`);
   console.log(`Rotation run: ${rotationRun.utcDate} UTC, day language ${rotationRun.language}, narrator ${rotationRun.voice}, private hold ${rotationRequiresPrivate(rotationRun)}`);
   await ensurePiperVoiceForDay({ language: rotationRun.language });
-  // The countdown sizes its script from its own measured rate (see COUNTDOWN_WORDS_PER_SECOND), not
-  // from whatever the teaser's voice table says about this voice.
-  const runtimeBudget = masterWordBudget(rotationRun.voice, { wordsPerSecond: COUNTDOWN_WORDS_PER_SECOND });
-  const maxTotalWords = Math.max(COUNTDOWN_MAX_TOTAL_WORDS, Math.ceil(runtimeBudget.targetWords * 1.025));
+  // Sized from the measured rate for THIS voice, not from a family baseline: af_nicole speaks at
+  // 1.67 words/s and a 1,280-word script in that voice runs to 13 minutes (run 50930706040). An
+  // unmeasured voice is sized at the lowest observed rate (runtime-budget.js), so the unknown case
+  // lands short rather than long.
+  const runtimeBudget = masterWordBudget(rotationRun.voice);
+  // Derived per run from this voice's target. The old static floor let a slow voice keep a fast
+  // voice's word allowance, which is exactly how a 13-minute master passed a word-based ceiling.
+  const maxTotalWords = Math.ceil(runtimeBudget.targetWords * 1.025);
   const monthName = now.toLocaleString("en-US", { month: "long", timeZone: "UTC" });
   const year = now.getUTCFullYear();
   await fs.mkdir(BUILD_DIR, { recursive: true });
