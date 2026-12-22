@@ -1,6 +1,17 @@
 {
   "videos": [
     {
+      "video_id": "JWH4gIeVMT4",
+      "short_video_id": null,
+      "book_slug": "series-countdown",
+      "page_url": null,
+      "title": "Top 10 Best Series of 2026 So Far (December Update)",
+      "description": "Top 10 Best Series of 2026 So Far (December Update) - a faceless countdown built from current public data.\n\n#10 Furious - Hulu (rating 7.3)\n#9 Treasure Island - MGM+ (rating 6.5)\n#8 CIA - CBS (rating 6.4)\n#7 War - HBO (rating 6.3)\n#6 The Witness - Netflix (rating 6.2)\n#5 A Tale Of Two Cities - MGM+ (rating 6)\n#4 Falling - Channel 4 (rating 5.9)\n#3 Fightland - STARZ (rating 4)\n#2 Paramount - Tencent QQ\n#1 In the City - Bravo\n\nRankings and metadata verified against Wikipedia and TVMaze on 2026-12-",
+      "thumbnail_url": null,
+      "duration_seconds": 812,
+      "published_at": "2026-12-22T16:00:00Z"
+    },
+    {
       "video_id": "5fdOkFm3hf8",
       "short_video_id": null,
       "book_slug": "series-countdown",
@@ -1208,5 +1219,5 @@
       "published_at": "2026-08-30T06:33:49.681Z"
     }
   ],
-  "updated_at": "2026-12-14T07:51:00.574Z"
+  "updated_at": "2026-12-22T00:52:08.603Z"
 }
