@@ -52,7 +52,7 @@ import {
   captionStyleForScene,
   extendMasterToSeconds,
 } from "./render.js";
-import { fetchBackgroundMusic } from "./music.js";
+import { fetchBackgroundMusic, attributionLine } from "./music.js";
 import { loadUsedMusicTitles, saveUsedMusicTitles } from "./music-history.js";
 import { loadUsedClipIds, saveUsedClipIds } from "./scene-history.js";
 import { exceedsVoicelessThreshold } from "./voiceless-gate.js";
@@ -1281,6 +1281,11 @@ async function main() {
     thumbnail_url: null,
     duration_seconds: Math.round(totalSeconds),
     published_at: confirmedPublishAt,
+    // Which track the video actually carries, recorded at publish time (main, 2026-12-22). The music
+    // history file only knows that a title was used recently, not which video used it, which made
+    // "what music is in that video?" unanswerable after the fact.
+    music_track: musicTrack?.title || null,
+    music_attribution: musicTrack ? attributionLine(musicTrack) : null,
   });
   state.usedSeries.push(...shows.map((s) => s.name));
   state.lastFormatIds.push(format.id);
