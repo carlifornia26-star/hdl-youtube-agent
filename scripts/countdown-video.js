@@ -790,6 +790,14 @@ async function main() {
   const now = new Date();
   const rotationRun = resolveRotationRun(now, Number(CHANNEL_ID) - 1);
   if (!rotationRun.voice) throw new Error(`No narration voice for ${rotationRun.language}; no upload.`);
+  // A pinned voice is an explicit override of the daily rotation, not a rotation failure: say so in
+  // the log so the next person reading it does not go looking for a broken picker (main, 2026-12-22).
+  if (process.env.KOKORO_VOICE) {
+    console.log(
+      `Narrator PINNED to ${rotationRun.voice} by KOKORO_VOICE - the daily rotation is overridden for this run. ` +
+        `The pin is a deliberate one-run override, not a rotation failure.`
+    );
+  }
   console.log(`Rotation run: ${rotationRun.utcDate} UTC, day language ${rotationRun.language}, narrator ${rotationRun.voice}, private hold ${rotationRequiresPrivate(rotationRun)}`);
   await ensurePiperVoiceForDay({ language: rotationRun.language });
   // Sized from the measured rate for THIS voice, not from a family baseline: af_nicole speaks at
