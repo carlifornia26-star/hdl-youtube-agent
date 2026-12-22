@@ -12,9 +12,10 @@
 // appends to, and it drifts with the model instead of being hardcoded blind.
 import fs from "node:fs/promises";
 
-// Never divide by less than this. A pathological run that wrote two words a scene must not plan
-// two hundred scenes; below the floor the divisor stops moving and the run is shaped by the budget.
-export const SCENE_YIELD_FLOOR_WORDS = 20;
+// No floor on the divisor any more (main, 2026-12-22). A floor of 20 was a hard stop at the bottom
+// of the spiral the band created, and 77 scenes is not a broken plan, it is what the required words
+// actually are at 17 words a scene. The guard against an absurd plan is a cap on the scene COUNT
+// (SCRIPT_SCENE_PLAN_MAX in cf-ai.js), not a floor under the yield.
 export const SCENE_YIELD_HISTORY_LIMIT = 20;
 // Seed used only until a history exists: run 51047054642's pre-repair mean (24.3), the lowest the
 // generator has been observed to produce. The first run after this change is not blind.
@@ -43,7 +44,7 @@ export function pessimisticYield(history) {
     .map((r) => Number(r && r.mean))
     .filter((n) => Number.isFinite(n) && n > 0);
   if (!means.length) return SCENE_YIELD_SEED_WORDS;
-  return Math.max(SCENE_YIELD_FLOOR_WORDS, Math.min(...means));
+  return Math.max(1, Math.min(...means));
 }
 
 // What each run records: what the GENERATOR produced (before the repair rescues it) is the yield;
