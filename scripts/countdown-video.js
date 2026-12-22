@@ -34,6 +34,7 @@ import {
 } from "./cf-ai.js";
 import { fetchStockClip, fetchUnsplashPhoto, unsplashAttributionLine } from "./assets.js";
 import { synthesizeVoice, resolveRotationRun } from "./voice.js";
+import { assertSaneAudioFile } from "./audio-guard.js";
 import { ensurePiperVoiceForDay } from "./piper-setup.js";
 import { rotationRequiresPrivate } from "./languages.js";
 import {
@@ -991,6 +992,12 @@ async function main() {
       console.warn(`Voice synthesis failed for scene ${index}, falling back to captions-only:`, e.message);
       const words = wordCount(scene.line);
       duration = Math.min(MAX_SCENE_SECONDS, Math.max(MIN_SCENE_SECONDS, words / 2.3 + PADDING_SECONDS));
+    }
+    // Refuse degenerate narration before it reaches a rendered scene (main, 2026-12-22). Deliberately
+    // OUTSIDE the try above: the catch there is the captions-only fallback for a synthesis failure,
+    // and a guard failure must fail the run rather than quietly become a silent scene.
+    if (usableVoicePath) {
+      await assertSaneAudioFile(usableVoicePath, { label: "scene narration", voice: narratorVoice, scene: index });
     }
     const sceneCaptionStyle = captionStyleForScene(captionStyle, index);
     const builtScene = await buildScene({ clipPath, duration, text: scene.line, outPath, voicePath: usableVoicePath, captionStyle: sceneCaptionStyle });
