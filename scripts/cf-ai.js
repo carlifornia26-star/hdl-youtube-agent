@@ -347,6 +347,14 @@ export function perSceneWordTarget(targetWords, sceneCount = SCRIPT_MIN_SCENES) 
   const count = Math.max(1, Number(sceneCount) || 1);
   return Math.max(MIN_SCENE_WORDS, Math.ceil((Number(targetWords) || 0) / count));
 }
+// The repair's ceiling on a rewritten scene (main, 2026-12-22). The prompt used to ask for
+// "at least 45 words: 4-6 full sentences", which is 60-90 words - the instruction contradicted its
+// own floor and run 51013129000 came back with a mean of 81 words a scene, nearly double the floor.
+// The merge now enforces this ceiling as well as the floor.
+const REPAIR_SCENES_PER_CALL = 8;
+const REPAIR_MAX_CALLS = 4;
+const REPAIR_MAX_SCENE_WORDS = 60;
+const REPAIR_TARGET_MAX_WORDS = 55;
 const REPAIR_OPENING_WORDS = 4;
 const REPAIR_PHRASE_WORDS = 6;
 
@@ -414,7 +422,7 @@ export function findScriptQualityOffenders(scenes, { minWords = MIN_SCENE_WORDS,
 // Pure: the rewrite prompt. One replacement per listed scene, same order, same point, same kind of
 // on-screen visual - the model is not asked to invent new material, only to say the same thing
 // properly. Kept free of the book title and the CTA, which live in the untouched closing scene.
-export function buildSceneRepairPrompt(scenes, offenders, { minWords = MIN_SCENE_WORDS, priorLines = [], topic = "this book's angle" } = {}) {
+export function buildSceneRepairPrompt(scenes, offenders, { minWords = MIN_SCENE_WORDS, maxWords = REPAIR_TARGET_MAX_WORDS, priorLines = [], topic = "this book's angle" } = {}) {
   const covered = priorLines.length
     ? `\n\nALREADY SPOKEN earlier in this video - never reuse these openings, phrases or points:\n${priorLines
         .slice(0, 60)
@@ -428,7 +436,7 @@ export function buildSceneRepairPrompt(scenes, offenders, { minWords = MIN_SCENE
 
 Strict rules:
 - Keep each scene's point and its place in the argument. Do not introduce new topics, and do not reorder anything.
-- Each replacement line MUST be at least ${minWords} words: 4-6 full sentences, written to be spoken aloud in a natural, punchy voice. Count your words - a 25-word line fails this task.
+- Each replacement line MUST be between ${minWords} and ${maxWords} words, written to be spoken aloud in a natural, punchy voice. Count the words in each line: under ${minWords} fails this task, and over ${maxWords} fails it too. Do not pad to reach the range - say one thing well.
 - Every replacement must open with different words from every other scene in the script, and must not reuse any phrase of ${REPAIR_PHRASE_WORDS} or more words that already appears in the script.${covered}
 - No call to action, no website, no buy/read-now language, no urgency phrases - those belong only in the video's closing scene, which you are not rewriting.
 - No new numbers, statistics, studies, dates or named sources. Say what is well established in plain general terms.
@@ -443,30 +451,51 @@ ${items}`;
 // Pure: map the rewrites back by position, keeping only those that actually improve the line
 // (reaching the minimum, or at least longer than what was there). Anything else is refused and the
 // original scene stays, so a bad rewrite can never shorten the script or drop a scene.
-export function mergeRepairedScenes(scenes, offenders, replacements, { minWords = MIN_SCENE_WORDS } = {}) {
+export function mergeRepairedScenes(scenes, offenders, replacements, { minWords = MIN_SCENE_WORDS, maxWords = REPAIR_MAX_SCENE_WORDS, priorLines = [] } = {}) {
   const out = (scenes || []).map((s) => ({ ...s }));
   let accepted = 0;
   let rejected = 0;
+  const rejectedFor = [];
+  // Repeat count is recomputed for each candidate against the script as it stands, so a rewrite can
+  // never be accepted if it makes the script repeat itself more than it already did (main,
+  // 2026-12-22). Run 51013129000 went from 409 repeats to 1,740 because the merge only checked a
+  // floor: 30 rewrites arrived at 81 words each and every one of them was taken.
+  let repeatsNow = countRepetition(out, priorLines);
   offenders.forEach((o, k) => {
     const rep = replacements?.[k];
     const oldScene = scenes?.[o.index];
     if (!rep || !String(rep.line || "").trim() || !oldScene) {
       rejected++;
+      rejectedFor.push(`scene ${o.index}: no replacement`);
       return;
     }
     const oldWords = repairWords(oldScene.line).length;
     const newWords = repairWords(rep.line).length;
     if (newWords < minWords && newWords <= oldWords) {
       rejected++;
+      rejectedFor.push(`scene ${o.index}: ${newWords} words, still under ${minWords}`);
+      return;
+    }
+    if (newWords > maxWords) {
+      rejected++;
+      rejectedFor.push(`scene ${o.index}: ${newWords} words, over the ${maxWords}-word ceiling`);
+      return;
+    }
+    const candidate = out.map((x, i) => (i === o.index ? { ...x, line: String(rep.line).trim() } : x));
+    const repeatsAfter = countRepetition(candidate, priorLines);
+    if (repeatsAfter > repeatsNow) {
+      rejected++;
+      rejectedFor.push(`scene ${o.index}: would raise repeats ${repeatsNow} -> ${repeatsAfter}`);
       return;
     }
     out[o.index] = {
       line: String(rep.line).trim(),
       visual: String(rep.visual || "").trim() || oldScene.visual || "",
     };
+    repeatsNow = repeatsAfter;
     accepted++;
   });
-  return { scenes: out, accepted, rejected };
+  return { scenes: out, accepted, rejected, rejectedFor };
 }
 
 // The same count the generator reports as "unresolved repeat(s)", exported so the repair can log
@@ -493,19 +522,35 @@ export async function repairScriptQuality(scenes, { minWords = MIN_SCENE_WORDS, 
   // log. A retry costs one bounded call and is the difference between a repaired script and none.
   // If the retry also fails the caller is told (failed), so the run reports it as a failure rather
   // than a footnote.
-  let replacements;
+  // Batched, not one shot (main, 2026-12-22). Thirty rewrites in a single call made the no-repeat
+  // instruction unenforceable - no model holds "do not reuse any 6-word phrase in the script" across
+  // 30 rewrites in one response, and run 51013129000 came back with 1,740 repeats. Eight scenes a
+  // call is a batch a model can actually hold, and four calls bound the cost.
+  const batches = [];
+  for (let i = 0; i < capped.length; i += REPAIR_SCENES_PER_CALL) batches.push(capped.slice(i, i + REPAIR_SCENES_PER_CALL));
+  const replacements = [];
   let firstError = null;
   try {
-    replacements = await ask(prompt, capped.length);
+    for (const [b, batch] of batches.slice(0, REPAIR_MAX_CALLS).entries()) {
+      const batchPrompt = buildSceneRepairPrompt(scenes, batch, { minWords, maxWords: REPAIR_TARGET_MAX_WORDS, priorLines, topic });
+      if (batches.length > 1) console.log(`Script quality repair: batch ${b + 1}/${Math.min(batches.length, REPAIR_MAX_CALLS)} (${batch.length} scene(s))`);
+      const got = await ask(batchPrompt, batch.length);
+      if (!Array.isArray(got)) throw new Error(`batch ${b + 1} returned no scene array`);
+      replacements.push(...got);
+    }
+    if (batches.length > REPAIR_MAX_CALLS) {
+      console.warn(`Script quality repair: ${batches.length - REPAIR_MAX_CALLS} batch(es) left unrepaired this run (cap ${REPAIR_MAX_CALLS} calls).`);
+    }
   } catch (err) {
     firstError = err;
-    console.warn(`Script quality repair: first attempt failed (${String(err.message).slice(0, 200)}) - retrying once with a stricter instruction.`);
+    console.warn(`Script quality repair: a batch failed (${String(err.message).slice(0, 200)}) - retrying that run once with a stricter instruction.`);
     const strictPrompt =
-      prompt +
+      buildSceneRepairPrompt(scenes, capped.slice(0, REPAIR_SCENES_PER_CALL), { minWords, maxWords: REPAIR_TARGET_MAX_WORDS, priorLines, topic }) +
       "\n\nIMPORTANT: reply with ONE JSON object and nothing else - no prose before or after, no markdown fences. " +
       "Close every string and every brace before you run out of room: if you are near the limit, write shorter sentences rather than leaving a string open.";
     try {
-      replacements = await ask(strictPrompt, capped.length);
+      replacements.length = 0;
+      replacements.push(...(await ask(strictPrompt, Math.min(capped.length, REPAIR_SCENES_PER_CALL))));
     } catch (err2) {
       console.error(
         `SCRIPT REPAIR FAILED: both attempts failed. First: ${String(firstError.message).slice(0, 200)} | Second: ${String(err2.message).slice(0, 200)}. ` +
@@ -525,7 +570,7 @@ export async function repairScriptQuality(scenes, { minWords = MIN_SCENE_WORDS, 
       };
     }
   }
-  const merged = mergeRepairedScenes(scenes, capped, replacements, { minWords });
+  const merged = mergeRepairedScenes(scenes, capped, replacements, { minWords, maxWords: REPAIR_MAX_SCENE_WORDS, priorLines });
   return {
     scenes: merged.scenes,
     offenders: capped,
