@@ -343,6 +343,35 @@ export const SCRIPT_REPAIR_MAX_SCENES = 30;
 // checkable instruction - run 50610071403 shipped 35 scenes at 25.6 words against a 1,470-word
 // budget and nothing in the prompt failed. A per-scene number is checkable: every scene is judged
 // on its own line, and scene count x per-scene target is the budget. Never below MIN_SCENE_WORDS.
+// The scene count is DERIVED from the budget, not fixed (main, 2026-12-22). A fixed 36 scenes at a
+// 45-word floor needs 1,620 words, which at the measured 2.56 words/s is 633s of speech - over the
+// 620s ceiling for every voice we have. The old prompt then asserted "36 scenes at 45 words is the
+// 835-word budget", which is false by 785 words, and the model split the difference at 34 words a
+// scene: under the floor, over the budget, and flagged as 30 of 30 offenders by the quality check.
+// Same class of bug as the countdown's fixed entry count.
+export const SCENE_WORDS_NOMINAL = 50;
+export const SCRIPT_MIN_SCENES_BAND = 12;
+export function deriveSceneCount(targetWords) {
+  const target = Number(targetWords) || 0;
+  const derived = Math.round(target / SCENE_WORDS_NOMINAL);
+  return Math.min(SCRIPT_MAX_SCENES, Math.max(SCRIPT_MIN_SCENES_BAND, derived));
+}
+
+// Pre-flight: the per-scene floor and the scene count must fit inside the speech ceiling for the
+// voice in use. If they cannot, the configuration is wrong and no script should be generated.
+export function assertScenePlanFits({ scenes, minSceneWords = MIN_SCENE_WORDS, wordsPerSecond, ceilingSeconds }) {
+  const plannedWords = scenes * minSceneWords;
+  const plannedSeconds = plannedWords / wordsPerSecond;
+  if (plannedSeconds > ceilingSeconds) {
+    throw new Error(
+      `Scene plan does not fit: ${scenes} scenes at a ${minSceneWords}-word minimum is ${plannedWords} words, ` +
+        `about ${plannedSeconds.toFixed(0)}s of speech at ${wordsPerSecond} words/s, over the ${ceilingSeconds}s ceiling. ` +
+        `Derive the scene count from the word budget instead of fixing it.`
+    );
+  }
+  return { plannedWords, plannedSeconds };
+}
+
 export function perSceneWordTarget(targetWords, sceneCount = SCRIPT_MIN_SCENES) {
   const count = Math.max(1, Number(sceneCount) || 1);
   return Math.max(MIN_SCENE_WORDS, Math.ceil((Number(targetWords) || 0) / count));
@@ -1567,7 +1596,11 @@ export async function generateScript(book, format = FORMAT_POOL[0], channelOffse
     ? `\n- STORY MODE RULE - today's storytelling mode is ${storyMode.label}: ${storyMode.block}.${genuineQuestion} This mode shapes the whole script's structure today; the per-scene rules below still apply inside that shape.`
     : "";
   // Per-scene word target derived from the budget and the minimum scene count (main, 2026-12-20).
-  const perSceneTarget = perSceneWordTarget(runtimeBudget.targetWords, SCRIPT_MIN_SCENES);
+  // Everything below is computed from this run's own budget and voice, so the prompt cannot assert
+  // arithmetic that is false for the numbers the run is actually using (main, 2026-12-22).
+  const sceneCount = deriveSceneCount(runtimeBudget.targetWords);
+  const sceneCountMax = Math.min(SCRIPT_MAX_SCENES, sceneCount + 6);
+  const perSceneTarget = perSceneWordTarget(runtimeBudget.targetWords, sceneCount);
   const prompt = `You are the Universal Master Narrator — a polymathic, warm, sharply engaging storyteller equally at home with a curious teenager and a skeptical adult, fluent across science, history, technology, culture, and everyday life. You blend real intellectual rigor with plain-spoken clarity, dry wit, and genuine emotional depth — never dry-lecture, never robotic.
 
 You are writing an ${runtimeBudget.targetSeconds / 60}-minute YouTube TEASER video script for the ebook "${book.title}" (topic: ${book.angle}), sold in English on Google Play Books via High Definition Learning Group.
@@ -1585,7 +1618,7 @@ Strict rules:
 - VOCABULARY VARIETY RULE — when the book's core subject is a single common noun (e.g. "pet," "AI," "Bitcoin"), do not default to that exact same word in nearly every scene — it reads as monotonous and repetitive even though it's technically on-topic. Rotate between the plain term, natural synonyms, more specific references (a named type, a concrete example), and pronouns where the meaning is already clear from context, the same way a human writer would vary their word choice across a 10-minute piece.
 - Do not use quotation marks of any kind inside a line's text — rephrase instead of quoting anything.
 - Mention the book's exact title, "${book.title}", exactly ONCE in the whole script — only in the final closing scene. Everywhere else, refer to it as "the book," "this guide," or similar. Do not say "High Definition Learning Group" anywhere except that same final scene.
-- Produce between ${SCRIPT_MIN_SCENES} and ${SCRIPT_MAX_SCENES} scenes — more, shorter scenes than a typical script, so the visuals cut more often. THIS IS A PER-SCENE WORD REQUIREMENT, NOT A TOTAL: every single scene's line must be at least ${perSceneTarget} words (4-6 full sentences), counted scene by scene. ${SCRIPT_MIN_SCENES} scenes at ${perSceneTarget} words is ${SCRIPT_MIN_SCENES * perSceneTarget} words, which is the ${runtimeBudget.targetWords}-word budget for a ${Math.round(runtimeBudget.targetSeconds / 60)}-minute video plus margin - so meeting the per-scene minimum IS meeting the budget. A scene under ${perSceneTarget} words is a failed scene and will be sent back to be rewritten, so count the words in each line before moving on. Do not count visuals, JSON, or any repeated or rephrased point toward any line's count. Add distinct, grounded examples rather than padding.
+- Produce between ${sceneCount} and ${sceneCountMax} scenes — more, shorter scenes than a typical script, so the visuals cut more often. THIS IS A PER-SCENE WORD REQUIREMENT, NOT A TOTAL: every single scene's line must be between ${perSceneTarget} and ${REPAIR_TARGET_MAX_WORDS} words, counted scene by scene. ${sceneCount} scenes at ${perSceneTarget} to ${REPAIR_TARGET_MAX_WORDS} words each is ${sceneCount * perSceneTarget} to ${sceneCount * REPAIR_TARGET_MAX_WORDS} words, against this video's ${runtimeBudget.targetWords}-word budget for ${runtimeBudget.targetSeconds}s of narration at ${runtimeBudget.wordsPerSecond} words/s - so staying inside the per-scene band keeps the whole script inside the budget. A scene under ${perSceneTarget} words is a failed scene and will be sent back to be rewritten, so count the words in each line before moving on. Do not count visuals, JSON, or any repeated or rephrased point toward any line's count. Add distinct, grounded examples rather than padding.
 - RETENTION RULE — no two scenes may start the same way or make the same point twice. Every single scene must open with a different sentence structure than every other scene: do not let more than one scene begin with the same few words (e.g. never open two scenes with "The algorithm is...", "You'll learn how to...", "But to do so, you need...", or any other repeated template). If you notice yourself about to reuse an opening or restate a point already made earlier in the script, rewrite it as a genuinely new angle, a new example, or skip it.
 - Avoid vague marketing filler that could apply to literally any topic — phrases like "a powerful tool," "a complex system," "a comprehensive approach," "valuable insights," "the ever-changing landscape," "take control of," "unlock your potential." Every line should say something SPECIFIC to this exact book's angle — a concrete scenario, a specific kind of person, a specific consequence — not an abstract claim that could be pasted into a script about any other topic.
 - For every scene, also write a "visual" field: a short, concrete, literally-filmable phrase (3-8 words) describing exactly what should be shown on screen while that line is spoken, matching the line's actual content. Only describe things a camera could actually film — a specific kind of person doing a specific action in a specific setting (e.g. "exhausted creator staring at laptop at night", "crowded city street rush hour", "person smiling reading book on couch"). Never describe an abstract concept, a graph, an icon, or anything not physically filmable. Vary the people/settings/actions across scenes — do not describe the same visual twice.
@@ -1632,7 +1665,7 @@ Strict rules:
       : ""
   }${trendRule}${modeBlock}${renderGroundingBlock(grounding)}${renderRevisionRule(avoidClaims)}`;
 
-  return requestSceneScript(prompt, SCRIPT_MIN_SCENES, SCRIPT_MAX_SCENES, 4500, [], "finalOnly");
+  return requestSceneScript(prompt, sceneCount, sceneCountMax, 4500, [], "finalOnly");
 }
 
 // Builds a compact "already covered" list from previously generated scene lines (main script
