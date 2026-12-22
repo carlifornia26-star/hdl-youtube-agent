@@ -1065,11 +1065,23 @@ async function main() {
   // Same rule as the teaser path (main, 2026-12-20): a master that encoded a few seconds short is
   // extended by holding the last shot, then the unchanged floor gate decides.
   let masterSeconds = await probeDuration(finalMasterPath);
+  // Same cap as the teaser path (main, 2026-12-22): a held last shot may close a small gap, never
+  // manufacture a third of the runtime. Run 51013129000 added 154.07s of frozen frame to clear the
+  // floor; a shortfall that size is a script that is too short, and the run should fail and say so.
+  const MAX_EXTENSION_SECONDS = Math.min(15, TARGET_MIN_SECONDS * 0.05);
   if (masterSeconds < TARGET_MIN_SECONDS) {
     const deficit = TARGET_MIN_SECONDS - masterSeconds;
+    if (deficit > MAX_EXTENSION_SECONDS) {
+      throw new Error(
+        `Encoded countdown master is ${masterSeconds.toFixed(1)}s, ${deficit.toFixed(1)}s under the ${TARGET_MIN_SECONDS}s floor - ` +
+          `more than the ${MAX_EXTENSION_SECONDS.toFixed(1)}s a held last shot may cover. Refusing to publish: a shortfall this ` +
+          `large is a script that is too short, and holding a still frame for ${deficit.toFixed(0)}s would meet the floor without ` +
+          `making a video.`
+      );
+    }
     console.warn(
       `Encoded countdown master is ${masterSeconds.toFixed(1)}s, ${deficit.toFixed(3)}s under the ${TARGET_MIN_SECONDS}s floor - ` +
-        `holding the last shot and re-encoding instead of losing the slot.`
+        `holding the last shot for ${deficit.toFixed(1)}s (cap ${MAX_EXTENSION_SECONDS.toFixed(1)}s) and re-encoding.`
     );
     try {
       const extendedPath = path.join(BUILD_DIR, "final_mastered_extended.mp4");
