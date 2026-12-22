@@ -54,9 +54,11 @@ test("R2: main-script prompt carries a hard per-scene word requirement, not just
   // 25.6 words against a 1,470-word budget. The prompt now states a per-scene number and the
   // arithmetic that ties it to the budget, and the same number is what the repair enforces.
   assert.match(src, /THIS IS A PER-SCENE WORD REQUIREMENT, NOT A TOTAL/);
-  assert.match(src, /every single scene's line must be at least \$\{perSceneTarget\} words/);
-  assert.match(src, /\$\{SCRIPT_MIN_SCENES\} scenes at \$\{perSceneTarget\} words is \$\{SCRIPT_MIN_SCENES \* perSceneTarget\} words/);
-  assert.match(src, /const perSceneTarget = perSceneWordTarget\(runtimeBudget\.targetWords, SCRIPT_MIN_SCENES\)/);
+  // 2026-12-22 (main): the per-scene line is now a band and the scene count is derived from the
+  // budget, so the prompt states computed numbers instead of asserting its own arithmetic.
+  assert.match(src, /every single scene's line must be between \$\{perSceneTarget\} and \$\{REPAIR_TARGET_MAX_WORDS\} words/);
+  assert.match(src, /\$\{sceneCount\} scenes at \$\{perSceneTarget\} to \$\{REPAIR_TARGET_MAX_WORDS\} words each is/);
+  assert.match(src, /const perSceneTarget = perSceneWordTarget\(runtimeBudget\.targetWords, sceneCount\)/);
   assert.match(src, /export function perSceneWordTarget\(targetWords, sceneCount = SCRIPT_MIN_SCENES\)/);
 });
 
