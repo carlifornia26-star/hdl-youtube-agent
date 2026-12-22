@@ -451,13 +451,25 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
 // clamp and the duration invariant contradicted each other and refused every run by construction.
 // 1,300 words = 1,267 rounded up to the next 50, about 2.6% margin (492s at the measured rate). The
 // floor stays at 480s because the owner's 8-minute rule is the product; the cap moves to it.
-export const COUNTDOWN_MAX_TOTAL_WORDS = 1300;
-// Runtime ceilings in SECONDS (main, 2026-12-22). The word ceiling above is derived from a words-per-
-// second constant; run 50930706040 showed that constant can be wrong by 60% on a real master, so the
-// gate that actually stops a long video is measured on the encoded file.
+// Runtime, in the one unit a viewer experiences (main, 2026-12-22). Words estimate length; seconds
+// is the gate. The budget and both ceilings live here so the floor and the ceiling cannot drift apart.
 export const COUNTDOWN_BUDGET_SECONDS = 500;
 export const COUNTDOWN_CEILING_WARN_SECONDS = 540;
 export const COUNTDOWN_CEILING_SECONDS = 620;
+
+// Words per second of encoded master, measured over seven countdown runs (14-22 Dec 2026): 2.67,
+// 2.76, 2.70, 2.09, 2.44, 1.65 -> median 2.56. The old constant was the 2.64 Kokoro baseline, which
+// sits almost on the median, so the budget barely moves; what changes is that it is now stated as a
+// measurement with its sample, not inherited from another path. The 1.65 outlier (run 50930706040,
+// 812s from 1,342 words) is deliberately NOT what the budget is sized to - sizing every run for the
+// worst case would put normal runs under the floor. The outlier is what the seconds ceiling is for.
+export const COUNTDOWN_WORDS_PER_SECOND = 2.56;
+export const COUNTDOWN_TARGET_WORDS = Math.ceil(COUNTDOWN_BUDGET_SECONDS * COUNTDOWN_WORDS_PER_SECOND); // 1,280
+// The clamp's ceiling, derived from the same figure: the target plus 2.5% of room, never a separate
+// constant that can contradict it. At the measured 2.56 words/s the 480s floor needs 480 * 2.56 =
+// 1,229 words, so a 1,312-word ceiling can always reach the floor - the old failure, where the cap
+// sat below the floor and the clamp and the gate contradicted each other, cannot come back.
+export const COUNTDOWN_MAX_TOTAL_WORDS = Math.ceil(COUNTDOWN_TARGET_WORDS * 1.025); // 1,312
 
 export function clampLineToWords(line, maxWords) {
   const text = String(line || "").trim();
@@ -755,7 +767,9 @@ async function main() {
   if (!rotationRun.voice) throw new Error(`No narration voice for ${rotationRun.language}; no upload.`);
   console.log(`Rotation run: ${rotationRun.utcDate} UTC, day language ${rotationRun.language}, narrator ${rotationRun.voice}, private hold ${rotationRequiresPrivate(rotationRun)}`);
   await ensurePiperVoiceForDay({ language: rotationRun.language });
-  const runtimeBudget = masterWordBudget(rotationRun.voice);
+  // The countdown sizes its script from its own measured rate (see COUNTDOWN_WORDS_PER_SECOND), not
+  // from whatever the teaser's voice table says about this voice.
+  const runtimeBudget = masterWordBudget(rotationRun.voice, { wordsPerSecond: COUNTDOWN_WORDS_PER_SECOND });
   const maxTotalWords = Math.max(COUNTDOWN_MAX_TOTAL_WORDS, Math.ceil(runtimeBudget.targetWords * 1.025));
   const monthName = now.toLocaleString("en-US", { month: "long", timeZone: "UTC" });
   const year = now.getUTCFullYear();
