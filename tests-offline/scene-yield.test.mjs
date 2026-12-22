@@ -59,3 +59,28 @@ test("a missing history file is an empty history, not a failed run", async () =>
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("two yields are kept per run, before and after repair", () => {
+  // main, 2026-12-22: the generator's own mean is the evidence of whether the model can follow an
+  // instruction at all; the post-repair mean is what the run was built from. One without the other
+  // hides the question.
+  const [entry] = recordYieldRun([], {
+    runId: "51047054642",
+    scenes: 30,
+    words: 728,
+    mean: 24.3,
+    min: 11,
+    postRepairScenes: 29,
+    postRepairWords: 934,
+    postRepairMean: 31.1,
+    finalScenes: 31,
+    finalWords: 962,
+    finalMean: 31.0,
+  });
+  assert.equal(entry.mean, 24.3);
+  assert.equal(entry.min, 11);
+  assert.equal(entry.postRepairMean, 31.1);
+  assert.equal(entry.finalMean, 31.0);
+  // The divisor still comes from the generator's own mean, not the repaired one.
+  assert.equal(pessimisticYield([entry]), 24.3);
+});
