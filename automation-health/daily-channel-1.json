@@ -1,12 +1,12 @@
 {
   "channel": "1",
-  "status": "published_state_unrecorded",
-  "checkedAt": "2026-12-21T10:01:26.000Z",
-  "repositoryCommitSha": "3b784f4a1efa1365d98a9af143ae72b1ec070df6",
+  "status": "failure",
+  "checkedAt": "2026-12-22T11:52:25.151Z",
+  "repositoryCommitSha": "e8a9d256cd2badc578146dc16a06b7bf566eca81",
   "captionTracks": {
-    "videoId": "d90QTXoErZk",
+    "videoId": "teAwoi3un0U",
     "engine": "argos-local",
-    "generatedAt": "2026-12-20T10:34:41.303Z",
+    "generatedAt": "2026-12-22T09:24:00.456Z",
     "expectedLanguages": [
       "es",
       "fr",
@@ -26,7 +26,7 @@
     ],
     "allLanguagesPresent": true,
     "englishCaptionOk": true,
-    "shortVideoId": "Wo_B1wZHTYU",
+    "shortVideoId": "-TL2weTJ3Q4",
     "shortCaptionStatus": {
       "en": "ok",
       "es": "ok",
@@ -49,18 +49,14 @@
       "it": "ok",
       "tr": "ok",
       "vi": "ok"
-    },
-    "reconstructed": true,
-    "note": "Caption status for this video was never recorded; the per-language values here are stale from run 50610071403 and must not be read as today's."
+    }
   },
   "keywordFile": {
-    "updatedAt": "2026-12-14T18:31:09.353Z",
+    "updatedAt": "2026-12-21T10:07:34.442Z",
     "week": null
   },
   "workflow": "HDL Daily YouTube Teaser",
-  "runId": "50762100996",
-  "runNumber": 505,
-  "eventName": "workflow_dispatch",
-  "reconstructed": true,
-  "reconstruction_note": "The run published d90QTXoErZk and Wo_B1wZHTYU and then failed at the state-commit step, so this record did not come from the run. Video ids, title, duration (982s) and the 16:00Z publishAt come from the YouTube Data API. Caption-track detail below is from the previous run and is NOT evidence about today's video."
+  "runId": "51047054642",
+  "runNumber": "507",
+  "eventName": "workflow_dispatch"
 }
