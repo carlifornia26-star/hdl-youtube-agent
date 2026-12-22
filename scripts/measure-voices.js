@@ -63,20 +63,18 @@ async function main() {
   console.log(`MEASURE speed=${speed} words=${words} voices=${voices.length}`);
   console.log(`PASSAGE ${JSON.stringify(MEASURE_PASSAGE)}`);
 
-  const { KokoroTTS } = await import("kokoro-js");
-  const tts = await KokoroTTS.from_pretrained(MODEL_ID, { dtype: "q8", device: "cpu" });
-
+  // Every call goes through synthesizeVoice - the same function the pipeline narrates with - and no
+  // second Kokoro instance is loaded here. Loading a second instance alongside voice.js's own gave
+  // deterministic degenerate audio (peak 1.06e10, four attempts) on a passage that synthesizes fine
+  // through the pipeline path, so this job uses one instance and one code path throughout.
   const rows = [];
   for (const voice of voices) {
     const started = Date.now();
-    const audio = await tts.generate(MEASURE_PASSAGE, { voice, speed });
-    const samples = audio.audio;
-    const rate = audio.sampling_rate || audio.samplingRate || 24000;
-    const seconds = samples.length / rate;
-    const wps = words / seconds;
-    rows.push({ voice, seconds, wps });
+    const short = await measureOneCall(voice, MEASURE_PASSAGE, await fs.mkdtemp(path.join(os.tmpdir(), "vm-")), "short");
+    const wps = short.words / short.seconds;
+    rows.push({ voice, seconds: short.seconds, wps });
     console.log(
-      `ROW ${voice}\twords=${words}\tseconds=${seconds.toFixed(2)}\twps=${wps.toFixed(3)}\tgenerated_in=${((Date.now() - started) / 1000).toFixed(1)}s`
+      `ROW ${voice}\twords=${short.words}\tseconds=${short.seconds.toFixed(2)}\twps=${wps.toFixed(3)}\tattempts=${short.attempts}\tgenerated_in=${((Date.now() - started) / 1000).toFixed(1)}s`
     );
   }
 
@@ -189,22 +187,10 @@ export function predictEffectiveWps({ words, scenes, cleanWps, overheadSeconds }
   return words / predictSeconds({ words, scenes, cleanWps, overheadSeconds });
 }
 
-async function measureOneCall(voice, text, dir, tag, attempts = 4) {
+async function measureOneCall(voice, text, dir, tag) {
   const out = path.join(dir, `${voice}-${tag}.wav`);
-  // Kokoro occasionally returns numerically blown-up samples for the same text (voice.js guards it
-  // with assertSaneSamples and this is the documented nondeterministic case). A measurement job must
-  // not fail because one call rolled badly, so retry the call itself rather than the whole voice.
-  let lastErr;
-  for (let i = 1; i <= attempts; i++) {
-    try {
-      await synthesizeVoice(text, out, voice);
-      return { seconds: await probeDuration(out), words: wordCount(text), attempts: i };
-    } catch (err) {
-      lastErr = err;
-      console.warn(`measureOneCall ${voice}/${tag}: attempt ${i}/${attempts} failed: ${err.message}`);
-    }
-  }
-  throw lastErr;
+  await synthesizeVoice(text, out, voice);
+  return { seconds: await probeDuration(out), words: wordCount(text) };
 }
 
 // The two-call model measurement for one voice: one long passage, one short passage, each a single
