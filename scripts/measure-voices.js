@@ -16,7 +16,11 @@
 //
 // Env: KOKORO_SPEED (default 0.92 - the same default synthesizeVoiceKokoro uses, so the numbers
 // describe the audio the pipeline actually produces), VOICES (optional comma list, default all).
-import { VOICE_POOL } from "./voice.js";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { VOICE_POOL, synthesizeVoice } from "./voice.js";
+import { probeDuration } from "./render.js";
 
 export const MEASURE_PASSAGE =
   "Number seven on our list is a series that arrived with very little warning and quietly became one " +
@@ -61,12 +65,78 @@ async function main() {
     );
   }
 
+  // Production-shaped pass: same voices, scene-sized calls, words against finished runtime. Run
+  // after the clean pass so the two numbers for the same voice sit next to each other and the
+  // non-speech share is visible per voice rather than assumed uniform (main, 2026-12-22).
+  if (String(process.env.MEASURE_PRODUCTION || "").toLowerCase() === "true") {
+    for (const voice of voices) {
+      const p = await measureProduction(voice, { speed });
+      console.log(
+        `PROD ${voice}\twords=${p.words}\tscenes=${p.scenes}\tvoice_seconds=${p.voiceSeconds.toFixed(2)}\t` +
+          `finished_seconds=${p.finishedSeconds.toFixed(2)}\tfinished_wps=${p.finishedWps.toFixed(3)}\t` +
+          `clean_wps=${p.cleanWps.toFixed(3)}\tnon_speech_share=${(p.nonSpeechShare * 100).toFixed(1)}%`
+      );
+    }
+  }
+
   rows.sort((a, b) => b.wps - a.wps);
   console.log("SUMMARY fastest_to_slowest=" + rows.map((r) => `${r.voice}:${r.wps.toFixed(2)}`).join(" "));
   const slowest = rows[rows.length - 1];
   console.log(
     `SUMMARY pessimistic=${slowest.wps.toFixed(3)} (${slowest.voice}) - an unmeasured voice should be sized here until it has its own row`
   );
+}
+
+// Split the passage into the number of scene-sized chunks the pipeline would actually speak as
+// separate calls, so per-call and per-scene overhead is reproduced instead of measured once.
+export function splitIntoScenes(text, count = 3) {
+  const sentences = String(text).match(/[^.!?]+[.!?]+/g) || [String(text)];
+  const groups = Math.max(1, Math.min(count, sentences.length));
+  const base = Math.floor(sentences.length / groups);
+  const remainder = sentences.length % groups;
+  const out = [];
+  let i = 0;
+  for (let g = 0; g < groups; g++) {
+    const take = base + (g < remainder ? 1 : 0);
+    out.push(sentences.slice(i, i + take).join(" ").trim());
+    i += take;
+  }
+  return out.filter(Boolean);
+}
+
+// The scene duration the pipeline actually uses: voice audio plus the per-scene pad, clamped the
+// same way buildScene clamps it (countdown-video.js MIN_SCENE_SECONDS/MAX_SCENE_SECONDS).
+export function sceneSeconds(voiceSeconds, { padSeconds = 0.3, minSeconds = 4, maxSeconds = 45 } = {}) {
+  return Math.min(maxSeconds, Math.max(minSeconds, voiceSeconds + padSeconds));
+}
+
+// Production-shaped measurement (main, 2026-12-22): narrate the passage as separate scene-sized
+// calls through the same synthesizeVoice the pipeline uses, then measure words against the finished
+// runtime those scenes produce - not against the clean synthesis of one long block. This is the
+// quantity every row in MEASURED_VOICE_WPS describes, and the quantity the seconds gate checks.
+export async function measureProduction(voice, { scenes = 3, speed = 0.92 } = {}) {
+  const chunks = splitIntoScenes(MEASURE_PASSAGE, scenes);
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "voice-measure-"));
+  let voiceSeconds = 0;
+  let finishedSeconds = 0;
+  for (let i = 0; i < chunks.length; i++) {
+    const out = path.join(dir, `${voice}-${i}.wav`);
+    await synthesizeVoice(chunks[i], out, voice);
+    const seconds = await probeDuration(out);
+    voiceSeconds += seconds;
+    finishedSeconds += sceneSeconds(seconds);
+  }
+  const words = wordCount(MEASURE_PASSAGE);
+  return {
+    voice,
+    scenes: chunks.length,
+    words,
+    voiceSeconds,
+    finishedSeconds,
+    cleanWps: words / voiceSeconds,
+    finishedWps: words / finishedSeconds,
+    nonSpeechShare: 1 - voiceSeconds / finishedSeconds,
+  };
 }
 
 // Only run when invoked directly, so the passage and word count can be imported by a test.
