@@ -22,10 +22,16 @@ export function measuredNarrationRate(voice = null) {
   return (voice && MEASURED_VOICE_WPS[voice]) || null;
 }
 
-export function masterWordBudget(voice = null) {
+export function masterWordBudget(voice = null, { wordsPerSecond: explicitRate } = {}) {
   const measured = measuredNarrationRate(voice);
-  const wordsPerSecond = measured ? measured.wps : KOKORO_BASELINE_WPS;
-  const rateSource = measured
+  const wordsPerSecond = Number.isFinite(explicitRate) && explicitRate > 0
+    ? explicitRate
+    : measured
+      ? measured.wps
+      : KOKORO_BASELINE_WPS;
+  const rateSource = Number.isFinite(explicitRate) && explicitRate > 0
+    ? "caller-supplied measured rate"
+    : measured
     ? `measured ${measured.source}`
     : !voice || voice.startsWith("piper:")
       ? "provisional Kokoro baseline, narrator not yet calibrated"
