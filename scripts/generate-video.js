@@ -3,7 +3,7 @@ import { MASTER_TARGET_SECONDS as TARGET_MIN_SECONDS, masterWordBudget, logUsabl
 import fs from "node:fs/promises";
 import path from "node:path";
 import { pickTodaysBook, pickTodaysBookForChannel } from "./catalog.js";
-import { runWorkersAi, generateScript, generateBonusScenes, topupScenesForRound, generateTrendExplainer, translateMeta, translateCaptionsLocal, VIDEO_LANGS, pickTodaysFormat, sanitizeScenePauses, generateCuriosityTitle, generateNumberTitle, pickTitleStyleIndex, pickTodaysStoryMode, shiftStoryMode, getTodaysGroundingItems, getTodaysEvidenceItem, lintUnsupportedClaims, regenerateClosingLine, sceneWordStats, wordCount, logAiUsageSummary, normalizeSpokenSentence, repairRepeatedSentences, repairScriptQuality, MIN_SCENE_WORDS, SCRIPT_REPAIR_MAX_SCENES,
+import { runWorkersAi, generateScript, generateBonusScenes, topupScenesForRound, generateTrendExplainer, translateMeta, translateCaptionsLocal, VIDEO_LANGS, pickTodaysFormat, sanitizeScenePauses, generateCuriosityTitle, generateNumberTitle, pickTitleStyleIndex, pickTodaysStoryMode, shiftStoryMode, getTodaysGroundingItems, getTodaysEvidenceItem, lintUnsupportedClaims, regenerateClosingLine, sceneWordStats, wordCount, logAiUsageSummary, normalizeSpokenSentence, repairRepeatedSentences, repairScriptQuality, MIN_SCENE_WORDS, SCRIPT_REPAIR_MAX_SCENES, REPAIR_TARGET_MAX_WORDS,
   assertScenePlanFits,
   deriveSceneCount,
 } from "./cf-ai.js";
@@ -710,8 +710,19 @@ async function main() {
   // exactly as it was, and the claims lint below re-judges whatever actually ships.
   let scriptRepairFailure = null;
   try {
+    // The repair aims at the run's divisor, not at MIN_SCENE_WORDS (main, 2026-12-22). Asking for 24
+    // words a scene and then measuring the result against 45 is the same contradiction as the
+    // prompt's false arithmetic: it flags nearly every scene, rewrites up to the cap, inflates the
+    // words, and hands the ceiling a bloated script to cut down. One number governs the run.
+    const repairTargetWords = Math.max(SCENE_YIELD_FLOOR_WORDS, sceneYieldWords);
+    const repairMaxWords = Math.max(repairTargetWords, Math.min(REPAIR_TARGET_MAX_WORDS, repairTargetWords + 10));
+    console.log(
+      `Script quality repair target: ${repairTargetWords}-${repairMaxWords} words/scene (the run's ${sceneYieldWords}-word divisor); ` +
+        `${MIN_SCENE_WORDS} is now only the degenerate-scene floor, not the aim`
+    );
     const repair = await repairScriptQuality(scenes, {
-      minWords: MIN_SCENE_WORDS,
+      minWords: repairTargetWords,
+      maxWords: repairMaxWords,
       maxScenes: SCRIPT_REPAIR_MAX_SCENES,
       topic: book.angle,
     });
@@ -749,6 +760,15 @@ async function main() {
   } catch (e) {
     console.warn("Script quality repair failed (non-fatal, script unchanged):", e.message);
   }
+  // Two yields are recorded, not one (main, 2026-12-22): what the GENERATOR produced before any
+  // repair, and what the script became after it. The first is the only evidence of whether the
+  // model can be made to follow an instruction at all; the second is what the run was actually
+  // built from. Keeping only one would hide the question the other answers.
+  const postRepairWordStats = sceneWordStats(scenes);
+  console.log(
+    `Scene yield before/after repair: generator mean ${generatorWordStats ? generatorWordStats.mean.toFixed(1) : "n/a"} min ${generatorWordStats ? generatorWordStats.min : "n/a"}, ` +
+      `post-repair mean ${postRepairWordStats.mean.toFixed(1)} words over ${postRepairWordStats.scenes} scenes`
+  );
 
   // News-headline beat: the top fresh headline for today's trending term, drawn as a card that
   // slides in over a blurred clip (see buildNewsScene in render.js), inserted right after scene 2 —
@@ -959,6 +979,9 @@ async function main() {
         words: generatorWordStats.totalWords,
         mean: generatorWordStats.mean,
         min: generatorWordStats.min,
+        postRepairScenes: postRepairWordStats.scenes,
+        postRepairWords: postRepairWordStats.totalWords,
+        postRepairMean: postRepairWordStats.mean,
         finalScenes: ws.scenes,
         finalWords: ws.totalWords,
         finalMean: ws.mean,
