@@ -79,7 +79,9 @@ test("the repair prompt states the minimum and quotes each offending line", () =
   const scenes = [{ line: "A short opening about electricity." }, { line: line("b", 50) }];
   const offenders = findScriptQualityOffenders(scenes, { protectLast: false });
   const prompt = buildSceneRepairPrompt(scenes, offenders, { topic: "the AI economy", priorLines: ["An earlier line about data centres."] });
-  assert.match(prompt, new RegExp(`at least ${MIN_SCENE_WORDS} words`));
+  // The band, not a bare minimum (main, 2026-12-22): a floor with no ceiling let the repair nearly
+  // double every scene, so the prompt now states both ends.
+  assert.match(prompt, new RegExp(`between ${MIN_SCENE_WORDS} and 55 words`));
   assert.match(prompt, /A short opening about electricity\./);
   assert.match(prompt, /ALREADY SPOKEN earlier in this video/);
   assert.match(prompt, /the AI economy/);
@@ -112,7 +114,7 @@ test("repairScriptQuality makes exactly one call and reports before/after word s
     requestScenes: async (prompt, count) => {
       calls++;
       assert.equal(count, 2); // the closing scene is protected
-      assert.match(prompt, /at least 45 words/);
+      assert.match(prompt, /between 45 and 55 words/);
       return [{ line: line("c", 50), visual: "n1" }, { line: line("d", 50), visual: "n2" }];
     },
   });
