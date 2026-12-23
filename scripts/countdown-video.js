@@ -342,6 +342,11 @@ export function buildCountdownScriptPrompt({
     (includeOutro ? COUNTDOWN_ROLE_WORDS.outro.min : 0);
   const minWords = Math.max(callMin, targetWords);
   const band = { min: minWords, max: Math.round(minWords * 1.05) };
+  // The share each scene gets, stated as ONE number (main, 2026-12-24). The prompt already carried a
+  // total and a per-role range, and run 51454108112 still came back at 2,095 words over 26 scenes
+  // against a 1,295-word budget - about 80 words a scene where the roles said 25-75. A range the
+  // model can satisfy by writing long is not a budget; the total divided by the scene count is.
+  const wordsPerScene = Math.max(1, Math.round(band.min / sceneCount));
   const perShowWord = ["one", "two", "three", "four"][requiredScenesPerShow() - 1] || String(requiredScenesPerShow());
   const shape = includeIntro
     ? `1 intro, then ${perShowWord.toUpperCase()} scenes per show (counting DOWN from #${rankStart} to #${rankStart - shows.length + 1})${includeOutro ? ", then 1 outro" : ""}`
@@ -353,7 +358,9 @@ export function buildCountdownScriptPrompt({
     `RULES:\n` +
     `- Output exactly ${sceneCount} scenes: ${shape}.\n` +
     `- WORD BUDGET RULE, and it has two ends: every scene has a hard MAXIMUM as well as a minimum, and going over the maximum fails exactly like going under the minimum. Anything past a scene's maximum is cut off and thrown away, so a scene written at 100 words loses more than half of itself and the finished video comes out short. Count each scene's words before you write the next one.\n` +
-    `- TOTAL FOR THIS CALL: the ${sceneCount} scenes below must come to between ${band.min} and ${band.max} words together, which means writing distinct narration within each role limit. Divide the total across the scenes, counting only words that will be spoken. Do not pad, repeat an earlier point, or drop a scene.\n` +
+    `- THIS CALL'S SIZE, and it is enforced after you answer: exactly ${sceneCount} scenes, between ${band.min} and ${band.max} words in total, which is about ${wordsPerScene} words per scene - write every scene to that length. ` +
+    `A response outside that total is rejected whole and the day's video is lost, so count the words as you write and stop a scene when it reaches its role maximum. ` +
+    `Divide the total across the scenes, counting only words that will be spoken. Do not pad, repeat an earlier point, or drop a scene.\n` +
     (includeIntro
       ? `- Scene 1 (intro): 2-3 full sentences, 40-60 words, never under 40, never over 60. A sharp hook about this countdown and exactly what the viewer gets. No greeting, no channel name.\n`
       : "") +
@@ -497,6 +504,30 @@ export const COUNTDOWN_TARGET_WORDS = Math.ceil(COUNTDOWN_BUDGET_SECONDS * COUNT
 // sat below the floor and the clamp and the gate contradicted each other, cannot come back.
 export const COUNTDOWN_MAX_TOTAL_WORDS = Math.ceil(COUNTDOWN_TARGET_WORDS * 1.025); // 1,312
 
+// The sizing gate that replaced the clamp (main, 2026-12-24). Two things are checked and both are
+// refusals, because a script that has to be corrected after the fact was never written to the
+// budget: the scene count must be the one asked for (run 51454108112 returned 26 of 32, which also
+// scrambles the role mapping the minima are read from), and the total must sit at or under the
+// ceiling. The error carries the numbers so the log says what the model did.
+export function assertCountdownScriptSizing(scenes, { requestedScenes = 0, maxTotalWords = COUNTDOWN_MAX_TOTAL_WORDS } = {}) {
+  const total = scenes.reduce((a, s) => a + wordCount(s.line), 0);
+  const problems = [];
+  if (requestedScenes && scenes.length !== requestedScenes) {
+    problems.push(`${scenes.length} scene(s) returned against ${requestedScenes} requested`);
+  }
+  if (maxTotalWords && total > maxTotalWords) {
+    problems.push(
+      `${total} words against the ${maxTotalWords}-word ceiling, ${Math.round((total / maxTotalWords - 1) * 100)}% over`
+    );
+  }
+  if (problems.length) {
+    throw new Error(
+      `Countdown script sizing failed: ${problems.join("; ")} - refusing at script stage before any clip is fetched, ` +
+        `rather than trimming a script that was written for a different length (main, 2026-12-24).`
+    );
+  }
+  return total;
+}
 export function clampLineToWords(line, maxWords) {
   const text = String(line || "").trim();
   if (wordCount(text) <= maxWords) return text;
@@ -933,41 +964,20 @@ async function main() {
     console.warn(`Repeat repair: removed ${repair.removedSentences} duplicate sentence(s), dropped ${repair.removedScenes} empty scene(s) before build.`);
     scenes = repair.scenes;
   }
-  // Ceiling enforcement before stock lookup. Refuse if local overage alone cannot meet the ceiling.
-  const clamped = clampScenesToRoleMax(scenes, maxTotalWords);
-  if (clamped.changed) {
-    console.warn(`Clamped ${clamped.changed} scene(s) toward their role maximum to fit the global ceiling: ${clamped.before} -> ${clamped.after} words.`);
-    console.warn(
-      `Scene budget check: requested ${countdownScenesForShows(shows.length)} scenes, script step produced ${clamped.before} words, ` +
-        `after clamp ${clamped.after} words, ${Math.round((1 - clamped.after / clamped.before) * 100)}% cut.`
-    );
-  }
-  scenes = clamped.scenes;
-  let totalWords = clamped.after;
-  if (totalWords > maxTotalWords) {
-    const dropped = dropScenesToCeiling(scenes, maxTotalWords);
-    if (dropped.dropped.length) {
-      const whole = dropped.dropped.filter((entry) => entry.kind === "scene").length;
-      const trims = dropped.dropped.length - whole;
-      console.warn(
-        `Over-ceiling recovery: dropped ${whole} whole scene(s) and trimmed ${trims} line(s) to reach the ceiling: ` +
-          `${dropped.before} -> ${dropped.after} words.`
-      );
-      for (const entry of dropped.dropped) {
-        console.warn(`  ${entry.kind === "scene" ? "dropped" : "trimmed"} scene ${entry.index} (${entry.role}, ${entry.words} words): ${entry.line}`);
-      }
-      scenes = dropped.scenes;
-      totalWords = dropped.after;
-    }
-  }
+  // Sizing gate, not a clamp (main, 2026-12-24). Run 51454108112 was asked for 1,295 words, wrote
+  // 2,095, was expanded to 2,701, repaired to 2,737, had 44% cut off by the clamp to 1,544 and then
+  // lost five whole scenes to the ceiling - and published at 556s. What aired was not a script
+  // written for its length; it was a script written at twice its length with the surplus removed by
+  // a ceiling, and nobody chose which scenes went. The clamp is the symptom of a script that was
+  // never sized, so the surplus is now a refusal: the run fails at script stage, before a clip is
+  // fetched, and the slot stays free. A run that fails is a data point; a run that clamps is a video
+  // with scenes missing that nobody will notice until a viewer does.
+  // clampScenesToRoleMax and dropScenesToCeiling stay exported and unit-tested as the record of the
+  // old build path, but the build path no longer calls either of them.
+  const requestedScenes = countdownScenesForShows(shows.length);
+  const totalWords = assertCountdownScriptSizing(scenes, { requestedScenes, maxTotalWords });
   logUsableWordBudget(totalWords, runtimeBudget);
-  if (totalWords > maxTotalWords) {
-    throw new Error(
-      `Countdown script still ${totalWords} words after clamping to role maxima and dropping the least-content scene of each show, ` +
-        `over the ${maxTotalWords}-word ceiling - refusing at script stage before any clip is fetched ` +
-        `(about ${Math.round(totalWords / 2)}s of narration against ${TARGET_MIN_SECONDS}s).`
-    );
-  }
+
   console.log(`Script: ${scenes.length} scenes, ${totalWords} words.`);
 
   // 3) Build scenes: stock clip + narration + burned captions, same render path as the
