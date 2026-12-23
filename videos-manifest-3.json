@@ -1,6 +1,20 @@
 {
   "videos": [
     {
+      "video_id": "oVPdhHwxwQ4",
+      "short_video_id": null,
+      "book_slug": "series-countdown",
+      "page_url": null,
+      "title": "Top 10 Best Series of 2026 So Far (December Update)",
+      "description": "Top 10 Best Series of 2026 So Far (December Update) - a faceless countdown built from current public data.\n\n#10 Furious - Hulu (rating 7.3)\n#9 Treasure Island - MGM+ (rating 6.5)\n#8 CIA - CBS (rating 6.4)\n#7 War - HBO (rating 6.3)\n#6 The Witness - Netflix (rating 6.2)\n#5 A Tale Of Two Cities - MGM+ (rating 6)\n#4 Love in Sync - U+ Mobile TV (rating 6)\n#3 Line of Fire - NBC (rating 5.7)\n#2 Fightland - STARZ (rating 4)\n#1 Paramount - Tencent QQ\n\nRankings and metadata verified against Wikipedia and ",
+      "thumbnail_url": null,
+      "duration_seconds": 556,
+      "published_at": "2026-12-24T16:00:00Z",
+      "script_repair_failed": null,
+      "music_track": "Wholesome",
+      "music_attribution": "Music: \"Wholesome\" by Kevin MacLeod (incompetech.com) — licensed under Creative Commons: By Attribution 4.0 (creativecommons.org/licenses/by/4.0/)"
+    },
+    {
       "video_id": "JWH4gIeVMT4",
       "short_video_id": null,
       "book_slug": "series-countdown",
@@ -1219,5 +1233,5 @@
       "published_at": "2026-08-30T06:33:49.681Z"
     }
   ],
-  "updated_at": "2026-12-22T00:52:08.603Z"
+  "updated_at": "2026-12-23T23:15:14.273Z"
 }

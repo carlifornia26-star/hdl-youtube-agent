@@ -19,13 +19,42 @@
     "Falling",
     "Fightland",
     "Paramount",
-    "In the City"
+    "In the City",
+    "Furious",
+    "Treasure Island",
+    "CIA",
+    "War",
+    "The Witness",
+    "A Tale Of Two Cities",
+    "Love in Sync",
+    "Line of Fire",
+    "Fightland",
+    "Paramount"
   ],
   "lastFormatIds": [
+    "top10-year",
     "top10-year",
     "top10-year"
   ],
   "videos": [
+    {
+      "videoId": "oVPdhHwxwQ4",
+      "title": "Top 10 Best Series of 2026 So Far (December Update)",
+      "format": "top10-year",
+      "publishAt": "2026-12-24T16:00:00Z",
+      "shows": [
+        "Furious",
+        "Treasure Island",
+        "CIA",
+        "War",
+        "The Witness",
+        "A Tale Of Two Cities",
+        "Love in Sync",
+        "Line of Fire",
+        "Fightland",
+        "Paramount"
+      ]
+    },
     {
       "videoId": "JWH4gIeVMT4",
       "title": "Top 10 Best Series of 2026 So Far (December Update)",
@@ -62,12 +91,5 @@
         "Fightland"
       ]
     }
-  ],
-  "formatPin": {
-    "formatId": "top10-year",
-    "remaining": 1,
-    "total": 2,
-    "setAt": "2026-12-21",
-    "reason": "Title-format test (main 2026-12-21): two countdown titles in the list shape of 5fdOkFm3hf8, then back to the normal rotation."
-  }
+  ]
 }

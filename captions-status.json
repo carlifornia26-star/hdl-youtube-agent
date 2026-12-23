@@ -1,7 +1,7 @@
 {
-  "videoId": "teAwoi3un0U",
+  "videoId": "oVPdhHwxwQ4",
   "engine": "argos-local",
-  "generatedAt": "2026-12-22T09:24:00.456Z",
+  "generatedAt": "2026-12-23T23:15:13.050Z",
   "expectedLanguages": [
     "es",
     "fr",
@@ -21,14 +21,10 @@
   ],
   "allLanguagesPresent": true,
   "englishCaptionOk": true,
-  "shortVideoId": "-TL2weTJ3Q4",
-  "shortCaptionStatus": {
-    "en": "ok",
-    "es": "ok",
-    "pt": "ok",
-    "hi": "ok"
-  },
+  "shortVideoId": null,
+  "shortCaptionStatus": {},
   "status": {
+    "en": "ok",
     "es": "ok",
     "fr": "ok",
     "pt": "ok",
