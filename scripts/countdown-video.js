@@ -33,7 +33,7 @@ import {
   isWorkersQuotaExhausted,
 } from "./cf-ai.js";
 import { fetchStockClip, fetchUnsplashPhoto, unsplashAttributionLine } from "./assets.js";
-import { synthesizeVoice, resolveRotationRun } from "./voice.js";
+import { synthesizeVoice, pickTodaysVoice } from "./voice.js";
 import { assertSaneAudioFile } from "./audio-guard.js";
 import { ensurePiperVoiceForDay } from "./piper-setup.js";
 import { rotationRequiresPrivate } from "./languages.js";
@@ -820,7 +820,18 @@ export function computeScheduledPublishAt(nowMs = Date.now(), claimedSlots = [])
 
 async function main() {
   const now = new Date();
-  const rotationRun = resolveRotationRun(now, Number(CHANNEL_ID) - 1);
+  // English every day (main, 2026-12-24). This lane never translated its script - voice.js still
+  // writes source scripts in English - so following the day rotation meant a Spanish, Arabic or
+  // Hindi piper voice reading English text, and those runs were held private for exactly that
+  // reason. The rotation stays for lanes that do translate their scripts; this one stops pretending.
+  // KOKORO_VOICE still pins the narrator, so a manual check or a repair run can hold a voice fixed.
+  const rotationRun = Object.freeze({
+    utcDate: now.toISOString().slice(0, 10),
+    language: "en",
+    voice: pickTodaysVoice(now, Number(CHANNEL_ID) - 1),
+    narrationLanguage: "en",
+    metadataLanguage: "en",
+  });
   if (!rotationRun.voice) throw new Error(`No narration voice for ${rotationRun.language}; no upload.`);
   // A pinned voice is an explicit override of the daily rotation, not a rotation failure: say so in
   // the log so the next person reading it does not go looking for a broken picker (main, 2026-12-22).
@@ -831,7 +842,9 @@ async function main() {
     );
   }
   console.log(`Rotation run: ${rotationRun.utcDate} UTC, day language ${rotationRun.language}, narrator ${rotationRun.voice}, private hold ${rotationRequiresPrivate(rotationRun)}`);
-  await ensurePiperVoiceForDay({ language: rotationRun.language });
+  // Only a piper voice needs a model download; the countdown's narrator is Kokoro, so this is a
+  // no-op guard rather than a step that always runs.
+  if (String(rotationRun.voice || "").startsWith("piper:")) await ensurePiperVoiceForDay({ language: rotationRun.language });
   // Sized from the measured rate for THIS voice, not from a family baseline: af_nicole speaks at
   // 1.67 words/s and a 1,280-word script in that voice runs to 13 minutes (run 50930706040). An
   // unmeasured voice is sized at the lowest observed rate (runtime-budget.js), so the unknown case
