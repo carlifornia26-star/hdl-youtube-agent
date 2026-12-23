@@ -23,11 +23,11 @@ test("the expansion call is ungated (2026-12-21) and the repair is still gated",
   assert.match(src, /if \(!rotationRequiresPrivate\(rotationRun\)\) \{\s*\n\s*try \{\s*\n\s*const quality = await repairScriptQuality\(/);
 });
 
-test("the repair runs before the ceiling clamp, so one ceiling still governs", () => {
+test("the repair runs before the sizing gate, so one ceiling still governs", () => {
   const repairAt = src.indexOf("const quality = await repairScriptQuality(");
-  const clampAt = src.indexOf("const clamped = clampScenesToRoleMax(");
-  assert.ok(repairAt > 0 && clampAt > 0, "both sites must exist");
-  assert.ok(repairAt < clampAt, "repair must run before the clamp");
+  const gateAt = src.indexOf("assertCountdownScriptSizing(scenes, { requestedScenes, maxTotalWords })");
+  assert.ok(repairAt > 0 && gateAt > 0, "both sites must exist");
+  assert.ok(repairAt < gateAt, "repair must run before the sizing gate");
 });
 
 test("a failed repair is non-fatal and leaves the countdown script unchanged", () => {
