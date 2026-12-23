@@ -13,9 +13,15 @@ test("the state carries the pin on the list format, and it only ever counts down
   // The pin is live state: it decrements on every published run and deletes itself at zero, so the
   // test asserts the shape rather than a number that changes nightly. Run 50930706040 consumed the
   // first of the two on 2026-12-22.
-  assert.equal(state.formatPin.formatId, "top10-year");
-  assert.ok(Number.isInteger(state.formatPin.remaining), "remaining must be an integer");
-  assert.ok(state.formatPin.remaining >= 0 && state.formatPin.remaining <= 2);
+  // Run 51454108112 consumed the second pinned run on 2026-12-23, so the pin is spent and gone.
+  // An absent pin is the expected state now; a live one must still be shaped right.
+  if (state.formatPin === undefined || state.formatPin === null) {
+    assert.ok(state.formatPin === null || state.formatPin === undefined, "a spent pin must be absent or null");
+  } else {
+    assert.equal(state.formatPin.formatId, "top10-year");
+    assert.ok(Number.isInteger(state.formatPin.remaining), "remaining must be an integer");
+    assert.ok(state.formatPin.remaining > 0 && state.formatPin.remaining <= 2, "a live pin must still have runs left");
+  }
 });
 
 test("a live pin replaces the rotation's pick and reports what is left", () => {
