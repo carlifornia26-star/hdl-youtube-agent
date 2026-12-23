@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import os from "node:os";
 import {
+  assertCountdownScriptSizing,
   clampLineToWords,
   clampScenesToRoleMax,
   dropScenesToCeiling,
@@ -107,10 +108,11 @@ test("the invariants are asserted before the upload, not just computed", () => {
   const masterIdx = src.indexOf('requireLongFormMaster(uploadPath, "upload")');
   const uploadIdx = src.indexOf("await uploadVideo(");
   assert.ok(masterIdx > 0 && uploadIdx > 0 && masterIdx < uploadIdx, "master assertion must precede the upload");
-  // ceiling checked before any clip is fetched
-  const clampIdx = src.indexOf("const clamped = clampScenesToRoleMax(scenes, maxTotalWords)");
+  // sizing gate checked before any clip is fetched (main, 2026-12-24: the clamp and the drop lever
+  // are retired from the build path, so the gate is what has to run before the first clip)
+  const gateIdx = src.indexOf("assertCountdownScriptSizing(scenes, { requestedScenes, maxTotalWords })");
   const clipIdx = src.indexOf("await fetchStockClip(");
-  assert.ok(clampIdx > 0 && clipIdx > 0 && clampIdx < clipIdx, "clamp must precede clip fetching");
+  assert.ok(gateIdx > 0 && clipIdx > 0 && gateIdx < clipIdx, "the sizing gate must precede clip fetching");
   // degenerate-audio label carries the text size that triggered it
   const voice = readFileSync(new URL("../scripts/voice.js", import.meta.url), "utf8");
   assert.match(voice, /Kokoro TTS \(\$\{String\(text\)\.length\} chars/);
@@ -166,12 +168,39 @@ test("a script already under the ceiling is returned untouched", () => {
   assert.strictEqual(out.scenes, scenes);
 });
 
-test("the build path runs the recovery between the clamp and the refusal", () => {
+test("the retired levers stay exported for their unit tests, and the build path no longer calls them", () => {
   const src = readFileSync(new URL("../scripts/countdown-video.js", import.meta.url), "utf8");
-  const clampAt = src.indexOf("const clamped = clampScenesToRoleMax(scenes, maxTotalWords);");
-  const dropAt = src.indexOf("dropScenesToCeiling(scenes, maxTotalWords)");
-  const refuseAt = src.indexOf("refusing at script stage before any clip is fetched");
-  assert.ok(clampAt > 0, "clamp call not found");
-  assert.ok(dropAt > clampAt, "recovery must run after the clamp");
-  assert.ok(refuseAt > dropAt, "the refusal must remain the last resort, after the recovery");
+  assert.match(src, /export function clampScenesToRoleMax\(/);
+  assert.match(src, /export function dropScenesToCeiling\(/);
+  assert.equal(src.indexOf("const clamped = clampScenesToRoleMax(scenes, maxTotalWords);"), -1,
+    "the build path must not clamp an over-sized script");
+  assert.equal(src.indexOf("dropScenesToCeiling(scenes, maxTotalWords)"), -1,
+    "the build path must not drop scenes to reach the ceiling");
+});
+
+// --- Sizing gate (main, 2026-12-24) ----------------------------------------------------------
+// The clamp is retired from the build path: a script that has to be corrected after the fact was
+// never written to the budget. Run 51454108112 wrote 2,095 words against a 1,295-word budget and
+// published after a 44% cut and five dropped scenes; that is now a refusal before any clip is
+// fetched.
+test("the sizing gate passes a script that was written to the budget", () => {
+  const scenes = overCeilingScript({ intro: 40, show: [40, 40, 40], outro: 40 });
+  const total = assertCountdownScriptSizing(scenes, { requestedScenes: scenes.length, maxTotalWords: COUNTDOWN_MAX_TOTAL_WORDS });
+  assert.ok(total <= COUNTDOWN_MAX_TOTAL_WORDS);
+});
+
+test("the sizing gate refuses an over-sized script instead of trimming it", () => {
+  const scenes = overCeilingScript({ intro: 60, show: [44, 42, 42], outro: 50 });
+  assert.throws(
+    () => assertCountdownScriptSizing(scenes, { requestedScenes: scenes.length, maxTotalWords: COUNTDOWN_MAX_TOTAL_WORDS }),
+    /words against the \d+-word ceiling, \d+% over/
+  );
+});
+
+test("the sizing gate refuses a script that returned the wrong number of scenes", () => {
+  const scenes = overCeilingScript({ intro: 40, show: [40, 40, 40], outro: 40 });
+  assert.throws(
+    () => assertCountdownScriptSizing(scenes, { requestedScenes: scenes.length + 6, maxTotalWords: COUNTDOWN_MAX_TOTAL_WORDS }),
+    /scene\(s\) returned against \d+ requested/
+  );
 });
