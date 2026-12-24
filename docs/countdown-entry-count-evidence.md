@@ -45,3 +45,27 @@ same fault at generation: six fewer scenes than asked, and nothing checked.
   tests-offline/countdown-role-map.test.mjs.
 - An entry count derived from the budget rather than fixed at ten (deriveEntryCount), so a countdown
   of seven says seven.
+
+## A correction worth keeping
+
+The scene-count check was believed to be the fix for this video. It was not.
+
+All three countdown runs compared on 24 Dec asked for 32 scenes and all three got them: 10/10, 9/9,
+9/9, 4/4 on the 20 and 23 Dec runs, with one truncated JSON response retried successfully on the 22
+and 23 Dec runs. A gate that refused a short scene count would have passed the broken run.
+
+What actually differed was words per scene:
+
+| run | words | scenes | words/scene | correction needed | result |
+| 50679535337 (20 Dec) | 1,175 | 32 | 37 | none | ten ranks stated |
+| 50930706040 (22 Dec) | 934 then 2,357 | 32 | 29 then 74 | clamp 25%, 8 scenes dropped | ten ranks stated |
+| 51454108112 (23 Dec) | 2,095 then 2,737 | 32 | 65 then 86 | clamp 44%, 5 scenes dropped | eight ranks stated |
+
+The 22 Dec run went through the same clamp-then-drop sequence as the broken one and still announced
+ten ranks, because the drops happened to miss the reveals. Same code, same mapping, different luck.
+That is why the fix is two things and not one: roles read from the scenes present, so a dropped
+scene cannot be a reveal, and a generation check on words per scene, so the run never reaches the
+clamp at all.
+
+If a fourth gate is ever proposed for this lane, check it against this table first. The signal that
+predicted the failure was the word budget, not the scene count.
