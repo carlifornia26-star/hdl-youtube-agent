@@ -78,9 +78,11 @@ test("flux-1-schnell 1024x1024 at 4 steps is 57.6 neurons (4 tiles x 4.80 + 4 st
   assert.equal(estimateImageNeurons({ model: SCHNELL, width: 1024, height: 1024 }), 57.6);
 });
 
-test("flux-1-schnell tiles on a 512 grid, so 1280x720 is 6 tiles", () => {
-  assert.equal(estimateImageNeurons({ model: SCHNELL, width: 1280, height: 720 }), 67.2);
-  assert.equal(estimateImageNeurons({ model: SCHNELL, width: 512, height: 512 }), 43.2);
+test("flux-1-schnell takes no width/height, so it is always priced at its native 1024x1024", () => {
+  // run 51515185149: sending width/height to flux-1-schnell is rejected outright, and the model
+  // always returns 1024x1024 - so a 1280x720 request still costs exactly one 1024x1024 image.
+  assert.equal(estimateImageNeurons({ model: SCHNELL, width: 1280, height: 720 }), 57.6);
+  assert.equal(estimateImageNeurons({ model: SCHNELL, width: 512, height: 512 }), 57.6);
 });
 
 test("flux-1-schnell refuses more steps than the model accepts instead of mispricing them", () => {
@@ -95,6 +97,18 @@ test("flux-2-klein-4b bills a 1 MP minimum: 1024x1024 and 512x512 both cost 104.
 test("flux-2-klein-4b scales per megapixel above 1024x1024", () => {
   // Cloudflare's "first MP" is 1024x1024, so 2048x2048 is 4 MP -> 416.8
   assert.equal(estimateImageNeurons({ model: KLEIN, width: 2048, height: 2048 }), 416.8);
+});
+
+test("flux-2-klein-4b does accept a size, and it is sent", async () => {
+  const p = await tmpLedger();
+  let seen = null;
+  const res = await generateImage({
+    prompt: "a cover", model: KLEIN, width: 1280, height: 720, ledgerPath: p, now,
+    callModel: async (model, body) => { seen = body; return { image: Buffer.from("x").toString("base64") }; },
+  });
+  assert.equal(seen.width, 1280);
+  assert.equal(seen.height, 720);
+  assert.equal(res.requestedSizeIgnored, false);
 });
 
 test("an unlisted model cannot be priced, so it cannot be estimated", () => {
@@ -215,7 +229,7 @@ test("generateImage refuses a non-commercial model before any network call", asy
   assert.equal(calls, 0);
 });
 
-test("generateImage writes the bytes, records the spend, and passes width/height/steps through", async () => {
+test("generateImage writes the bytes, records the spend, and sends only what the model accepts", async () => {
   const p = await tmpLedger();
   const out = path.join(path.dirname(p), "bg.jpg");
   let seen = null;
@@ -230,12 +244,15 @@ test("generateImage writes the bytes, records the spend, and passes width/height
     callModel: async (model, body) => { seen = { model, body }; return { image: Buffer.from("hello").toString("base64") }; },
   });
   assert.equal(seen.model, SCHNELL);
-  assert.deepEqual(seen.body, { prompt: "a dark corridor", width: 1280, height: 720, steps: 4 });
-  assert.equal(res.cost, 67.2);
+  // no width/height: flux-1-schnell rejects them (run 51515185149)
+  assert.deepEqual(seen.body, { prompt: "a dark corridor", steps: 4 });
+  assert.equal(res.cost, 57.6);
+  assert.deepEqual(res.size, { width: 1024, height: 1024 });
+  assert.equal(res.requestedSizeIgnored, true);
   assert.equal(res.bytes, 5);
   assert.equal(await fs.readFile(out, "utf8"), "hello");
   const after = await readLedger(p, now);
-  assert.equal(after.neurons, 67.2);
+  assert.equal(after.neurons, 57.6);
   assert.equal(after.images, 1);
 });
 
