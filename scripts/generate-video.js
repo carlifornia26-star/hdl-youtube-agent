@@ -1,6 +1,7 @@
 import { applyHookCheck } from "./hook-check.js";
 import { MASTER_TARGET_SECONDS as TARGET_MIN_SECONDS, masterWordBudget, logUsableWordBudget, applySpeechCeiling, TEASER_CEILING_SECONDS } from "./runtime-budget.js";
 import { assertPublishStuck } from "./publish-assertion.js";
+import { recordRun } from "./neuron-budget.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { pickTodaysBook, pickTodaysBookForChannel } from "./catalog.js";
@@ -8,8 +9,23 @@ import { runWorkersAi, generateScript, generateBonusScenes, topupScenesForRound,
   REPAIR_DEGENERATE_WORDS,
   assertScenePlanFits,
   deriveSceneCount,
+  estimateRunNeurons,
 } from "./cf-ai.js";
 import { fetchStockClip, fetchUnsplashPhoto, unsplashAttributionLine } from "./assets.js";
+
+// Record what this run actually spent, so the next run's allowance guard is not guessing
+// (main, 2026-12-24). Best effort: a ledger failure must never fail a run that already published.
+async function recordNeuronSpend() {
+  try {
+    const spent = estimateRunNeurons();
+    if (!(spent > 0)) return;
+    const r = await recordRun({ runId: process.env.GITHUB_RUN_ID, neurons: spent });
+    console.log(`Workers AI spend recorded: ${spent.toFixed(0)} neurons${r.total ? ` (ledger total ${r.total.toFixed(0)})` : ""}`);
+  } catch (e) {
+    console.warn(`Could not record this run's neuron spend: ${e.message}`);
+  }
+}
+
 import { loadUsedClipIds, saveUsedClipIds } from "./scene-history.js";
 import { readYieldHistory, writeYieldHistory, pessimisticYield, recordYieldRun } from "./scene-yield.js";
 import { synthesizeVoice, resolveRotationRun } from "./voice.js";
@@ -2373,10 +2389,11 @@ main()
     console.error(err);
     process.exitCode = 1;
   })
-  .finally(() =>
+  .finally(async () => {
+    await recordNeuronSpend();
     // exiftool-vendored keeps its own child process running (that's how it's fast across
     // multiple calls) — without this the Node process never exits on its own and the GitHub
     // Actions step just hangs until the job timeout. Returned (not fire-and-forget) so the
     // process actually waits for the child to terminate before exiting.
-    exiftool.end()
-  );
+    await exiftool.end();
+  });

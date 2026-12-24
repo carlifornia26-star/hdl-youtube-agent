@@ -31,6 +31,7 @@ import {
   logAiUsageSummary,
   runWorkersAi,
   isWorkersQuotaExhausted,
+  estimateRunNeurons,
 } from "./cf-ai.js";
 import { fetchStockClip, fetchUnsplashPhoto, unsplashAttributionLine } from "./assets.js";
 import { synthesizeVoice, pickTodaysVoice } from "./voice.js";
@@ -60,6 +61,7 @@ import { requireLongFormMaster, uploadVideo, uploadThumbnail, uploadCaptionTrack
 import { appendVideoEntry } from "./manifest.js";
 import { makeVerticalCut } from "./make-vertical-cut.js";
 import { assertPublishStuck } from "./publish-assertion.js";
+import { recordRun } from "./neuron-budget.js";
 
 const BUILD_DIR = path.resolve("build");
 const STATE_PATH = path.resolve("countdown-state.json");
@@ -1534,6 +1536,20 @@ async function main() {
   console.log("Done.");
 }
 
+
+// Record what this run actually spent, so the next run's allowance guard is not guessing
+// (main, 2026-12-24). Best effort: a ledger failure must never fail a run that already published.
+async function recordNeuronSpend() {
+  try {
+    const spent = estimateRunNeurons();
+    if (!(spent > 0)) return;
+    const r = await recordRun({ runId: process.env.GITHUB_RUN_ID, neurons: spent });
+    console.log(`Workers AI spend recorded: ${spent.toFixed(0)} neurons${r.total ? ` (ledger total ${r.total.toFixed(0)})` : ""}`);
+  } catch (e) {
+    console.warn(`Could not record this run's neuron spend: ${e.message}`);
+  }
+}
+
 // Guarded so unit tests can import the pure helpers without starting a build.
 if (process.argv[1] && process.argv[1].endsWith("countdown-video.js")) {
   main().catch(async (err) => {
@@ -1555,5 +1571,5 @@ if (process.argv[1] && process.argv[1].endsWith("countdown-video.js")) {
       }
     } catch { /* summary is best-effort */ }
     process.exitCode = 1;
-  });
+  }).finally(recordNeuronSpend);
 }
