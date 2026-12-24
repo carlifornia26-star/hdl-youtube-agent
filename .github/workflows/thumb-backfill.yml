@@ -28,6 +28,10 @@ on:
         type: choice
         options: ["no", "yes"]
         default: "no"
+      background_dir:
+        description: "Folder of generated backgrounds from the image lane (one file per book slug). Empty = stock photos only."
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -70,6 +74,7 @@ jobs:
           EXTRA=""
           if [ "${{ inputs.upload }}" = "yes" ]; then EXTRA="$EXTRA --upload"; fi
           if [ "${{ inputs.include_labels }}" = "yes" ]; then EXTRA="$EXTRA --include-labels"; fi
+          if [ -n "${{ inputs.background_dir }}" ]; then EXTRA="$EXTRA --background-dir=${{ inputs.background_dir }}"; fi
           echo "Manifest: ${{ inputs.manifest }} limit=${{ inputs.limit }} extra=$EXTRA"
           node scripts/thumb-backfill.js --manifest="${{ inputs.manifest }}" --limit="${{ inputs.limit }}" --channel="3" $EXTRA
         env:
