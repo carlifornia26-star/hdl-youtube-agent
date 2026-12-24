@@ -1,0 +1,43 @@
+name: Pipeline status sweep (read-only)
+# Daily: for every video the manifests say should have published in the last few days, ask YouTube
+# whether it actually is public (main, 2026-12-24). The publish assertion catches a schedule that
+# never stuck at upload time; this catches the other half - correctly scheduled, never went live -
+# which is what three private videos on channel 3 looked like from outside.
+#
+# Read-only against YouTube (videos.list only, 1 unit per 50 ids). It changes nothing and publishes
+# nothing. Red when a video is late, so a missed publish is visible instead of sitting in a manifest.
+on:
+  schedule:
+    - cron: "0 6 * * *" # 06:00 UTC - after the day's runs, before the 16:00Z publish moment
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Sweep the last three days
+        env:
+          C1_ID: ${{ secrets.YT_CLIENT_ID }}
+          C1_SEC: ${{ secrets.YT_CLIENT_SECRET }}
+          C1_TOK: ${{ secrets.YT_REFRESH_TOKEN }}
+          C2_ID: ${{ secrets.YOUTUBE_CLIENT_ID_2 }}
+          C2_SEC: ${{ secrets.YOUTUBE_CLIENT_SECRET_2 }}
+          C2_TOK: ${{ secrets.YOUTUBE_REFRESH_TOKEN_2 }}
+          C3_ID: ${{ secrets.YOUTUBE_CLIENT_ID_3 }}
+          C3_SEC: ${{ secrets.YOUTUBE_CLIENT_SECRET_3 }}
+          C3_TOK: ${{ secrets.YOUTUBE_REFRESH_TOKEN_3 }}
+          C4_ID: ${{ secrets.YOUTUBE_CLIENT_ID_4 }}
+          C4_SEC: ${{ secrets.YOUTUBE_CLIENT_SECRET_4 }}
+          C4_TOK: ${{ secrets.YOUTUBE_REFRESH_TOKEN_4 }}
+          SWEEP_DAYS: "3"
+        run: node scripts/status-sweep.js
