@@ -12,6 +12,10 @@ on:
         description: "Which channel credential sets to use, space separated (default all four)"
         required: false
         default: "1 2 3 4"
+      hold_until:
+        description: "Fallback only: ISO timestamp to push the schedule to when clearing publishAt fails"
+        required: false
+        default: ""
 permissions:
   contents: read
 concurrency:
@@ -32,6 +36,7 @@ jobs:
         env:
           VIDEO_IDS: ${{ inputs.video_ids }}
           CHANNELS_IN: ${{ inputs.channels }}
+          HOLD_UNTIL: ${{ inputs.hold_until }}
           C1_ID: ${{ secrets.YT_CLIENT_ID }}
           C1_SEC: ${{ secrets.YT_CLIENT_SECRET }}
           C1_TOK: ${{ secrets.YT_REFRESH_TOKEN }}
