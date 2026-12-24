@@ -96,17 +96,25 @@ jobs:
         run: node scripts/image-lane.js --budget
 
       - name: Commit the image and the ledger
-        if: success() && inputs.commit == 'yes'
+        # always(): a run that spent neurons and then failed must still record the spend, or the
+        # ceiling under-counts exactly when it matters. Run 51519181425 generated pet-friendly.jpg,
+        # lost the push to a concurrent run ("fetch first") and left no trace in the ledger.
+        if: always() && inputs.commit == 'yes'
         env:
           IMAGE_OUT: ${{ inputs.out }}
         run: |
           set -euo pipefail
           git config user.name "hdl-image-lane"
           git config user.email "actions@users.noreply.github.com"
-          git add -- "$IMAGE_OUT" automation-health/image-lane-usage.json
+          # The image may not exist if the run failed before writing it; the ledger still must land.
+          git add -- "$IMAGE_OUT" || echo "no image to add (run did not get that far)"
+          git add -- automation-health/image-lane-usage.json || echo "no ledger to add"
           if git diff --cached --quiet; then
             echo "Nothing to commit."
             exit 0
           fi
           git commit -m "Image lane: ${IMAGE_OUT}"
+          # Another dispatch may have committed while this one ran; rebase onto it instead of
+          # failing the push and dropping the artefact.
+          git pull --rebase --autostash
           git push
