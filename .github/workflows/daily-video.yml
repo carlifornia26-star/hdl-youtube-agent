@@ -196,9 +196,14 @@ jobs:
             # epoch, so the rotation is deterministic and needs no stored state.
             CHANNELS=(1 2 4)
             DAY=$(( $(date -u +%s) / 86400 ))
+            # 2026-12-24 (instinct): GitHub starts scheduled runs hours late - the first run of the
+            # 22:20Z slot was created at 02:39Z the NEXT day. The rotation therefore follows the
+            # SLOT's UTC day, not the day the runner happened to start, or a late run silently
+            # rotates a channel twice and skips another.
+            if [ "$(date -u +%-H)" -lt 12 ]; then DAY=$(( DAY - 1 )); fi
             IDX=$(( DAY % 3 ))
             case "$SCHEDULE" in
-              "0 2 * * *")  CHANNEL="${CHANNELS[$IDX]}" ;;
+              "20 22 * * *"|"0 2 * * *")  CHANNEL="${CHANNELS[$IDX]}" ;;
               # Monthly localized video test: channel 1, whatever the day index says.
               "0 4 * * 0")  CHANNEL="1" ;;
               "0 10 * * *") CHANNEL="${CHANNELS[$(((IDX + 1) % 3))]}" ;;
