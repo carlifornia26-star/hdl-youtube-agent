@@ -137,6 +137,21 @@ jobs:
           PUBLISH_HOUR_UTC: "16"
           PUBLISH_MINUTE_UTC: "0"
 
+      # The day's Short file, kept for 30 days (main, 2026-12-24). The pipeline uploads the Short to
+      # YouTube but never keeps the file, which is why a repost test had nothing to repost. This is
+      # the only rendered video this repo keeps in an artifact: it is 55s, it publishes at 16:00Z
+      # the same day, and on a public repo an artifact is downloadable by any signed-in user, so it
+      # is visible slightly before it goes live. That trade is deliberate and it is the same one the
+      # QC stills already make.
+      - name: Keep the day's Short file
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: countdown-short-${{ github.run_number }}-ch3
+          path: build/short_vertical.mp4
+          retention-days: 30
+          if-no-files-found: ignore
+
       - name: Upload run artifacts
         if: always()
         uses: actions/upload-artifact@v4
