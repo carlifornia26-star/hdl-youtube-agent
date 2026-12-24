@@ -58,6 +58,7 @@ import { loadUsedClipIds, saveUsedClipIds } from "./scene-history.js";
 import { exceedsVoicelessThreshold } from "./voiceless-gate.js";
 import { requireLongFormMaster, uploadVideo, uploadThumbnail, uploadCaptionTrack, publishVideo, createPlaylist, addVideoToPlaylist } from "./youtube.js";
 import { appendVideoEntry } from "./manifest.js";
+import { makeVerticalCut } from "./make-vertical-cut.js";
 
 const BUILD_DIR = path.resolve("build");
 const STATE_PATH = path.resolve("countdown-state.json");
@@ -1451,10 +1452,48 @@ async function main() {
     throw new Error(`YouTube did not confirm a schedule for ${uploaded.id}; refusing to record an unconfirmed publish time.`);
   }
 
+  // 10b) The Short beside the long video (main, 2026-12-24). Channel 3 has published long videos
+  // with no Short since 9 December, so this closes a product gap, not just test plumbing.
+  //
+  // Deliberately LAST and deliberately non-fatal: the long video is already uploaded, captioned and
+  // scheduled by the time this runs, so a Short that fails (quota, ffmpeg, upload rejection) costs
+  // a Short and never the day's video. It also spends the channel's remaining quota, which is why
+  // it goes after the captions rather than before them.
+  let shortVideoId = null;
+  try {
+    const shortPath = path.join(BUILD_DIR, "short_vertical.mp4");
+    await makeVerticalCut({ input: uploadPath, output: shortPath, seconds: 55 });
+    const shortUpload = await uploadVideo({
+      rotationRun,
+      videoKind: "short",
+      videoPath: shortPath,
+      title: `${enTitle} #Shorts`,
+      description: `${enDescription.slice(0, 400)}\n\n#Shorts`,
+      tags,
+      categoryId: "24",
+      privacyStatus: "private",
+    });
+    shortVideoId = shortUpload.id;
+    console.log(`Short uploaded (private): https://youtube.com/watch?v=${shortVideoId}`);
+    await publishVideo({
+      rotationRun,
+      videoKind: "short",
+      videoPath: shortPath,
+      videoId: shortVideoId,
+      publishAt: confirmedPublishAt,
+      allowImmediate: false,
+      lockPublishAt: true,
+    });
+    console.log(`Short scheduled with the long video at ${confirmedPublishAt}`);
+  } catch (e) {
+    shortVideoId = null;
+    console.warn(`SHORT_SKIPPED: no Short today (${e.message}). The long video is unaffected - it is already scheduled.`);
+  }
+
   // 11) State + manifest (committed/pushed by the workflow).
   await appendVideoEntry({
     video_id: uploaded.id,
-    short_video_id: null,
+    short_video_id: shortVideoId,
     book_slug: "series-countdown",
     page_url: null,
     title: enTitle,
