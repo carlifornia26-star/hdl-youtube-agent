@@ -20,9 +20,16 @@
 //   * The GitHub token is a Worker secret. It is never in this file, wrangler.toml or the repo.
 
 export const SLOTS = [
-  { key: "countdown", workflow: "series-countdown.yml", hourUtc: 18, minuteUtc: 0, graceHours: 9 },
-  { key: "teaser", workflow: "daily-video.yml", hourUtc: 22, minuteUtc: 20, graceHours: 7 },
-  { key: "teaser-localized", workflow: "daily-video.yml", hourUtc: 4, minuteUtc: 0, graceHours: 7, sundaysOnly: true },
+  // The inputs are the workflow's own workflow_dispatch inputs, not invented here: the countdown
+  // takes `language` (its public slot is English) and the teaser takes `channel`, where "auto" means
+  // "the channel the 22:20Z schedule would have picked", resolved inside the workflow so the rotation
+  // cannot drift between the scheduled path and this one.
+  { key: "countdown", workflow: "series-countdown.yml", hourUtc: 18, minuteUtc: 0, graceHours: 9, inputs: { language: "en" } },
+  { key: "teaser", workflow: "daily-video.yml", hourUtc: 22, minuteUtc: 20, graceHours: 7, inputs: { channel: "auto" } },
+  // The Sunday 04:00Z localized run is deliberately NOT dispatchable: it is a channel-1 test run and
+  // the owner's channel 1 is not something an outside trigger starts on its own. It is still reported
+  // when it is missing; it just is not filled.
+  { key: "teaser-localized", workflow: "daily-video.yml", hourUtc: 4, minuteUtc: 0, graceHours: 7, sundaysOnly: true, dispatchable: false },
 ];
 
 export function dueAt(dayIso, slot) {
@@ -50,7 +57,7 @@ export function decide({ now, runs, dispatched, days = 2, slots = SLOTS }) {
         return t >= due.getTime() && t <= close.getTime();
       });
       if (served) continue;
-      out.push({ slotKey, dayIso, slot, due, close, alreadyDispatched: Boolean(dispatched[slotKey]) });
+      out.push({ slotKey, dayIso, slot, due, close, dispatchable: slot.dispatchable !== false, alreadyDispatched: Boolean(dispatched[slotKey]) });
     }
   }
   return out;
@@ -66,12 +73,12 @@ async function listRuns({ repo, token, sinceIso }) {
   return (body.workflow_runs || []).map((r) => ({ id: r.id, workflow: (r.path || "").split("/").pop(), created_at: r.created_at, conclusion: r.conclusion }));
 }
 
-async function dispatch({ repo, token, workflow, force = false }) {
+async function dispatch({ repo, token, workflow, inputs = {} }) {
   const url = `https://api.github.com/repos/${repo}/actions/workflows/${workflow}/dispatches`;
   const res = await fetch(url, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "User-Agent": "hdl-slot-trigger", "Content-Type": "application/json" },
-    body: JSON.stringify({ ref: "main", inputs: { force: String(force) } }),
+    body: JSON.stringify({ ref: "main", inputs }),
   });
   if (!res.ok && res.status !== 204) throw new Error(`dispatch ${workflow} ${res.status}: ${(await res.text()).slice(0, 200)}`);
   return true;
@@ -95,11 +102,12 @@ async function checkAndMaybeFire(env, now = Date.now()) {
   const actions = decide({ now, runs, dispatched });
   const results = [];
   for (const a of actions) {
+    if (!a.dispatchable) { results.push({ slotKey: a.slotKey, action: "report-only" }); continue; }
     if (a.alreadyDispatched) { results.push({ slotKey: a.slotKey, action: "already-dispatched" }); continue; }
     // Record first, then dispatch: a crash between the two leaves a slot recorded but unstarted, a
     // visible miss rather than a duplicate run.
     await env.SLOTS.put(a.slotKey, JSON.stringify({ at: new Date(now).toISOString(), workflow: a.slot.workflow }));
-    await dispatch({ repo, token, workflow: a.slot.workflow });
+    await dispatch({ repo, token, workflow: a.slot.workflow, inputs: a.slot.inputs || {} });
     results.push({ slotKey: a.slotKey, action: "dispatched", workflow: a.slot.workflow, due: a.due.toISOString() });
   }
   return { checked: SLOTS.length, runs: runs.length, fired: results.filter((r) => r.action === "dispatched").length, results };
