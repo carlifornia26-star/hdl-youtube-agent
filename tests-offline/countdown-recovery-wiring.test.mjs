@@ -10,7 +10,7 @@ const src = readFileSync(new URL("../scripts/countdown-video.js", import.meta.ur
 
 test("the build path runs the sizing gate and does not clamp", () => {
   const gateAt = src.indexOf("assertCountdownScriptSizing(scenes, { requestedScenes, maxTotalWords })");
-  const logAt = src.indexOf("logUsableWordBudget(totalWords, runtimeBudget)");
+  const logAt = src.indexOf("logUsableWordBudget(totalWords, scriptBudget)");
   assert.ok(gateAt > 0, "sizing gate call not found in the build path");
   assert.ok(logAt > gateAt, "the budget log must follow the gate");
   assert.equal(src.indexOf("const clamped = clampScenesToRoleMax(scenes, maxTotalWords);"), -1,
