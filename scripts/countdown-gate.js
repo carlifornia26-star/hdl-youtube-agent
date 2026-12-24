@@ -15,10 +15,25 @@ const RUNNING = new Set(["in_progress", "queued", "requested", "waiting", "pendi
 
 export const COUNTDOWN_SLOT_HOUR_UTC = 18;
 export const COUNTDOWN_GRACE_MINUTES = 240;
+// The teaser's own slot, and the window in which a run still belongs to the previous UTC day.
+// The teaser is scheduled at 22:20Z but GitHub starts it hours later - run 51493466393, the first
+// run under the 22:20Z cron, was created at 02:39:58Z the NEXT day. Keying the ordering day on
+// "today" therefore asked for the wrong day's countdown: at 02:40Z on 24 Dec it looked for a
+// 24 Dec countdown, found none (that one is not due until 18:00Z), and held the teaser for a
+// countdown that was still 15 hours away.
+export const TEASER_SLOT_HOUR_UTC = 22;
+export const SLOT_DAY_ROLLOVER_HOUR_UTC = 12;
+
+export function orderingDay(at, rolloverHourUtc = SLOT_DAY_ROLLOVER_HOUR_UTC) {
+  const when = at instanceof Date ? at : new Date(at);
+  const day = new Date(when.getTime());
+  if (day.getUTCHours() < rolloverHourUtc) day.setUTCDate(day.getUTCDate() - 1);
+  return day.toISOString().slice(0, 10);
+}
 
 export function countdownGate({ runs = [], now = new Date(), slotHourUtc = COUNTDOWN_SLOT_HOUR_UTC, graceMinutes = COUNTDOWN_GRACE_MINUTES } = {}) {
   const at = now instanceof Date ? now : new Date(now);
-  const day = at.toISOString().slice(0, 10);
+  const day = orderingDay(at);
   const todays = (runs || []).filter((r) => String(r && r.created_at || "").startsWith(day));
 
   if (todays.some((r) => r.status === "completed")) {
