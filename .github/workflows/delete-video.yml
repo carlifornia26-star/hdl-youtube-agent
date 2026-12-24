@@ -15,8 +15,11 @@ on:
         description: "Which channel credential sets to use, space separated (default all four)"
         required: false
         default: "1 2 3 4"
+      reason:
+        description: "Why this video is being deleted, in words a person can read in three weeks"
+        required: true
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: delete-video
   cancel-in-progress: false
@@ -34,6 +37,8 @@ jobs:
       - name: Delete under each channel's credentials
         env:
           VIDEO_IDS: ${{ inputs.video_ids }}
+          DELETE_REASON: ${{ inputs.reason }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           CONFIRM: ${{ inputs.confirm }}
           CHANNELS_IN: ${{ inputs.channels }}
           C1_ID: ${{ secrets.YT_CLIENT_ID }}
@@ -61,3 +66,24 @@ jobs:
             LABEL="$ch" YT_CLIENT_ID="$CID" YT_CLIENT_SECRET="$CSEC" YT_REFRESH_TOKEN="$CTOK" \
               node scripts/delete-video.js || echo "CHANNEL_CREDS=$ch RUN_FAILED"
           done
+
+      - name: Commit the manifest write-back
+        if: always()
+        run: |
+          set -euo pipefail
+          git config user.name "hdl-maintenance-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add videos-manifest.json videos-manifest-2.json videos-manifest-3.json videos-manifest-4.json
+          if git diff --cached --quiet; then
+            echo "No manifest changes to commit."
+            exit 0
+          fi
+          git commit -m "Record the manual action in the video manifest [skip ci]"
+          for attempt in 1 2 3; do
+            echo "Manifest push attempt $attempt..."
+            if git push; then echo "Manifest write-back pushed."; exit 0; fi
+            git fetch origin main || true
+            git rebase --autostash origin/main || { git rebase --abort 2>/dev/null || true; break; }
+          done
+          echo "::error title=Manifest write-back not committed::The channel was changed but the manifest change did not reach main. The record still disagrees with the channel."
+          exit 1
