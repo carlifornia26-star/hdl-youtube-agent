@@ -106,7 +106,20 @@ jobs:
             echo "Narration language: ${REQ:-day rotation} - localized private test (rotation hold keeps it private)"
           fi
 
+      - name: Check the Workers AI allowance
+        id: pool
+        run: |
+          set -euo pipefail
+          node --input-type=module -e '
+            import { preflight } from "./scripts/neuron-budget.js";
+            const r = await preflight();
+            console.error(`Workers AI allowance: ${r.reason}`);
+            if (!r.ok) console.error(`::notice title=Run skipped on allowance::${r.reason}. The pool resets 00:00 UTC; this run stops cleanly instead of dying mid-render on a 429.`);
+            console.log(`skip=${r.ok ? "false" : "true"}`);
+          ' >> "$GITHUB_OUTPUT"
+
       - name: Generate + upload today's countdown video
+        if: steps.pool.outputs.skip != 'true'
         run: |
           set -euo pipefail
           echo "Channel: 3 (series countdown)"
