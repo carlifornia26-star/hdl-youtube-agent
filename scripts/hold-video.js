@@ -12,6 +12,7 @@
 //
 // Env: YT_CLIENT_ID, YT_CLIENT_SECRET, YT_REFRESH_TOKEN, VIDEO_IDS (comma separated), LABEL.
 import { google } from "googleapis";
+import { markHeld } from "./manifest-writeback.js";
 
 async function main() {
   const label = process.env.LABEL || "?";
@@ -24,6 +25,27 @@ async function main() {
   const oauth2 = new google.auth.OAuth2(process.env.YT_CLIENT_ID, process.env.YT_CLIENT_SECRET);
   oauth2.setCredentials({ refresh_token: process.env.YT_REFRESH_TOKEN });
   const youtube = google.youtube({ version: "v3", auth: oauth2 });
+
+  // Write the hold back into the manifest (instinct, 2026-12-24). Without this the record still
+  // says the video publishes at 16:00Z, and three weeks later that reads as a pipeline that
+  // invented a publish. The reason is required: a hold with no reason is the same silence.
+  async function writeBack(id) {
+    try {
+      const result = await markHeld({
+        channel: label,
+        videoId: id,
+        reason: process.env.HOLD_REASON,
+        runUrl: process.env.RUN_URL || null,
+      });
+      console.log(
+        `CHANNEL_CREDS=${label} ${id}: manifest ${result.found ? "updated" : "has no entry for this video"}` +
+          (result.found ? ` (published_at was ${result.previousPublishedAt ?? "already null"})` : "")
+      );
+    } catch (e) {
+      console.error(`CHANNEL_CREDS=${label} ${id}: manifest write-back FAILED (${e.message}) - the video is held, the record is not`);
+      process.exitCode = 1;
+    }
+  }
 
   for (const id of ids) {
     const before = await youtube.videos.list({ part: ["status", "snippet"], id: [id] });
@@ -42,7 +64,11 @@ async function main() {
       continue;
     }
     if (st.privacyStatus === "private" && !st.publishAt) {
-      console.log(`CHANNEL_CREDS=${label} ${id}: already private and unscheduled - nothing to do`);
+      // Already held on YouTube - but the manifest may still claim a publish time, which is the
+      // exact state that made three private videos read as phantom publishes. Fall through to the
+      // write-back instead of returning early (instinct, 2026-12-24).
+      console.log(`CHANNEL_CREDS=${label} ${id}: already private and unscheduled - nothing to change on YouTube, checking the record`);
+      await writeBack(id);
       continue;
     }
     // Clearing the schedule: omitting publishAt does NOT do it (run 50946819097 and again 51044124053 -
@@ -69,7 +95,9 @@ async function main() {
     if (!held) {
       console.error(`CHANNEL_CREDS=${label} ${id}: HOLD FAILED - the schedule is still set`);
       process.exitCode = 1;
+      continue;
     }
+    await writeBack(id);
   }
 }
 

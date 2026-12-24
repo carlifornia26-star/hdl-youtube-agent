@@ -13,6 +13,7 @@
 //
 // Env: YT_CLIENT_ID, YT_CLIENT_SECRET, YT_REFRESH_TOKEN, VIDEO_IDS, CONFIRM, LABEL.
 import { google } from "googleapis";
+import { markDeleted } from "./manifest-writeback.js";
 
 async function main() {
   const label = process.env.LABEL || "?";
@@ -53,6 +54,23 @@ async function main() {
     console.log(`CHANNEL_CREDS=${label} ${id}: after items=${(after.data.items || []).length} DELETED=${gone}`);
     if (!gone) {
       console.error(`CHANNEL_CREDS=${label} ${id}: DELETE FAILED - the video is still listed`);
+      process.exitCode = 1;
+      continue;
+    }
+    // Remove the entry (instinct, 2026-12-24): a deleted video left in the manifest is how
+    // oVPdhHwxwQ4 kept a published_at after it no longer existed.
+    try {
+      const writeBack = await markDeleted({
+        channel: label,
+        videoId: id,
+        reason: process.env.DELETE_REASON,
+        runUrl: process.env.RUN_URL || null,
+      });
+      console.log(
+        `CHANNEL_CREDS=${label} ${id}: manifest ${writeBack.found ? "entry removed" : "has no entry for this video"}`
+      );
+    } catch (e) {
+      console.error(`CHANNEL_CREDS=${label} ${id}: manifest write-back FAILED (${e.message}) - the video is deleted, the record is not`);
       process.exitCode = 1;
     }
   }
