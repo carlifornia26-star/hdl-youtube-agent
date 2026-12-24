@@ -66,7 +66,7 @@ on:
         required: true
         default: "1"
         type: choice
-        options: ["1", "2", "3", "4"]
+        options: ["1", "2", "3", "4", "auto"]
       # 2026-12-20 (main): the public slot narrates in English every day. The weekly language
       # rotation still exists, but only as a PRIVATE test run - pick "auto" for the day's rotation,
       # which the rotation hold in scripts/languages.js keeps private. "en" (the default, and what
@@ -184,10 +184,19 @@ jobs:
           SCHEDULE="${{ github.event.schedule }}"
           CHANNEL=""
 
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.channel }}" != "auto" ]; then
             CHANNEL="${{ github.event.inputs.channel }}"
             echo "Manual run selected."
           else
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+              # channel=auto (2026-12-25): the slot trigger outside GitHub is filling a slot the
+              # scheduler dropped, so the channel must be the one the schedule would have chosen.
+              # It reuses the 22:20Z rotation rule below unchanged - that rule resolves the SLOT's
+              # UTC day (the hour<12 rollover), so a dispatch at 05:20Z the next morning picks the
+              # same channel a 22:20Z run would have. Nothing about the rotation itself changes.
+              SCHEDULE="20 22 * * *"
+              echo "Automatic slot dispatch: using the 22:20Z rotation rule."
+            fi
             # One plain UTC cron per channel now (see the `on.schedule` comment above for why
             # the old EDT/EST DST-pair dance is gone) — a straight lookup, no offset check needed.
             # Two teaser slots rotate channels 1/2/4 by UTC day (2026-12-11, main): slot A takes
