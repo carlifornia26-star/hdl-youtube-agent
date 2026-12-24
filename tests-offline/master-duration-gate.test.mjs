@@ -16,12 +16,23 @@ test("long-form scheduling with a missing master cannot reach YouTube", async ()
   await assert.rejects(publishVideo({ videoId: "fixture", rotationRun, youtubeClient, allowImmediate: true }), /before public scheduling of fixture: missing master file/);
 });
 
-test("both main schedules recheck the actual file; only teaser Shorts are exempt", () => {
-  for (const [script, shortCount] of [["generate-video.js", 3], ["countdown-video.js", 0]]) {
+test("both main schedules recheck the actual file; only Shorts are exempt", () => {
+  // The countdown gained a Short on 2026-12-24 (ch3 had published no Shorts since 9 December), so its
+  // exemption count moved from 0 to 2 - the Short's own uploadVideo and publishVideo calls. What this
+  // guards is unchanged: the long-form publish in both scripts names a real videoPath, and a Short is
+  // the only publish that may skip the long-form master gate. The countdown's long-form call is
+  // asserted below to carry no videoKind at all.
+  for (const [script, shortCount] of [["generate-video.js", 3], ["countdown-video.js", 2]]) {
     const code = readFileSync(new URL(`../scripts/${script}`, import.meta.url), "utf8");
     assert.match(code, /await publishVideo\(\{\s+rotationRun,\s+videoPath: uploadPath,/);
     assert.equal((code.match(/videoKind: "short"/g) || []).length, shortCount);
   }
+  const countdown = readFileSync(new URL("../scripts/countdown-video.js", import.meta.url), "utf8");
+  const longFormAt = countdown.indexOf("const publishResult = await publishVideo({");
+  assert.ok(longFormAt > 0, "countdown-video.js: the long-form publish call is missing");
+  const longForm = countdown.slice(longFormAt, countdown.indexOf("});", longFormAt));
+  assert.match(longForm, /videoPath: uploadPath/, "the long-form publish must name the encoded master");
+  assert.doesNotMatch(longForm, /videoKind/, "the long-form publish must not be exempted as a Short");
 });
 
 // Main's rule, 2026-12-20: "extend rather than refuse... only refuse if it is still short after
