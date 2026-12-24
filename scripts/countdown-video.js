@@ -348,6 +348,31 @@ export const COUNTDOWN_SCRIPT_TARGET_WORDS = countdownWordBand().min;
 // what bounded it. Seven scenes is roughly half of the one response that did come back clean.
 export const COUNTDOWN_SCRIPT_CHUNK_SHOWS = 3;
 
+// The word band for one generation call, in one place (main, 2026-12-24). The prompt states it and
+// the generation check enforces it; two copies of this arithmetic is exactly the seam that let the
+// sizing gate and the prompt disagree about the scene count.
+export function countdownCallBand({ chunkShows, includeIntro = true, includeOutro = true, targetWords = 0 }) {
+  const perShow = requiredScenesPerShow();
+  const callMin =
+    (includeIntro ? COUNTDOWN_ROLE_WORDS.intro.min : 0) +
+    chunkShows * scenesPerShowMinimum(perShow) +
+    (includeOutro ? COUNTDOWN_ROLE_WORDS.outro.min : 0);
+  const minWords = Math.max(callMin, targetWords);
+  return { min: minWords, max: Math.round(minWords * 1.05) };
+}
+
+// A call that comes back meaningfully over its band is a failed generation, not something to clean
+// up later (main, 2026-12-24). The evidence: three runs on the same prompt wrote 37, 45 and 65 words
+// a scene. At 37 the script needed no correction at all; at 65 against role maxima totalling about
+// 41 the clamp had to remove 44% and the drop removed five scenes, one of which carried a rank
+// reveal. The cascade exists to rescue runs that should never have been accepted.
+export const COUNTDOWN_CALL_OVERSHOOT_LIMIT = 0.1;
+
+export function callOvershoot({ words, band, limit = COUNTDOWN_CALL_OVERSHOOT_LIMIT }) {
+  const ceiling = Math.round(band.max * (1 + limit));
+  return { words, band, ceiling, over: words > ceiling };
+}
+
 export function buildCountdownScriptPrompt({
   format,
   shows,
@@ -382,12 +407,7 @@ export function buildCountdownScriptPrompt({
   // to far more than the 1,300-word ceiling, so aiming at them is what made the clamp throw away 63
   // per cent of a script. Five per cent over the minimums is the room a scene needs to read naturally.
   const perShow = requiredScenesPerShow();
-  const callMin =
-    (includeIntro ? COUNTDOWN_ROLE_WORDS.intro.min : 0) +
-    shows.length * scenesPerShowMinimum(perShow) +
-    (includeOutro ? COUNTDOWN_ROLE_WORDS.outro.min : 0);
-  const minWords = Math.max(callMin, targetWords);
-  const band = { min: minWords, max: Math.round(minWords * 1.05) };
+  const band = countdownCallBand({ chunkShows: shows.length, includeIntro, includeOutro, targetWords });
   // The share each scene gets, stated as ONE number (main, 2026-12-24). The prompt already carried a
   // total and a per-role range, and run 51454108112 still came back at 2,095 words over 26 scenes
   // against a 1,295-word budget - about 80 words a scene where the roles said 25-75. A range the
@@ -450,7 +470,7 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
   for (const [index, chunk] of chunks.entries()) {
     const includeIntro = index === 0;
     const includeOutro = index === chunks.length - 1;
-    const prompt = buildCountdownScriptPrompt({
+    let prompt = buildCountdownScriptPrompt({
       format,
       shows: chunk.shows,
       genre,
@@ -460,6 +480,14 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
       includeOutro,
       rankStart: chunk.rankStart,
       titleText,
+      targetWords: Math.ceil(perCallTarget(chunk.shows.length, includeIntro, includeOutro) *
+        Math.max(1, (runtimeBudget?.targetWords || 0) / countdownWordBand(shows.length).min)),
+    });
+    // The same band the prompt was given, computed by the same function (main, 2026-12-24).
+    const callBand = countdownCallBand({
+      chunkShows: chunk.shows.length,
+      includeIntro,
+      includeOutro,
       targetWords: Math.ceil(perCallTarget(chunk.shows.length, includeIntro, includeOutro) *
         Math.max(1, (runtimeBudget?.targetWords || 0) / countdownWordBand(shows.length).min)),
     });
@@ -503,12 +531,30 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
         parseError = err;
         parsed = null;
       }
+      // Words per scene is a checked input, not a diagnostic (main, 2026-12-24). A call that comes
+      // back meaningfully over its band is a failed generation and is asked again, because the
+      // alternative is what happened on 23 Dec: 65 words a scene against maxima totalling about 41,
+      // a 44% clamp, five dropped scenes and a rank reveal among them.
+      const callWords = parsed ? parsed.reduce((a, sc) => a + wordCount(sc.line), 0) : 0;
+      const perScene = parsed && parsed.length ? Math.round((callWords / parsed.length) * 10) / 10 : 0;
+      const overshoot = parsed ? callOvershoot({ words: callWords, band: callBand }) : null;
       console.log(
         `Countdown script call ${index + 1}/${chunks.length} attempt ${attempt}: prompt_chars=${prompt.length} ` +
           `max_tokens=${COUNTDOWN_SCRIPT_CALL_MAX_TOKENS} scenes_requested=${sceneCount} ` +
-          `scenes_returned=${parsed ? parsed.length : 0} elapsed_ms=${elapsedMs}` +
+          `scenes_returned=${parsed ? parsed.length : 0} words=${callWords} words_per_scene=${perScene} ` +
+          `band=${callBand.min}-${callBand.max} overshoot=${overshoot ? overshoot.over : "n/a"} elapsed_ms=${elapsedMs}` +
           (parseError ? ` parse_error=${JSON.stringify(parseError.message).slice(0, 120)}` : "")
       );
+      if (overshoot && overshoot.over) {
+        parsed = null;
+        parseError = new Error(
+          `overshot its band: ${callWords} words against a ${callBand.min}-${callBand.max} band (limit ${overshoot.ceiling})`
+        );
+        if (attempt === 1) {
+          prompt += `\n\nHARD LIMIT: your previous answer came back at ${callWords} words over ${sceneCount} scenes, about ${perScene} a scene. ` +
+            `This call must be between ${callBand.min} and ${callBand.max} words in total. Cut, do not pad: write fewer words per scene, keep every scene.`;
+        }
+      }
       if (!parsed && attempt === 2) {
         throw new Error(`Countdown script call ${index + 1}/${chunks.length} returned unusable JSON twice: ${parseError.message}`);
       }
