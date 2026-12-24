@@ -102,6 +102,11 @@ jobs:
     timeout-minutes: 120
 
     steps:
+      - name: Checkout latest repository state
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       # Ordering rule (main, 2026-12-23): the countdown is the product and its Workers AI allowance
       # is account-wide and daily. The teaser does not start until the countdown for this UTC day has
       # finished, whatever the outcome. If it has not, the teaser skips the day rather than spending
@@ -144,11 +149,6 @@ jobs:
         run: |
           echo "No teaser today: the countdown has not finished for this UTC day (see the gate above)."
           echo "The generate/upload step is skipped; the remaining steps are bookkeeping only."
-
-      - name: Checkout latest repository state
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - name: Show repository version being used
         run: |
