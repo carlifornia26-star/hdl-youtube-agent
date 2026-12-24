@@ -1886,6 +1886,12 @@ export async function translateCaptionsLocal(lines, targetLang) {
         reject(new Error(`translate-captions.py exited ${code} for ${targetLang}: ${detail.slice(0, 300)}`));
       }
     });
+    // A translator that exits before reading its input (a crash, a missing model, an import error)
+    // closes the pipe under us; without this listener that surfaces as an uncaught EPIPE and takes
+    // the whole run down instead of failing this one caption track. The exit code below is the
+    // real error and is what gets reported (2026-12-25: the two stub tests in caption-local.test.mjs
+    // died with "write EPIPE" rather than the "exited 3" they assert).
+    proc.stdin.on("error", () => {});
     proc.stdin.end(payload);
   }); }
   function finishCaptionResult(stdout) {

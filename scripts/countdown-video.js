@@ -52,6 +52,7 @@ import {
   pickTodaysCaptionStyle,
   captionStyleForScene,
   extendMasterToSeconds,
+  assertVideoQuality,
 } from "./render.js";
 import { fetchBackgroundMusic, attributionLine } from "./music.js";
 import { loadUsedMusicTitles, saveUsedMusicTitles } from "./music-history.js";
@@ -203,6 +204,39 @@ export function countdownScriptSizingProjection(words, sceneCount, wordsPerSecon
     floorWords,
     short: projectedMasterSeconds < floorSeconds - toleranceSeconds,
   };
+}
+
+// The Short is a delivered file like any other (main, 2026-12-25). makeVerticalCut asks ffmpeg for
+// 1080x1920 at 60 fps, but an ask is not a measurement: a filter graph that silently came out at
+// 30 fps, or a cut that produced a truncated or empty file, would otherwise upload a Short that
+// breaks the owner's rule. Everything here is read from the export itself - dimensions, both
+// encoded frame-rate fields, duration and bytes - and a file that fails is not uploaded at all.
+export async function assertShortExport(filePath, { expectedSeconds, toleranceSeconds = 6, minBytes = 100_000 } = {}) {
+  const stream = await assertVideoQuality(filePath, { orientation: "vertical" });
+  const duration = await probeDuration(filePath);
+  const { size: bytes } = await fs.stat(filePath);
+  const maxSeconds = expectedSeconds + toleranceSeconds;
+  if (!Number.isFinite(duration) || duration < 5) {
+    throw new Error(`Short preflight: ${filePath} reports a ${duration}s duration, which cannot be a Short`);
+  }
+  if (duration > maxSeconds) {
+    throw new Error(`Short preflight: ${filePath} is ${duration.toFixed(1)}s, over the ${maxSeconds}s ceiling for a ${expectedSeconds}s cut`);
+  }
+  if (!(bytes >= minBytes)) {
+    throw new Error(`Short preflight: ${filePath} is ${bytes} bytes, under the ${minBytes}-byte floor`);
+  }
+  console.log(JSON.stringify({
+    shortPreflight: true,
+    runId: process.env.GITHUB_RUN_ID || null,
+    filePath,
+    width: stream.width,
+    height: stream.height,
+    fps: stream.avg_frame_rate,
+    nominal: stream.r_frame_rate,
+    duration: Math.round(duration * 10) / 10,
+    bytes,
+  }));
+  return { duration, bytes, width: stream.width, height: stream.height };
 }
 
 export function countdownScenesForShows(showsCount = COUNTDOWN_SHOWS, perShow = requiredScenesPerShow()) {
@@ -1535,6 +1569,7 @@ async function main() {
   try {
     const shortPath = path.join(BUILD_DIR, "short_vertical.mp4");
     await makeVerticalCut({ input: uploadPath, output: shortPath, seconds: 55, timeoutMs: 8 * 60_000 });
+    await assertShortExport(shortPath, { expectedSeconds: 55 });
     const shortUpload = await uploadVideo({
       rotationRun,
       videoKind: "short",
