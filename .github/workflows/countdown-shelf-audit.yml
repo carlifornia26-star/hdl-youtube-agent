@@ -1,0 +1,64 @@
+name: Countdown shelf audit (read-only)
+# Read-only: for every recent upload whose title claims a count, read the English caption track and
+# report how many ranks the narration states, in what order, and which are missing.
+#
+# Why it exists (main, 2026-12-24): every gate added on 23-24 Dec protects future runs, and the first
+# look at what was already published found a live "10 New Series" video with eight entries. The next
+# time a gate changes, the first question should be what it says about work already published, and
+# the answer should be one dispatch away. This writes nothing, unlists nothing and deletes nothing.
+on:
+  workflow_dispatch:
+    inputs:
+      channels:
+        description: "Which channel credential sets to use, space separated (default 3)"
+        required: false
+        default: "3"
+      limit:
+        description: "How many recent uploads to consider (default 25)"
+        required: false
+        default: "25"
+permissions:
+  contents: read
+concurrency:
+  group: countdown-shelf-audit
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Audit under each channel's credentials
+        env:
+          CHANNELS_IN: ${{ inputs.channels }}
+          LIMIT: ${{ inputs.limit }}
+          C1_ID: ${{ secrets.YT_CLIENT_ID }}
+          C1_SEC: ${{ secrets.YT_CLIENT_SECRET }}
+          C1_TOK: ${{ secrets.YT_REFRESH_TOKEN }}
+          C2_ID: ${{ secrets.YOUTUBE_CLIENT_ID_2 }}
+          C2_SEC: ${{ secrets.YOUTUBE_CLIENT_SECRET_2 }}
+          C2_TOK: ${{ secrets.YOUTUBE_REFRESH_TOKEN_2 }}
+          C3_ID: ${{ secrets.YOUTUBE_CLIENT_ID_3 }}
+          C3_SEC: ${{ secrets.YOUTUBE_CLIENT_SECRET_3 }}
+          C3_TOK: ${{ secrets.YOUTUBE_REFRESH_TOKEN_3 }}
+          C4_ID: ${{ secrets.YOUTUBE_CLIENT_ID_4 }}
+          C4_SEC: ${{ secrets.YOUTUBE_CLIENT_SECRET_4 }}
+          C4_TOK: ${{ secrets.YOUTUBE_REFRESH_TOKEN_4 }}
+        run: |
+          set -uo pipefail
+          for ch in ${CHANNELS_IN:-3}; do
+            case "$ch" in
+              1) CID="$C1_ID"; CSEC="$C1_SEC"; CTOK="$C1_TOK" ;;
+              2) CID="$C2_ID"; CSEC="$C2_SEC"; CTOK="$C2_TOK" ;;
+              3) CID="$C3_ID"; CSEC="$C3_SEC"; CTOK="$C3_TOK" ;;
+              4) CID="$C4_ID"; CSEC="$C4_SEC"; CTOK="$C4_TOK" ;;
+            esac
+            if [ -z "${CID:-}" ]; then echo "SHELF_AUDIT creds=$ch MISSING_SECRETS"; continue; fi
+            LABEL="$ch" YT_CLIENT_ID="$CID" YT_CLIENT_SECRET="$CSEC" YT_REFRESH_TOKEN="$CTOK" \
+              node scripts/countdown-shelf-audit.js || echo "SHELF_AUDIT creds=$ch RUN_FAILED"
+          done
