@@ -59,6 +59,7 @@ import { exceedsVoicelessThreshold } from "./voiceless-gate.js";
 import { requireLongFormMaster, uploadVideo, uploadThumbnail, uploadCaptionTrack, publishVideo, createPlaylist, addVideoToPlaylist } from "./youtube.js";
 import { appendVideoEntry } from "./manifest.js";
 import { makeVerticalCut } from "./make-vertical-cut.js";
+import { assertPublishStuck } from "./publish-assertion.js";
 
 const BUILD_DIR = path.resolve("build");
 const STATE_PATH = path.resolve("countdown-state.json");
@@ -1451,6 +1452,10 @@ async function main() {
   if (!confirmedPublishAt) {
     throw new Error(`YouTube did not confirm a schedule for ${uploaded.id}; refusing to record an unconfirmed publish time.`);
   }
+  // Read the state back from YouTube before anything is recorded (main, 2026-12-24). On 22 December
+  // run 17 recorded published_at 16:00Z for a video that was private with no publishAt and never
+  // went public; every gate had checked our own call rather than the result.
+  await assertPublishStuck({ videoId: uploaded.id, expectPublishAt: confirmedPublishAt });
 
   // 10b) The Short beside the long video (main, 2026-12-24). Channel 3 has published long videos
   // with no Short since 9 December, so this closes a product gap, not just test plumbing.

@@ -1,5 +1,6 @@
 import { applyHookCheck } from "./hook-check.js";
 import { MASTER_TARGET_SECONDS as TARGET_MIN_SECONDS, masterWordBudget, logUsableWordBudget, applySpeechCeiling, TEASER_CEILING_SECONDS } from "./runtime-budget.js";
+import { assertPublishStuck } from "./publish-assertion.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { pickTodaysBook, pickTodaysBookForChannel } from "./catalog.js";
@@ -2274,6 +2275,12 @@ async function main() {
   }
   if (!confirmedPublishAt) {
     throw new Error(`YouTube did not confirm a schedule for ${uploaded.id}; refusing to record an unconfirmed publish time.`);
+  }
+  // Read the state back before recording it (main, 2026-12-24). Same rule as the countdown lane:
+  // the record must describe what YouTube actually has, not what we asked it for.
+  await assertPublishStuck({ videoId: uploaded.id, expectPublishAt: confirmedPublishAt });
+  if (shortVideoId) {
+    await assertPublishStuck({ videoId: shortVideoId, expectPublishAt: confirmedPublishAt });
   }
 
   // 7c) Short captions, part 2 — the remaining languages, attempted only after both videos are

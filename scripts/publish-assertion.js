@@ -1,0 +1,97 @@
+// Read the publish state back from YouTube and fail if it is not what we just recorded.
+//
+// Why this exists (main, 2026-12-24): on 22 December countdown run 17 reported success and commit
+// 97c8dc1 wrote published_at 16:00Z for JWH4gIeVMT4. The video was private, had no publishAt and
+// never went public. Every gate passed because every gate was checking our own call rather than
+// the result. Until this exists, "published" in the manifest means only "we called the API".
+//
+// Two shapes, because the pipeline legitimately does two things:
+//   scheduled  - the video is private with publishAt set. The assertion is that the schedule
+//                actually stuck, which is precisely what failed on 22 December.
+//   immediate  - the video is public and YouTube has stamped publishedAt.
+// A scheduled video that has not reached its publish moment is NOT a failure; whether it went live
+// on time is a later question, and assertWentLive answers it for the status sweep.
+// Loaded lazily so this module (and its tests) do not need the whole YouTube client, and the
+// googleapis dependency, just to check a status object.
+async function defaultClient() {
+  const { getYoutubeClient } = await import("./youtube.js");
+  return getYoutubeClient();
+}
+
+function sameInstant(a, b, toleranceMs = 60_000) {
+  if (!a || !b) return false;
+  const ta = new Date(a).getTime();
+  const tb = new Date(b).getTime();
+  if (!Number.isFinite(ta) || !Number.isFinite(tb)) return false;
+  return Math.abs(ta - tb) <= toleranceMs;
+}
+
+export async function readVideoState({ videoId, youtube = null }) {
+  const yt = youtube || (await defaultClient());
+  const res = await yt.videos.list({ part: ["status"], id: [videoId] });
+  const item = (res.data.items || [])[0];
+  if (!item) return { found: false, videoId };
+  const st = item.status || {};
+  return {
+    found: true,
+    videoId,
+    privacyStatus: st.privacyStatus ?? null,
+    publishAt: st.publishAt ?? null,
+    publishedAt: st.publishedAt ?? null,
+    uploadStatus: st.uploadStatus ?? null,
+  };
+}
+
+// Called immediately after publishVideo(). Throws when the state YouTube reports disagrees with
+// what we are about to record, so the run fails instead of writing a publish that did not happen.
+export async function assertPublishStuck({ videoId, expectPublishAt = null, youtube = null }) {
+  const state = await readVideoState({ videoId, youtube });
+  if (!state.found) {
+    throw new Error(`Publish assertion failed: ${videoId} is not visible to these credentials after upload.`);
+  }
+  if (expectPublishAt) {
+    if (state.privacyStatus === "public") {
+      // Published early is not the failure this asserts against, but it is not what we asked for
+      // either, so say so loudly and let the caller decide.
+      console.warn(`Publish assertion: ${videoId} is already PUBLIC although ${expectPublishAt} was requested.`);
+      return { ...state, outcome: "public-early" };
+    }
+    if (state.privacyStatus !== "private" || !state.publishAt) {
+      throw new Error(
+        `Publish assertion failed: ${videoId} should be private with publishAt ${expectPublishAt}, but YouTube reports ` +
+          `privacy=${state.privacyStatus ?? "?"} publishAt=${state.publishAt ?? "none"}. The schedule did not stick; ` +
+          `refusing to record a publish that will not happen.`
+      );
+    }
+    if (!sameInstant(state.publishAt, expectPublishAt)) {
+      throw new Error(
+        `Publish assertion failed: ${videoId} is scheduled for ${state.publishAt} but ${expectPublishAt} was recorded. ` +
+          `A record that disagrees with YouTube makes the next run's collision check wrong.`
+      );
+    }
+    return { ...state, outcome: "scheduled" };
+  }
+  if (state.privacyStatus !== "public" || !state.publishedAt) {
+    throw new Error(
+      `Publish assertion failed: ${videoId} should be public with a publishedAt, but YouTube reports ` +
+        `privacy=${state.privacyStatus ?? "?"} publishedAt=${state.publishedAt ?? "none"}.`
+    );
+  }
+  return { ...state, outcome: "public" };
+}
+
+// For the status sweep: a video we recorded as publishing at <at> should be public by now.
+export async function assertWentLive({ videoId, scheduledFor, graceMinutes = 90, youtube = null }) {
+  const state = await readVideoState({ videoId, youtube });
+  if (!state.found) return { ...state, live: false, reason: "not visible to these credentials" };
+  if (state.privacyStatus === "public" && state.publishedAt) return { ...state, live: true };
+  const due = new Date(scheduledFor).getTime() + graceMinutes * 60_000;
+  if (Number.isFinite(due) && Date.now() < due) {
+    return { ...state, live: false, reason: `not due yet (${scheduledFor} + ${graceMinutes}m)` };
+  }
+  return {
+    ...state,
+    live: false,
+    reason: `should have published at ${scheduledFor} and did not (privacy=${state.privacyStatus ?? "?"}, publishAt=${state.publishAt ?? "none"})`,
+  };
+}
