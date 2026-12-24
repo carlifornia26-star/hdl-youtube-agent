@@ -41,3 +41,15 @@ jobs:
           C4_TOK: ${{ secrets.YOUTUBE_REFRESH_TOKEN_4 }}
           SWEEP_DAYS: "3"
         run: node scripts/status-sweep.js
+
+      # Which slots had a run and which had none (main, 2026-12-25). The sweep above answers "did a
+      # scheduled video go live"; this answers "did a run even get created", which is what cost the
+      # owner 24 December: the 22:20Z teaser slot produced no run at all and nothing in the repo
+      # could say so. always() so a late video in the sweep above does not hide the slot report.
+      - name: Slot report (which slots had no run)
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SLOT_DAYS: "7"
+        run: node scripts/slot-report.js
