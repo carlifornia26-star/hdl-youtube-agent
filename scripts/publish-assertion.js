@@ -44,7 +44,34 @@ export async function readVideoState({ videoId, youtube = null }) {
 
 // Called immediately after publishVideo(). Throws when the state YouTube reports disagrees with
 // what we are about to record, so the run fails instead of writing a publish that did not happen.
-export async function assertPublishStuck({ videoId, expectPublishAt = null, youtube = null }) {
+export async function assertPublishStuck({
+  videoId,
+  expectPublishAt = null,
+  youtube = null,
+  attempts = 6,
+  delayMs = 6000,
+  wait = (ms) => new Promise((r) => setTimeout(r, ms)),
+}) {
+  // Bounded re-read (main, 2026-12-24): YouTube can take a moment to reflect a schedule it has
+  // just accepted, and a false alarm on a run that would have been fine is not acceptable either.
+  // Poll a few times over about thirty seconds and only fail if it is still wrong. The check itself
+  // is not negotiable - the retry is for latency, never for a state that stays wrong.
+  let lastError = null;
+  for (let attempt = 1; attempt <= Math.max(1, attempts); attempt++) {
+    try {
+      return await assertPublishStuckOnce({ videoId, expectPublishAt, youtube });
+    } catch (e) {
+      lastError = e;
+      if (attempt < attempts) {
+        console.warn(`Publish assertion attempt ${attempt}/${attempts} not satisfied yet (${e.message}); re-reading in ${delayMs}ms`);
+        await wait(delayMs);
+      }
+    }
+  }
+  throw lastError;
+}
+
+async function assertPublishStuckOnce({ videoId, expectPublishAt = null, youtube = null }) {
   const state = await readVideoState({ videoId, youtube });
   if (!state.found) {
     throw new Error(`Publish assertion failed: ${videoId} is not visible to these credentials after upload.`);

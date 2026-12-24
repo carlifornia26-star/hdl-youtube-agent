@@ -14,15 +14,25 @@
 // decides what to do with the file, and a failure here is the caller's to treat as non-fatal.
 import { spawn } from "node:child_process";
 
-function run(cmd, args) {
+function run(cmd, args, timeoutMs = 0) {
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] });
+    let timer = null;
+    if (timeoutMs > 0) {
+      timer = setTimeout(() => {
+        // A time budget lets the Short fail alone (main, 2026-12-24): the long video is already
+        // scheduled by the time this runs, so a slow cut must not hold the job open.
+        try { child.kill("SIGKILL"); } catch { /* already gone */ }
+        reject(new Error(`${cmd} exceeded its ${Math.round(timeoutMs / 1000)}s budget and was killed`));
+      }, timeoutMs);
+    }
     let out = "";
     let err = "";
     child.stdout.on("data", (d) => { out += d.toString(); });
     child.stderr.on("data", (d) => { err += d.toString(); });
-    child.on("error", reject);
+    child.on("error", (e) => { if (timer) clearTimeout(timer); reject(e); });
     child.on("close", (code) => {
+      if (timer) clearTimeout(timer);
       if (code === 0) resolve(out);
       else reject(new Error(`${cmd} exited ${code}: ${err.slice(-800)}`));
     });
@@ -44,7 +54,7 @@ export async function probe(file) {
   };
 }
 
-export async function makeVerticalCut({ input, output, seconds = 55, start = 0, log = console.log }) {
+export async function makeVerticalCut({ input, output, seconds = 55, start = 0, timeoutMs = 8 * 60_000, log = console.log }) {
   if (!input || !output) throw new Error("makeVerticalCut needs an input and an output path");
   const src = await probe(input);
   if (!src.duration) throw new Error(`cannot read a duration from ${input}`);
@@ -71,7 +81,7 @@ export async function makeVerticalCut({ input, output, seconds = 55, start = 0, 
     "-c:a", "aac", "-b:a", "128k", "-ar", "48000",
     "-movflags", "+faststart",
     output,
-  ]);
+  ], timeoutMs);
 
   const out = await probe(output);
   const problems = [];

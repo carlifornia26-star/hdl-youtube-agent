@@ -1469,7 +1469,7 @@ async function main() {
   let shortVideoId = null;
   try {
     const shortPath = path.join(BUILD_DIR, "short_vertical.mp4");
-    await makeVerticalCut({ input: uploadPath, output: shortPath, seconds: 55 });
+    await makeVerticalCut({ input: uploadPath, output: shortPath, seconds: 55, timeoutMs: 8 * 60_000 });
     const shortUpload = await uploadVideo({
       rotationRun,
       videoKind: "short",
