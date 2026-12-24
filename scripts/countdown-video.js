@@ -604,7 +604,8 @@ export function clampScenesToRoleMax(scenes, maxTotalWords = COUNTDOWN_MAX_TOTAL
   const before = lengths.reduce((total, count) => total + count, 0);
   if (before <= maxTotalWords) return { scenes, before, after: before, changed: 0 };
 
-  const candidates = lengths.map((count, index) => ({ count, index, max: sceneRole(index, scenes.length).max }))
+  const derivedRoles = assignSceneRoles(scenes).roles;
+  const candidates = lengths.map((count, index) => ({ count, index, max: derivedRoles[index].max }))
     .filter(({ count, max }) => count > max)
     .sort((a, b) => b.count - a.count || a.index - b.index);
   const clamped = [...scenes];
@@ -669,7 +670,7 @@ export function dropScenesToCeiling(
     dropped.push({
       kind: "scene",
       index: victim,
-      role: sceneRole(victim, scenes.length).role,
+      role: assignSceneRoles(scenes).roles[victim].role,
       words: size,
       line: String(scenes[victim].line || "").slice(0, 80),
     });
@@ -698,7 +699,7 @@ export function dropScenesToCeiling(
       dropped.push({
         kind: "trim",
         index: victim,
-        role: sceneRole(victim, scenes.length).role,
+        role: assignSceneRoles(scenes).roles[victim].role,
         words: size - wordCount(line),
         line: String(line).slice(0, 80),
       });
@@ -728,10 +729,46 @@ export function sceneRole(index, count) {
   const role = COUNTDOWN_SHOW_SCENE_ROLES[Math.min(within, COUNTDOWN_SHOW_SCENE_ROLES.length - 1)];
   return { role, ...COUNTDOWN_ROLE_WORDS[role] };
 }
+// --- Roles from the scenes actually present (main, 2026-12-24) --------------------------------
+// sceneRole() below assigns roles by position against a requested count, and that is what produced
+// the broken countdown oVPdhHwxwQ4: the script returned 26 scenes against 32 requested, so every
+// role after the shortfall was mapped against the wrong total, the guard protected lines that were
+// never reveals, and the ceiling dropped the one scene that carried a real rank reveal. The video
+// went out with eight entries and three numbers in it.
+// A rank marker at the start of a line is the only evidence in the script itself of where an entry
+// begins, so roles are read from that: everything before the first marker is the intro, each marker
+// opens an entry, and within an entry the first scene is the reveal, the second the why, the rest
+// detail. A script with no markers at all falls back to the positional mapping and says so, because
+// guessing from position is what the fallback is for.
+const RANK_MARKER = /^\s*(?:#\s*)?(\d{1,2})\s*[.):\-]|^\s*(?:at\s+|coming\s+in\s+at\s+)?number\s+(\d{1,2})\b|^\s*(\d{1,2})\s+[a-z]/i;
+
+export function hasRankMarker(line) {
+  return RANK_MARKER.test(String(line || ""));
+}
+
+export function assignSceneRoles(scenes) {
+  const starts = [];
+  scenes.forEach((s, i) => { if (hasRankMarker(s.line)) starts.push(i); });
+  if (!starts.length) {
+    return { roles: scenes.map((_, i) => sceneRole(i, scenes.length)), derived: false, entries: 0 };
+  }
+  const roles = new Array(scenes.length).fill(null);
+  for (let i = 0; i < starts[0]; i++) roles[i] = { role: "intro", ...COUNTDOWN_ROLE_WORDS.intro };
+  starts.forEach((start, k) => {
+    const end = k + 1 < starts.length ? starts[k + 1] : scenes.length;
+    for (let i = start; i < end; i++) {
+      const role = COUNTDOWN_SHOW_SCENE_ROLES[Math.min(i - start, COUNTDOWN_SHOW_SCENE_ROLES.length - 1)];
+      roles[i] = { role, ...COUNTDOWN_ROLE_WORDS[role] };
+    }
+  });
+  return { roles, derived: true, entries: starts.length };
+}
+
 export function findShortScenes(scenes) {
   const short = [];
+  const { roles } = assignSceneRoles(scenes);
   scenes.forEach((s, i) => {
-    const { role, min, max } = sceneRole(i, scenes.length);
+    const { role, min, max } = roles[i];
     const words = wordCount(s.line);
     if (words < min) short.push({ index: i, role, words, min, max });
   });
@@ -758,7 +795,7 @@ export async function expandShortCountdownScenes({ scenes, shows, format, genre,
     `SCENES TO LENGTHEN:\n${shortList || "(none individually, but the whole script is too short: lengthen the reveal and why scenes toward their upper range)"}\n\n` +
     `Facts must come ONLY from this verified data; never invent facts, dates, ratings, networks or plot claims:\n${showList}\n\n` +
     `Rules: never repeat a sentence or a 6+ word phrase across scenes; no markdown, no stage directions, no scene numbers inside the line; keep each scene about the show it already names; only the final scene may ask the viewer for anything.\n\n` +
-    `CURRENT SCRIPT (context only - rewrite only the listed scenes):\n${JSON.stringify({ scenes: scenes.map((s, i) => ({ index: i + 1, role: sceneRole(i, scenes.length).role, line: s.line })) })}`;
+    `CURRENT SCRIPT (context only - rewrite only the listed scenes):\n${JSON.stringify({ scenes: scenes.map((s, i) => ({ index: i + 1, role: assignSceneRoles(scenes).roles[i].role, line: s.line })) })}`;
   const schema = {
     type: "object",
     properties: { updates: { type: "array", minItems: 1, maxItems: scenes.length,
