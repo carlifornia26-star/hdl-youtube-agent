@@ -54,12 +54,19 @@ export const RATE_CARD = {
     neuronsPerStep: 9.6,
     defaultSteps: 4,
     maxSteps: 8,
+    // flux-1-schnell's schema is prompt/steps/seed only: sending width/height is rejected with
+    // "Additional or unevaluated properties '/width, /height' not allowed" (run 51515185149).
+    // It always returns 1024x1024, so that - not what the caller asked for - is what gets priced.
+    acceptsSize: false,
+    nativeWidth: 1024,
+    nativeHeight: 1024,
     commercial: true,
     licence: "Apache-2.0",
     goodAt: "cover art, promo stills, thumbnail backgrounds; the best quality-per-second of the free set",
   },
   "@cf/black-forest-labs/flux-2-klein-4b": {
     kind: "megapixel",
+    acceptsSize: true,
     neuronsPerOutputMegapixel: 104.2,
     neuronsPerInputMegapixel: 21.48,
     minBilledMegapixels: 1,
@@ -131,8 +138,12 @@ export function assertCommercialModel(model) {
 
 export function estimateImageNeurons({ model, width = 1024, height = 1024, steps } = {}) {
   const row = assertCommercialModel(model);
-  const w = Math.max(1, Math.trunc(Number(width) || 0));
-  const h = Math.max(1, Math.trunc(Number(height) || 0));
+  // A model that ignores size is priced at the size it really produces, never at the size asked
+  // for: pricing a requested 1280x720 that comes back 1024x1024 would under-report the spend.
+  const askedW = Math.max(1, Math.trunc(Number(width) || 0));
+  const askedH = Math.max(1, Math.trunc(Number(height) || 0));
+  const w = row.acceptsSize ? askedW : row.nativeWidth;
+  const h = row.acceptsSize ? askedH : row.nativeHeight;
   if (row.kind === "tile-step") {
     const useSteps = Math.max(1, Math.trunc(Number(steps) || row.defaultSteps));
     if (useSteps > row.maxSteps) {
@@ -311,8 +322,10 @@ export async function generateImage({
   await writeLedger(reserved, ledgerPath);
 
   const body = { prompt: String(prompt).trim() };
-  if (width) body.width = Math.trunc(width);
-  if (height) body.height = Math.trunc(height);
+  if (row.acceptsSize) {
+    if (width) body.width = Math.trunc(width);
+    if (height) body.height = Math.trunc(height);
+  }
   if (row.kind === "tile-step") body.steps = Math.max(1, Math.trunc(Number(steps) || row.defaultSteps));
 
   let result;
@@ -335,7 +348,10 @@ export async function generateImage({
     bytes = buf.length;
   }
 
-  return { model, cost, outPath, bytes, ledger: reserved, check: checkBudget({ ledger: reserved, cost: 0, ceiling }) };
+  const size = row.acceptsSize
+    ? { width: Math.trunc(width), height: Math.trunc(height) }
+    : { width: row.nativeWidth, height: row.nativeHeight };
+  return { model, cost, outPath, bytes, size, requestedSizeIgnored: !row.acceptsSize, ledger: reserved, check: checkBudget({ ledger: reserved, cost: 0, ceiling }) };
 }
 
 // --- CLI --------------------------------------------------------------------
@@ -381,6 +397,9 @@ async function main() {
       return;
     }
     console.log(`OK    ${model} ${width}x${height} cost ${res.cost} neurons; day now ${res.ledger.neurons}/${ceiling} over ${res.ledger.images} image(s).`);
+    if (res.requestedSizeIgnored) {
+      console.log(`SIZE  ${model} produces ${res.size.width}x${res.size.height} and takes no width/height; the ${width}x${height} asked for is applied downstream by the thumbnail renderer.`);
+    }
     if (res.outPath) console.log(`WROTE ${res.outPath} (${res.bytes} bytes)`);
   } catch (err) {
     if (err && (err.budget || err.licence || err.quotaExhausted)) {
