@@ -8,7 +8,7 @@ const src = readFileSync(new URL("../scripts/countdown-video.js", import.meta.ur
 const code = src.split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
 
 test("the genre-spotlight title drops the genre instead of printing null", () => {
-  assert.match(code, /genre \? `Top 10 \$\{genre\} Series You Need to Watch in \$\{year\}` : `Top 10 Series You Need to Watch in \$\{year\}`/);
+  assert.match(code, /genre \? `Top \$\{count\} \$\{genre\} Series You Need to Watch in \$\{year\}` : `Top \$\{count\} Series You Need to Watch in \$\{year\}`/);
   assert.doesNotMatch(code, /title: \(month, year, genre\) => `Top 10 \$\{genre\} Series/);
 });
 
