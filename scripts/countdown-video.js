@@ -1,4 +1,4 @@
-import { MASTER_TARGET_SECONDS as TARGET_MIN_SECONDS, KOKORO_BASELINE_WPS, masterWordBudget, logUsableWordBudget } from "./runtime-budget.js";
+import { MASTER_TARGET_SECONDS as TARGET_MIN_SECONDS, MASTER_BUDGET_SECONDS, KOKORO_BASELINE_WPS, masterWordBudget, logUsableWordBudget } from "./runtime-budget.js";
 // Series-countdown daily pipeline for channel 3 (owner instruction 2026-12-09, WhatsApp:
 // "Lets do that for one of the YouTube channels also pay attention to the thumbnail and lets
 // change the name...make those changes for channel 3 and it should always be up to date and
@@ -132,6 +132,52 @@ export function countdownFloorReachable(floorSeconds = TARGET_MIN_SECONDS) {
   return best >= countdownFloorWords(floorSeconds);
 }
 
+// --- Deriving the entry count from the budget (main, 2026-12-24) -------------------------------
+// The countdown used to fix ten shows and then ask whether the format fitted the voice. It does not
+// fit: run 51454108112 encoded 1,308 words to 556.0s, which is 2.35 words per second of encoded
+// master against the 2.59 the word budget assumes, and the difference is per-scene overhead - about
+// 2.4s a scene, measured over that run's 21 scenes. Size the speech to the budget without
+// subtracting that and every script overruns by the overhead. Subtract it and ten shows no longer
+// fit at all: 32 scenes leave 423s of speech, 1,096 words, against 1,270 words of role minimums.
+// So the count is derived from the budget and the title follows it (main, 2026-12-24: a countdown
+// of seven shows with real substance is a better video than ten at fifty seconds).
+// The headroom rule is main's, in code rather than in a comment: the format's minimums must fit
+// inside the speech time left with room to spare, not one second inside it. At af_heart's measured
+// rate that is seven entries (910 words of minimums against 1,037 available); eight fails at 1,030
+// against 1,020.
+export const SCENE_OVERHEAD_SECONDS = 2.4;
+export const ENTRY_FIT_HEADROOM = 0.1;
+
+export function deriveEntryCount({
+  wordsPerSecond = NARRATION_WORDS_PER_SECOND,
+  budgetSeconds = MASTER_BUDGET_SECONDS,
+  overheadSeconds = SCENE_OVERHEAD_SECONDS,
+  perShow = requiredScenesPerShow(),
+  headroom = ENTRY_FIT_HEADROOM,
+  maxEntries = COUNTDOWN_SHOWS,
+} = {}) {
+  const fixedMin = COUNTDOWN_ROLE_WORDS.intro.min + COUNTDOWN_ROLE_WORDS.outro.min;
+  let last = null;
+  for (let entries = maxEntries; entries >= 1; entries--) {
+    const scenes = entries * perShow + 2;
+    const speechSeconds = budgetSeconds - scenes * overheadSeconds;
+    if (speechSeconds <= 0) continue;
+    const speechWords = Math.floor(speechSeconds * wordsPerSecond);
+    const minimumWords = fixedMin + entries * scenesPerShowMinimum(perShow);
+    last = { entries, scenes, speechSeconds, speechWords, minimumWords };
+    if (minimumWords <= speechWords * (1 - headroom)) {
+      return { ...last, fitted: true, headroomWords: speechWords - minimumWords, wordsPerSecond, budgetSeconds, overheadSeconds, headroom };
+    }
+  }
+  return { entries: 0, scenes: 0, speechSeconds: 0, speechWords: 0, minimumWords: 0, fitted: false, last, wordsPerSecond, budgetSeconds, overheadSeconds, headroom };
+}
+
+// The floor in words for a script that carries its own scene overhead: 480s of master is 480s minus
+// the overhead of the scenes it is made of, not 480 x the speech rate.
+export function countdownFloorWordsWithOverhead(scenes, { wordsPerSecond = NARRATION_WORDS_PER_SECOND, overheadSeconds = SCENE_OVERHEAD_SECONDS, floorSeconds = TARGET_MIN_SECONDS } = {}) {
+  return Math.ceil(Math.max(0, floorSeconds - scenes * overheadSeconds) * wordsPerSecond);
+}
+
 export function countdownScenesForShows(showsCount = COUNTDOWN_SHOWS, perShow = requiredScenesPerShow()) {
   return showsCount * perShow + 2; // one intro, perShow scenes per show, one outro
 }
@@ -187,10 +233,10 @@ const YT_LOCALE_MAP = { zh: "zh-Hans" };
 const FORMATS = [
   {
     id: "top10-year",
-    title: (month, year) => `Top 10 Best Series of ${year} So Far (${month} Update)`,
+    title: (month, year, genre, count = COUNTDOWN_SHOWS) => `Top ${count} Best Series of ${year} So Far (${month} Update)`,
     brief: "the 10 best series of the year so far, ranked - biggest critical and audience hits first",
     thumbKeyword: "dark living room television glow",
-    number: "TOP 10",
+    number: (count = COUNTDOWN_SHOWS) => `TOP ${count}`,
   },
   {
     id: "genre-spotlight",
@@ -198,18 +244,18 @@ const FORMATS = [
     // null used to reach the title verbatim: z31dUPuhiCk (20 Dec) went out as "Top 10 null Series
     // You Need to Watch in 2026". A title is the one thing a viewer sees before deciding, so the
     // fallback drops the genre rather than printing a JavaScript value.
-    title: (month, year, genre) =>
-      genre ? `Top 10 ${genre} Series You Need to Watch in ${year}` : `Top 10 Series You Need to Watch in ${year}`,
+    title: (month, year, genre, count = COUNTDOWN_SHOWS) =>
+      genre ? `Top ${count} ${genre} Series You Need to Watch in ${year}` : `Top ${count} Series You Need to Watch in ${year}`,
     brief: "the 10 best series of ONE dominant genre this year - pick the genre with the strongest verified candidates in the pool",
     thumbKeyword: "cinema seats red dark",
     number: "TOP 10",
   },
   {
     id: "fresh-picks",
-    title: (month, year) => `10 New Series Everyone Will Be Talking About in ${month}`,
+    title: (month, year, genre, count = COUNTDOWN_SHOWS) => `${count} New Series Everyone Will Be Talking About in ${month}`,
     brief: "the 10 most notable NEW premieres of the last few months - freshness first, then quality",
     thumbKeyword: "person holding remote tv night",
-    number: "NEW",
+    number: () => "NEW",
   },
 ];
 
@@ -255,9 +301,8 @@ export function applyFormatPin(state, format) {
 
 // Pick today's 10 shows out of the verified pool, honoring the format and the recent-use
 // history (a show already featured in the last 20 videos is skipped while alternatives exist).
-export function selectShows(format, pool, state) {
+export function selectShows(format, pool, state, wanted = COUNTDOWN_SHOWS) {
   const recent = new Set(state.usedSeries.slice(-200).map((s) => s.toLowerCase()));
-  const wanted = COUNTDOWN_SHOWS;
   let candidates = pool.filter((s) => !recent.has(s.name.toLowerCase()));
   if (candidates.length < wanted) candidates = pool; // relax: better a repeat than a short list
   if (format.id === "genre-spotlight") {
@@ -313,6 +358,7 @@ export function buildCountdownScriptPrompt({
   includeOutro = true,
   rankStart = shows.length,
   targetWords = 0,
+  titleText = null,
 }) {
   // Each show's verified summary is trimmed: TVMaze summaries run to a thousand characters and
   // ten of them pushed the request past the model's response timeout (two runs died on three
@@ -352,7 +398,7 @@ export function buildCountdownScriptPrompt({
     ? `1 intro, then ${perShowWord.toUpperCase()} scenes per show (counting DOWN from #${rankStart} to #${rankStart - shows.length + 1})${includeOutro ? ", then 1 outro" : ""}`
     : `${perShowWord.toUpperCase()} scenes per show (counting DOWN from #${rankStart} to #${rankStart - shows.length + 1})${includeOutro ? ", then 1 outro" : ""}`;
   return (
-    `You write the narration for a faceless YouTube countdown video. TODAY'S VIDEO: ${format.title(monthName, year, genre)}.\n` +
+    `You write the narration for a faceless YouTube countdown video. TODAY'S VIDEO: ${titleText || format.title(monthName, year, genre)}.\n` +
     `Angle: ${format.brief}.\n\n` +
     `VERIFIED SHOW DATA (this is the entire factual basis - never invent facts, dates, ratings, networks or plot claims beyond it):\n${showList}\n\n` +
     `RULES:\n` +
@@ -398,6 +444,9 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
     chunkShows * scenesPerShowMinimum(requiredScenesPerShow()) +
     (hasOutro ? COUNTDOWN_ROLE_WORDS.outro.min : 0);
   const all = [];
+  // The title carries the derived entry count, so the model is told the same number the run will
+  // actually publish (main, 2026-12-24).
+  const titleText = format.title(monthName, year, genre, shows.length);
   for (const [index, chunk] of chunks.entries()) {
     const includeIntro = index === 0;
     const includeOutro = index === chunks.length - 1;
@@ -410,6 +459,7 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
       includeIntro,
       includeOutro,
       rankStart: chunk.rankStart,
+      titleText,
       targetWords: Math.ceil(perCallTarget(chunk.shows.length, includeIntro, includeOutro) *
         Math.max(1, (runtimeBudget?.targetWords || 0) / countdownWordBand(shows.length).min)),
     });
@@ -702,7 +752,7 @@ export async function expandShortCountdownScenes({ scenes, shows, format, genre,
   // "Unterminated string in JSON at position 15269", so the expansion never landed. Only the
   // rewritten scenes come back now, which is roughly half the output for the same result.
   const prompt =
-    `You are lengthening the narration of a faceless YouTube countdown video (${format.title(monthName, year, genre)}). ` +
+    `You are lengthening the narration of a faceless YouTube countdown video (${format.title(monthName, year, genre, shows.length)}). ` +
     `Return ONLY the scenes listed below, rewritten to their required length, as JSON {"updates":[{"index":<1-based scene number>,"line":"<narration>"}]}. ` +
     `Do not return scenes that are not listed, and return no other field: every other scene is kept exactly as it is.\n\n` +
     `SCENES TO LENGTHEN:\n${shortList || "(none individually, but the whole script is too short: lengthen the reveal and why scenes toward their upper range)"}\n\n` +
@@ -850,22 +900,22 @@ async function main() {
   // unmeasured voice is sized at the lowest observed rate (runtime-budget.js), so the unknown case
   // lands short rather than long.
   const runtimeBudget = masterWordBudget(rotationRun.voice);
-  // Derived per run from this voice's target. The old static floor let a slow voice keep a fast
-  // voice's word allowance, which is exactly how a 13-minute master passed a word-based ceiling.
-  const maxTotalWords = Math.ceil(runtimeBudget.targetWords * 1.025);
-  // A voice the fixed ten-show format cannot fit does not run (main, 2026-12-22). This sits before
-  // research, clip fetching and every AI call, so a mismatched voice costs nothing and no video is
-  // built that is structurally wrong. A night with no countdown is the better outcome.
-  const formatFit = formatFitsVoice({ runtimeBudget, maxTotalWords });
-  if (!formatFit.fits) {
+  // The entry count comes from the budget, before research and before any AI call (main,
+  // 2026-12-24). This replaces the fixed ten-show format fit: a voice that cannot carry ten shows
+  // can still carry six, and refusing the voice outright was the old answer.
+  const fit = deriveEntryCount({ wordsPerSecond: runtimeBudget.wordsPerSecond, budgetSeconds: runtimeBudget.targetSeconds });
+  if (!fit.entries) {
     throw new Error(
-      `A fixed ${formatFit.showsCount}-show countdown needs at least ${formatFit.minWords} words to fill its per-role minimums, ` +
-        `but ${rotationRun.voice} at ${runtimeBudget.wordsPerSecond} words/s gets a ${formatFit.ceilingWords}-word ceiling for ` +
-        `${TARGET_MIN_SECONDS}s of speech (about ${Math.round(formatFit.ceilingSeconds)}s at that rate) - the format cannot fit this voice. ` +
-        `Refusing before research, clips or any AI call. Deriving the entry count from the budget is the fix (main, 2026-12-22); ` +
-        `until it lands, this voice stays out of the countdown rotation.`
+      `No entry count fits the ${runtimeBudget.targetSeconds}s budget at ${runtimeBudget.wordsPerSecond} words/s with ` +
+        `${SCENE_OVERHEAD_SECONDS}s a scene of overhead and ${requiredScenesPerShow()} scenes a show - this voice cannot carry the format. ` +
+        `Refusing before research, clips or any AI call.`
     );
   }
+  // The word budget's own target ignores per-scene overhead; the fit already subtracted it, so the
+  // script is sized to the fit's speech words and the ceiling follows it. Without this the count
+  // would change and the length would not: 1,295 words over 23 scenes still encodes at about 555s.
+  const scriptBudget = { ...runtimeBudget, targetWords: fit.speechWords };
+  const maxTotalWords = Math.ceil(fit.speechWords * 1.025);
   const monthName = now.toLocaleString("en-US", { month: "long", timeZone: "UTC" });
   const year = now.getUTCFullYear();
   await fs.mkdir(BUILD_DIR, { recursive: true });
@@ -890,23 +940,30 @@ async function main() {
         `refusing to build a countdown on thin data.`
     );
   }
-  const { shows, genre } = selectShows(format, pool, state);
+  console.log(
+    `Entry count derived from the ${runtimeBudget.targetSeconds}s budget: ${fit.entries} shows, ${fit.scenes} scenes, ` +
+      `${Math.round(fit.speechSeconds)}s of speech after ${SCENE_OVERHEAD_SECONDS}s a scene of overhead, ` +
+      `${fit.speechWords} words at ${runtimeBudget.wordsPerSecond} words/s; role minimums ${fit.minimumWords}, ` +
+      `${fit.headroomWords} words of headroom (${Math.round(ENTRY_FIT_HEADROOM * 100)}% rule).`
+  );
+  const { shows, genre } = selectShows(format, pool, state, fit.entries);
   console.log(`Selected shows: ${shows.map((s) => s.name).join(" | ")}`);
   const band = countdownWordBand(shows.length);
   console.log(
-    `Scene budget derived from the ${TARGET_MIN_SECONDS}s floor: ${runtimeBudget.targetWords} words at ${runtimeBudget.wordsPerSecond} words/s, ` +
-      `${shows.length} shows (fixed by the format) x ${requiredScenesPerShow()} scenes per show = ${countdownScenesForShows(shows.length)} scenes, ` +
+    `Scene budget: ${scriptBudget.targetWords} words at ${runtimeBudget.wordsPerSecond} words/s, ` +
+      `${shows.length} shows x ${requiredScenesPerShow()} scenes per show = ${countdownScenesForShows(shows.length)} scenes, ` +
       `minimums summing to ${band.min} words against the ${maxTotalWords}-word ceiling.`
   );
-  if (!countdownFloorReachable()) {
+  const floorWordsHere = countdownFloorWordsWithOverhead(countdownScenesForShows(shows.length), { wordsPerSecond: runtimeBudget.wordsPerSecond });
+  if (scriptBudget.targetWords < floorWordsHere) {
     console.warn(
-      `The ${TARGET_MIN_SECONDS}s floor is out of reach at ${COUNTDOWN_SHOWS} shows and ${COUNTDOWN_SHOW_SCENE_ROLES.length} roles per show ` +
-        `(minimums reach ${band.min} words, about ${Math.round(band.min / NARRATION_WORDS_PER_SECOND)}s). The encoded-master gate still applies.`
+      `The ${TARGET_MIN_SECONDS}s floor needs ${floorWordsHere} words at this scene count, above the ${scriptBudget.targetWords}-word budget: ` +
+        `the script has to land near its target, not at its minimums. The encoded-master gate still applies.`
     );
   }
 
   // 2) Script (Workers AI, JSON schema, quota fallback to the 8B model).
-  let scenes = await generateCountdownScript({ format, shows, genre, monthName, year, runtimeBudget });
+  let scenes = await generateCountdownScript({ format, shows, genre, monthName, year, runtimeBudget: scriptBudget });
   // 2026-12-21 (main): the expansion call is NO LONGER gated on the run being public. Evidence:
   // four of the six runs that produced no video were localized runs whose masters came in short
   // (es 340.8s, ar 342.1s and 393.3s, fr 470.1s), and every one of them skipped this expansion
@@ -989,7 +1046,7 @@ async function main() {
   // old build path, but the build path no longer calls either of them.
   const requestedScenes = countdownScenesForShows(shows.length);
   const totalWords = assertCountdownScriptSizing(scenes, { requestedScenes, maxTotalWords });
-  logUsableWordBudget(totalWords, runtimeBudget);
+  logUsableWordBudget(totalWords, scriptBudget);
 
   console.log(`Script: ${scenes.length} scenes, ${totalWords} words.`);
 
@@ -1147,12 +1204,12 @@ async function main() {
   }
 
   // 6) Title, description, tags, localizations.
-  const enTitle = format.title(monthName, year, genre);
+  const enTitle = format.title(monthName, year, genre, shows.length);
   const rankedList = shows
     .map((s, i) => `#${shows.length - i} ${s.name} - ${s.network || "streaming"}${s.rating ? ` (rating ${s.rating})` : ""}`)
     .join("\n");
   const enDescription =
-    `${format.title(monthName, year, genre)} - a faceless countdown built from current public data.\n\n` +
+    `${format.title(monthName, year, genre, shows.length)} - a faceless countdown built from current public data.\n\n` +
     `${rankedList}\n\n` +
     `Rankings and metadata verified against Wikipedia and TVMaze on ${now.toISOString().slice(0, 10)}. ` +
     `No copyrighted clips or posters are used in this video - all footage is licensed stock.\n\n` +
@@ -1182,7 +1239,7 @@ async function main() {
       imagePath: photoPath,
       outPath: path.join(BUILD_DIR, "thumbnail.jpg"),
       titleText: enTitle,
-      numberText: format.number,
+      numberText: format.number(shows.length),
     });
     console.log("Thumbnail generated:", thumbPath);
   } catch (e) {
