@@ -1,9 +1,15 @@
 {
   "date": "2026-12-24",
-  "neurons": 288,
-  "images": 5,
+  "neurons": 345.6,
+  "images": 6,
   "byModel": {
-    "@cf/black-forest-labs/flux-1-schnell": 288
+    "@cf/black-forest-labs/flux-1-schnell": 345.6
   },
-  "lastFailure": null
+  "lastFailure": null,
+  "notes": [
+    "6 generations were billed today; 4 assets are on disk. The count is generation, not asset, because the ceiling is about neurons spent.",
+    "science-of-feeling-great.jpg was generated twice by a double dispatch of the same prompt (operator error, not a lane fault). One asset, two generations.",
+    "pet-friendly.jpg was generated at run 51519181425, lost when the commit push was rejected (remote had moved), and generated again at run 51519512306. The workflow now runs git pull --rebase before pushing, and commits the ledger even when the run fails, so a lost artefact still shows as spend.",
+    "Two earlier runs failed with a 400 before inference: flux-1-schnell rejects width/height. No image was produced and no neurons are counted for them."
+  ]
 }
