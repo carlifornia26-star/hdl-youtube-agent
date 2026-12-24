@@ -29,11 +29,14 @@ test("a fast measured voice fits, so the guard is about the voice and not a blan
 });
 
 test("the refusal runs before research, clips and every AI call", () => {
-  const guard = SRC.indexOf("formatFitsVoice({ runtimeBudget, maxTotalWords })");
-  assert.ok(guard > 0, "the guard must be called in the run");
+  // The fixed ten-show guard is gone (main, 2026-12-24): the entry count is derived instead, and a
+  // voice that cannot carry ten shows can still carry fewer. What must stay is that the decision
+  // happens before research, clips or any AI call.
+  const guard = SRC.indexOf("deriveEntryCount({ wordsPerSecond: runtimeBudget.wordsPerSecond, budgetSeconds: runtimeBudget.targetSeconds })");
+  assert.ok(guard > 0, "the entry-count derivation must be called in the run");
   for (const later of ["await researchSeries(", "await generateCountdownScript(", "await fetchStockClip("]) {
     const at = SRC.indexOf(later);
     assert.ok(at > guard, `${later} must come after the format/voice guard`);
   }
-  assert.match(SRC, /throw new Error\([\s\S]{0,400}format cannot fit this voice/, "an unfit voice throws rather than warns");
+  assert.match(SRC, /throw new Error\([\s\S]{0,400}this voice cannot carry the format/, "an unfit voice throws rather than warns");
 });
