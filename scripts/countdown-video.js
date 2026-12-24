@@ -182,6 +182,29 @@ export function countdownFloorWordsWithOverhead(scenes, { wordsPerSecond = NARRA
   return Math.ceil(Math.max(0, floorSeconds - scenes * overheadSeconds) * wordsPerSecond);
 }
 
+// The script-stage duration projection (main, 2026-12-25). This is the same arithmetic the encoded
+// master is gated on, evaluated on the final script and before a clip is fetched: speech seconds from
+// the words and the measured rate, plus per-scene overhead. Run 51678337681 needed 18 minutes of
+// render to discover it was 28.4s short; the numbers were in the log at 22:33. A shortfall inside the
+// tolerance is left to the encoded gate, so a borderline script is not refused twice.
+export const COUNTDOWN_SCRIPT_FLOOR_TOLERANCE_SECONDS = 5;
+
+export function countdownScriptSizingProjection(words, sceneCount, wordsPerSecond = NARRATION_WORDS_PER_SECOND, { floorSeconds = TARGET_MIN_SECONDS, overheadSeconds = SCENE_OVERHEAD_SECONDS, toleranceSeconds = COUNTDOWN_SCRIPT_FLOOR_TOLERANCE_SECONDS } = {}) {
+  const projectedSpeechSeconds = words / wordsPerSecond;
+  const overhead = sceneCount * overheadSeconds;
+  const projectedMasterSeconds = projectedSpeechSeconds + overhead;
+  const floorWords = countdownFloorWordsWithOverhead(sceneCount, { wordsPerSecond, overheadSeconds, floorSeconds });
+  return {
+    words,
+    sceneCount,
+    projectedSpeechSeconds,
+    overheadSeconds: overhead,
+    projectedMasterSeconds,
+    floorWords,
+    short: projectedMasterSeconds < floorSeconds - toleranceSeconds,
+  };
+}
+
 export function countdownScenesForShows(showsCount = COUNTDOWN_SHOWS, perShow = requiredScenesPerShow()) {
   return showsCount * perShow + 2; // one intro, perShow scenes per show, one outro
 }
@@ -377,6 +400,18 @@ export function callOvershoot({ words, band, limit = COUNTDOWN_CALL_OVERSHOOT_LI
   return { words, band, ceiling, over: words > ceiling };
 }
 
+// The same check at the other end (main, 2026-12-25). The band had a ceiling and no floor, so on run
+// 51678337681 three calls came back 35%, 35% and 75% under their bands and every one passed: 675
+// words against a 1,152-word budget, then an expansion to 1,007, then a render and a refusal at
+// 451.6s. A call meaningfully under its band is the same kind of failed generation as one over, and
+// gets the same one-retry-then-fail treatment.
+export const COUNTDOWN_CALL_UNDERSHOOT_LIMIT = 0.1;
+
+export function callUndershoot({ words, band, limit = COUNTDOWN_CALL_UNDERSHOOT_LIMIT }) {
+  const floor = Math.round(band.min * (1 - limit));
+  return { words, band, floor, under: words < floor };
+}
+
 export function buildCountdownScriptPrompt({
   format,
   shows,
@@ -542,11 +577,13 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
       const callWords = parsed ? parsed.reduce((a, sc) => a + wordCount(sc.line), 0) : 0;
       const perScene = parsed && parsed.length ? Math.round((callWords / parsed.length) * 10) / 10 : 0;
       const overshoot = parsed ? callOvershoot({ words: callWords, band: callBand }) : null;
+      const undershoot = parsed ? callUndershoot({ words: callWords, band: callBand }) : null;
       console.log(
         `Countdown script call ${index + 1}/${chunks.length} attempt ${attempt}: prompt_chars=${prompt.length} ` +
           `max_tokens=${COUNTDOWN_SCRIPT_CALL_MAX_TOKENS} scenes_requested=${sceneCount} ` +
           `scenes_returned=${parsed ? parsed.length : 0} words=${callWords} words_per_scene=${perScene} ` +
-          `band=${callBand.min}-${callBand.max} overshoot=${overshoot ? overshoot.over : "n/a"} elapsed_ms=${elapsedMs}` +
+          `band=${callBand.min}-${callBand.max} overshoot=${overshoot ? overshoot.over : "n/a"} ` +
+          `undershoot=${undershoot ? undershoot.under : "n/a"} elapsed_ms=${elapsedMs}` +
           (parseError ? ` parse_error=${JSON.stringify(parseError.message).slice(0, 120)}` : "")
       );
       if (overshoot && overshoot.over) {
@@ -557,6 +594,17 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
         if (attempt === 1) {
           prompt += `\n\nHARD LIMIT: your previous answer came back at ${callWords} words over ${sceneCount} scenes, about ${perScene} a scene. ` +
             `This call must be between ${callBand.min} and ${callBand.max} words in total. Cut, do not pad: write fewer words per scene, keep every scene.`;
+        }
+      }
+      if (undershoot && undershoot.under) {
+        parsed = null;
+        parseError = new Error(
+          `undershot its band: ${callWords} words against a ${callBand.min}-${callBand.max} band (floor ${undershoot.floor})`
+        );
+        if (attempt === 1) {
+          prompt += `\n\nHARD LIMIT: your previous answer came back at ${callWords} words over ${sceneCount} scenes, about ${perScene} a scene, ` +
+            `under the ${callBand.min}-word minimum for this call. Write at least ${callBand.min} words in total and at least ` +
+            `${Math.max(1, Math.round(callBand.min / sceneCount))} words in every scene. Add substance, not filler: more of what the show is about.`;
         }
       }
       if (!parsed && attempt === 2) {
@@ -1134,6 +1182,23 @@ async function main() {
   const requestedScenes = countdownScenesForShows(shows.length);
   const totalWords = assertCountdownScriptSizing(scenes, { requestedScenes, maxTotalWords });
   logUsableWordBudget(totalWords, scriptBudget);
+  // An under-sized script is refused HERE, on the same projection, rather than at the encoded master
+  // (main, 2026-12-25). Run 51678337681 logged "projected voice 388.8s vs 500s" at this point and
+  // then spent eighteen more minutes fetching clips, narrating, normalising and rendering before
+  // refusing at 451.6s. Same evidence, eighteen minutes earlier, and the slot stays free for a retry.
+  const scriptSizing = countdownScriptSizingProjection(totalWords, scenes.length, scriptBudget.wordsPerSecond);
+  console.log(
+    `Script sizing before build: ${totalWords} words over ${scenes.length} scenes projects ${scriptSizing.projectedMasterSeconds.toFixed(1)}s of master ` +
+      `(${scriptSizing.projectedSpeechSeconds.toFixed(1)}s speech + ${scriptSizing.overheadSeconds.toFixed(1)}s scene overhead) against the ` +
+      `${TARGET_MIN_SECONDS}s floor, which needs ${scriptSizing.floorWords} words here.`
+  );
+  if (scriptSizing.short) {
+    throw new Error(
+      `Countdown script too short at script stage: ${totalWords} words over ${scenes.length} scenes projects ` +
+        `${scriptSizing.projectedMasterSeconds.toFixed(1)}s of master against the ${TARGET_MIN_SECONDS}s floor (${scriptSizing.floorWords} words needed ` +
+        `at this scene count). Refusing before any clip is fetched instead of rendering and refusing at the encoded master. Nothing is uploaded.`
+    );
+  }
 
   console.log(`Script: ${scenes.length} scenes, ${totalWords} words.`);
 
