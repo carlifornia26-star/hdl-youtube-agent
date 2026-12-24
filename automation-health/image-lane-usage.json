@@ -1,9 +1,9 @@
 {
   "date": "2026-12-24",
-  "neurons": 230.4,
-  "images": 4,
+  "neurons": 288,
+  "images": 5,
   "byModel": {
-    "@cf/black-forest-labs/flux-1-schnell": 230.4
+    "@cf/black-forest-labs/flux-1-schnell": 288
   },
   "lastFailure": null
 }
