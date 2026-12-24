@@ -1,0 +1,91 @@
+name: Offline tests
+# Nothing ran tests-offline/ in CI until now, so a guard could sit red on main indefinitely - the
+# master-duration guard did exactly that for a day after the countdown gained a Short (main,
+# 2026-12-25). These tests touch no network, no YouTube API and no secrets: they import the scripts
+# and assert on their behaviour, so they cost nothing to run on every push.
+#
+# Nothing is excluded by name here (main, 2026-12-25: "an exclusion that nobody sees is how a test
+# rots"). argostranslate is installed on a best-effort basis; when it cannot be, the one engine smoke
+# test in caption-local.test.mjs marks itself skipped with its reason, so the run shows a skip rather
+# than a silent absence, and the job summary repeats the count.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/**"
+      - "tests-offline/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/offline-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  offline-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Install argostranslate (best effort)
+        run: |
+          set -uo pipefail
+          if python3 -m pip install --quiet argostranslate && python3 -c "import argostranslate"; then
+            echo "ARGOS_READY=1" >> "$GITHUB_ENV"
+            echo "argostranslate installed; the engine smoke test will run."
+          else
+            echo "::notice title=argostranslate unavailable::caption-local.test.mjs will report its engine smoke test as SKIPPED with this reason. Everything else runs."
+            echo "argostranslate could not be installed in this image; the engine smoke test will report SKIP."
+          fi
+
+      - name: Run the offline tests
+        run: |
+          set -euo pipefail
+          node --test tests-offline/*.test.mjs | tee /tmp/offline-tests.log
+          {
+            echo "### Offline tests"
+            grep -E '^# (tests|pass|fail|skipped)' /tmp/offline-tests.log || true
+            echo ""
+            if grep -q '^# SKIP' /tmp/offline-tests.log; then
+              echo "Skipped, with the reason the test itself reported:"
+              echo '```'
+              grep -E '^# SKIP' /tmp/offline-tests.log || true
+              echo '```'
+            fi
+            if [ "${ARGOS_READY:-0}" != "1" ]; then
+              echo ""
+              echo "argostranslate was not installed in this image, so the Argos engine smoke test skipped rather than ran. It is not excluded: install the package and the same job runs it."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Open an issue when main goes red
+        if: failure() && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          TITLE="Offline tests red on main at ${SHA:0:7}"
+          BODY="$(printf 'A commit on main fails tests-offline/.\nCommit: %s\nRun: %s\n\nFix or revert the commit; close this issue when the suite is green again.' "$SHA" "$RUN_URL")"
+          existing="$(curl -sS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$REPO/issues?state=open" | jq -r --arg t "$TITLE" '[.[] | select(.title == $t) | .number] | first // empty')"
+          if [ -n "$existing" ]; then
+            curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$REPO/issues/$existing/comments" -d "$(jq -n --arg b "$BODY" '{body:$b}')" > /dev/null
+          else
+            curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$REPO/issues" -d "$(jq -n --arg t "$TITLE" --arg b "$BODY" '{title:$t, body:$b}')" > /dev/null
+          fi
