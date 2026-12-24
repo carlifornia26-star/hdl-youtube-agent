@@ -17,11 +17,17 @@ test("long-form scheduling with a missing master cannot reach YouTube", async ()
 });
 
 test("both main schedules recheck the actual file; only Shorts are exempt", () => {
-  // The countdown gained a Short on 2026-12-24 (ch3 had published no Shorts since 9 December), so its
-  // exemption count moved from 0 to 2 - the Short's own uploadVideo and publishVideo calls. What this
-  // guards is unchanged: the long-form publish in both scripts names a real videoPath, and a Short is
-  // the only publish that may skip the long-form master gate. The countdown's long-form call is
-  // asserted below to carry no videoKind at all.
+  // WHY THE EXEMPTION EXISTS, so nobody widens it by accident (main, 2026-12-25). A Short is a
+  // different product: vertical 1080x1920, about 55 seconds, cut from the master after it exists.
+  // The long-form master gate judges the encoded landscape master against the 480s floor, which a
+  // Short cannot and should not satisfy, so exactly two publishes may carry videoKind: "short" -
+  // the countdown Short's own uploadVideo and publishVideo. That is the whole exemption.
+  //
+  // The countdown gained its Short on 2026-12-24 (ch3 had published no Shorts since 9 December),
+  // which moved this count from 0 to 2. Anything else publishing a Short from either main script is
+  // a new decision and must change this number deliberately, with its own preflight; it is not a
+  // widening of the exemption. The countdown's long-form call is asserted below to carry no
+  // videoKind at all, and the Short itself is gated on its measured export by assertShortExport.
   for (const [script, shortCount] of [["generate-video.js", 3], ["countdown-video.js", 2]]) {
     const code = readFileSync(new URL(`../scripts/${script}`, import.meta.url), "utf8");
     assert.match(code, /await publishVideo\(\{\s+rotationRun,\s+videoPath: uploadPath,/);
