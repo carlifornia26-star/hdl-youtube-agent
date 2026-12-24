@@ -28,6 +28,11 @@ const flag = (name) => args.includes(`--${name}`);
 
 const MANIFEST = arg("manifest", "videos-manifest-3.json");
 const LIMIT = Number(arg("limit", "0")) || 0;
+// A folder of generated backgrounds (scripts/image-lane.js), one per book slug. When a slug has one
+// it is used instead of a stock photo, because a generated background can carry the book's own
+// image where an Unsplash search returns whatever is vaguely on topic. A missing file falls back to
+// the stock photo, so a half-filled folder degrades instead of failing.
+const BACKGROUND_DIR = arg("background-dir", null);
 const UPLOAD = flag("upload");
 const INCLUDE_LABELS = flag("include-labels");
 const CHANNEL = arg("channel", "3");
@@ -56,6 +61,23 @@ async function pickFont() {
       return f;
     } catch {
       /* try next */
+    }
+  }
+  return null;
+}
+
+const BACKGROUND_EXTS = [".jpg", ".jpeg", ".png", ".webp"];
+
+// First match wins, in extension order, so a slug with both a png and a jpg is deterministic.
+async function findBackground(dir, slug) {
+  if (!slug) return null;
+  for (const ext of BACKGROUND_EXTS) {
+    const candidate = path.join(dir, `${slug}${ext}`);
+    try {
+      const st = await fs.stat(candidate);
+      if (st.isFile() && st.size > 0) return candidate;
+    } catch {
+      // not there - try the next extension
     }
   }
   return null;
@@ -104,7 +126,15 @@ async function main() {
     try {
       const query = queryFor(v.book_slug, i);
       const src = path.join(buildDir, `src-${v.video_id}.jpg`);
-      const photo = await fetchUnsplashPhoto(query, src, i % 10);
+      const generated = BACKGROUND_DIR ? await findBackground(BACKGROUND_DIR, v.book_slug) : null;
+      let photo = null;
+      if (generated) {
+        await fs.copyFile(generated, src);
+        console.log(`BG    ${v.video_id}  generated background ${generated}`);
+      } else {
+        if (BACKGROUND_DIR) console.log(`BG    ${v.video_id}  no generated background for "${v.book_slug}", using stock`);
+        photo = await fetchUnsplashPhoto(query, src, i % 10);
+      }
       const out = path.join(buildDir, `thumb-${v.video_id}.jpg`);
       const filter = thumbnailFilter({ shape: plan.shape, words: plan.words, color: pickColor(i), font });
       await renderThumbnail({ imagePath: src, outPath: out, filter, font });
