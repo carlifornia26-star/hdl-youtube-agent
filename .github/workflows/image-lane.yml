@@ -1,0 +1,112 @@
+name: HDL Image Lane
+
+# One open-weight still, generated on Workers AI inside the image lane's daily share of the free
+# neuron pool (scripts/image-lane.js).
+#
+# Why a workflow and not a script someone runs by hand (main, 2026-12-24): the lane has to be used,
+# not demonstrated. Running it here means the same CF_ACCOUNT_ID/CF_API_TOKEN the video pipeline
+# already uses, the same ledger file in the repo, and the artefact committed back where the
+# thumbnail path can pick it up.
+#
+# What it will NOT do: spend past the lane's ceiling. The script prices the image first, refuses if
+# the day is spent, and fails the job with the reason. A refusal is a correct outcome, not a bug.
+on:
+  workflow_dispatch:
+    inputs:
+      prompt:
+        description: "What to draw (plain description; no text in the image, the model cannot spell)"
+        required: true
+      model:
+        description: "Model (only commercially clean models are offered)"
+        type: choice
+        options:
+          - "@cf/black-forest-labs/flux-1-schnell"
+          - "@cf/black-forest-labs/flux-2-klein-4b"
+        default: "@cf/black-forest-labs/flux-1-schnell"
+      out:
+        description: "Where to write it, inside the repo"
+        required: true
+        default: "thumb-backgrounds/generated.jpg"
+      width:
+        description: "Width in px (1280x720 for a thumbnail background)"
+        required: true
+        default: "1280"
+      height:
+        description: "Height in px"
+        required: true
+        default: "720"
+      commit:
+        description: "Commit the image and the spend ledger back to the branch?"
+        type: choice
+        options: ["yes", "no"]
+        default: "yes"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: hdl-image-lane
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout latest repository state
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install dependencies
+        env:
+          npm_config_onnxruntime_node_install_cuda: skip
+        run: npm ci
+
+      - name: Show the lane's budget for today
+        run: node scripts/image-lane.js --budget
+
+      - name: Generate the image
+        env:
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          IMAGE_PROMPT: ${{ inputs.prompt }}
+          IMAGE_MODEL: ${{ inputs.model }}
+          IMAGE_OUT: ${{ inputs.out }}
+          IMAGE_WIDTH: ${{ inputs.width }}
+          IMAGE_HEIGHT: ${{ inputs.height }}
+        # Values reach the script through the environment and are quoted, never interpolated into
+        # the command line: a prompt with a quote or a backtick is text, not shell.
+        run: |
+          set -euo pipefail
+          node scripts/image-lane.js \
+            --prompt="$IMAGE_PROMPT" \
+            --model="$IMAGE_MODEL" \
+            --out="$IMAGE_OUT" \
+            --width="$IMAGE_WIDTH" \
+            --height="$IMAGE_HEIGHT"
+
+      - name: Show the lane's budget after the run
+        if: always()
+        run: node scripts/image-lane.js --budget
+
+      - name: Commit the image and the ledger
+        if: success() && inputs.commit == 'yes'
+        env:
+          IMAGE_OUT: ${{ inputs.out }}
+        run: |
+          set -euo pipefail
+          git config user.name "hdl-image-lane"
+          git config user.email "actions@users.noreply.github.com"
+          git add -- "$IMAGE_OUT" automation-health/image-lane-usage.json
+          if git diff --cached --quiet; then
+            echo "Nothing to commit."
+            exit 0
+          fi
+          git commit -m "Image lane: ${IMAGE_OUT}"
+          git push
