@@ -1,0 +1,58 @@
+name: Deploy slot trigger Worker
+# Deploys workers/slot-trigger (main, 2026-12-25). The Worker starts a workflow when GitHub's
+# scheduler drops a slot; it is the only thing here that runs outside GitHub.
+#
+# Deployed from CI rather than by pasting code into the Cloudflare dashboard: a paste can corrupt a
+# 120-line script and nothing would notice until 3am. The KV namespace is created if it is missing and
+# its id is written into a generated wrangler config at deploy time, so the committed wrangler.toml
+# never carries an id belonging to one account's namespace.
+#
+# GH_TOKEN is NOT set here. It is a Worker secret, set once in the dashboard from the vault, because
+# this workflow must never see the token.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Create the KV namespace if it is missing
+        id: kv
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@3 kv:namespace list --format json > /tmp/kv.json 2>/tmp/kv.err || { echo "::error::could not list KV namespaces"; cat /tmp/kv.err; exit 1; }
+          ID="$(jq -r '[.[] | select(.title | test("SLOTS"))] | first | .id // empty' /tmp/kv.json)"
+          if [ -z "$ID" ]; then
+            npx --yes wrangler@3 kv:namespace create SLOTS > /tmp/kv-create.log 2>&1 || { echo "::error::could not create KV namespace"; cat /tmp/kv-create.log; exit 1; }
+            cat /tmp/kv-create.log
+            ID="$(grep -oE '[0-9a-f]{32}' /tmp/kv-create.log | head -1)"
+          fi
+          if [ -z "$ID" ]; then echo "::error::no KV namespace id"; exit 1; fi
+          echo "id=$ID" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy
+        run: |
+          set -euo pipefail
+          sed "s/REPLACE_WITH_KV_NAMESPACE_ID/${{ steps.kv.outputs.id }}/" workers/slot-trigger/wrangler.toml > /tmp/wrangler.toml
+          npx --yes wrangler@3 deploy --config /tmp/wrangler.toml | tee /tmp/deploy.log
+          {
+            echo "## Slot trigger deployed"
+            echo ""
+            echo "KV namespace id: ${{ steps.kv.outputs.id }}"
+            echo ""
+            echo '```'
+            grep -iE 'deployed|workers.dev|schedule|cron|https://' /tmp/deploy.log || true
+            echo '```'
+            echo ""
+            echo "GH_TOKEN is not set by this workflow. Set it once in the dashboard: Worker, Settings, Variables, Add secret, name GH_TOKEN."
+          } >> "$GITHUB_STEP_SUMMARY"
