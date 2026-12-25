@@ -91,10 +91,12 @@ async function main() {
   if (scripts.ok && Array.isArray(scripts.body?.result)) {
     say("");
     say("### Cron triggers by Worker");
+    say(`- ${scripts.body.result.length} Worker scripts on the account`);
     for (const s of scripts.body.result) {
       const sched = await api(`/accounts/${account}/workers/scripts/${s.id}/schedules`);
-      const crons = sched.ok && Array.isArray(sched.body?.result) ? sched.body.result.map((c) => c.cron).filter(Boolean) : [];
-      if (crons.length) say(`- ${s.id}: ${crons.join(", ")}`);
+      const res = sched.body?.result;
+      const crons = Array.isArray(res) ? res.map((c) => c && c.cron).filter(Boolean) : [];
+      say(`- ${s.id}: schedules HTTP ${sched.status}, ${crons.length ? crons.join(", ") : (Array.isArray(res) ? "no cron" : JSON.stringify(res || sched.body).slice(0, 120))}`);
     }
   } else {
     summarise("list scripts", scripts);
