@@ -44,7 +44,15 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          DATE="$(date -u +%Y-%m-%d)"
+          # The slot's day, not the day the alert ran (main, 2026-12-25). A 22:20Z slot is often
+          # created after midnight, and the alert used to name the morning it fired: the 24 December
+          # teaser was reported as "missed 2026-12-25". Same rollover the rotation uses - before noon
+          # UTC, a run belongs to the previous day's slot.
+          CREATED="${{ github.event.workflow_run.created_at }}"
+          CREATED_DATE="${CREATED%%T*}"
+          CREATED_HOUR=$((10#${CREATED:11:2}))
+          SLOT_DATE="$CREATED_DATE"
+          if [ "$CREATED_HOUR" -lt 12 ]; then SLOT_DATE="$(date -u -d "$CREATED_DATE -1 day" +%Y-%m-%d)"; fi
           # Green, but did it publish? A job the allowance gate skipped is the visible mark of a run
           # that concluded without making a video.
           SKIPPED="$(curl -sS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
@@ -54,8 +62,8 @@ jobs:
             echo "Countdown finished with nothing skipped - a video was published. No alert."
             exit 0
           fi
-          TITLE="Pipeline alert: channel 3 countdown finished without publishing $DATE"
-          BODY="$(printf 'Finished green without a video.\nSkipped: %s\nRun: %s (run %s, commit %s)\n\nThe teaser ordering gate reads a finished countdown as satisfied, so the day goes ahead on the strength of a video that does not exist. Close this issue once the slot is accounted for.' "$SKIPPED" "$RUN_URL" "$RUN_NUMBER" "${HEAD_SHA:0:7}")"
+          TITLE="Pipeline alert: channel 3 countdown finished without publishing $SLOT_DATE"
+          BODY="$(printf 'Finished green without a video.\nSkipped: %s\nRun: %s (run %s, commit %s)\nCreated: %s\n\nThe teaser ordering gate reads a finished countdown as satisfied, so the day goes ahead on the strength of a video that does not exist. Close this issue once the slot is accounted for.' "$SKIPPED" "$RUN_URL" "$RUN_NUMBER" "${HEAD_SHA:0:7}" "$CREATED")"
           EXISTING="$(curl -sS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/$REPO/issues?state=open&per_page=100" \
             | jq -r --arg t "$TITLE" '.[] | select(.title == $t) | .number' 2>/dev/null | head -1 || true)"
@@ -81,7 +89,15 @@ jobs:
         run: |
           set -euo pipefail
 
-          DATE="$(date -u +%Y-%m-%d)"
+          # The slot's day, not the day the alert ran (main, 2026-12-25). A 22:20Z slot is often
+          # created after midnight, and the alert used to name the morning it fired: the 24 December
+          # teaser was reported as "missed 2026-12-25". Same rollover the rotation uses - before noon
+          # UTC, a run belongs to the previous day's slot.
+          CREATED="${{ github.event.workflow_run.created_at }}"
+          CREATED_DATE="${CREATED%%T*}"
+          CREATED_HOUR=$((10#${CREATED:11:2}))
+          SLOT_DATE="$CREATED_DATE"
+          if [ "$CREATED_HOUR" -lt 12 ]; then SLOT_DATE="$(date -u -d "$CREATED_DATE -1 day" +%Y-%m-%d)"; fi
           # The lane name is the channel for the countdown; the teaser rotates, so it says teaser.
           case "$WORKFLOW_NAME" in
             *Countdown*) LANE="channel 3 countdown" ;;
@@ -95,8 +111,8 @@ jobs:
             | jq -r '[.jobs[].steps[] | select(.conclusion=="failure") | .name] | join(", ")' 2>/dev/null || true)"
           if [ -z "$STEP" ] || [ "$STEP" = "null" ]; then STEP="step not reported by the API"; fi
 
-          TITLE="Pipeline alert: $LANE missed $DATE"
-          BODY="$(printf 'Failed step: %s\nRun: %s (run %s, commit %s)\n\nThe error line itself is in that run log for the step above; this issue is the pointer, not the diagnosis. Close this issue once the slot is accounted for.' "$STEP" "$RUN_URL" "$RUN_NUMBER" "${HEAD_SHA:0:7}")"
+          TITLE="Pipeline alert: $LANE missed $SLOT_DATE"
+          BODY="$(printf 'Failed step: %s\nRun: %s (run %s, commit %s)\nCreated: %s\n\nThe error line itself is in that run log for the step above; this issue is the pointer, not the diagnosis. Close this issue once the slot is accounted for.' "$STEP" "$RUN_URL" "$RUN_NUMBER" "${HEAD_SHA:0:7}" "$CREATED")"
 
           # Reuse the day's issue for the same lane rather than opening one per retry. Listing open
           # issues and matching the exact title avoids encoding a search query with a date and a
