@@ -190,6 +190,12 @@ export function countdownFloorWordsWithOverhead(scenes, { wordsPerSecond = NARRA
 // render to discover it was 28.4s short; the numbers were in the log at 22:33. A shortfall inside the
 // tolerance is left to the encoded gate, so a borderline script is not refused twice.
 export const COUNTDOWN_SCRIPT_FLOOR_TOLERANCE_SECONDS = 5;
+// The fewest voiced scenes the countdown has plausibly returned, and the margin above the floor its
+// budget is sized for (main, 2026-12-25). The only measured countdown is 26 scenes for 2,095 words;
+// 18 is well below that, so a budget that clears 480s at 18 clears it at any count the workflow has
+// actually produced, and the planned count stops deciding whether the run can pass.
+export const COUNTDOWN_MIN_VOICED_SCENES = 18;
+export const COUNTDOWN_FLOOR_MARGIN_SECONDS = 5;
 
 export function countdownScriptSizingProjection(words, sceneCount, wordsPerSecond = NARRATION_WORDS_PER_SECOND, { floorSeconds = TARGET_MIN_SECONDS, overheadSeconds = SCENE_OVERHEAD_SECONDS, toleranceSeconds = COUNTDOWN_SCRIPT_FLOOR_TOLERANCE_SECONDS, speechRate = null, gapSeconds = SCENE_GAP_SECONDS } = {}) {
   // With a probe rate the projection is the same equation the encoded gate applies (main,
@@ -1127,17 +1133,25 @@ async function main() {
   // still decides how many shows fit, which is a format question, not a timeline one.
   const speechRate = speechRateFor(rotationRun.voice);
   if (speechRate) {
-    const modelled = wordsForMasterSeconds(runtimeBudget.targetSeconds, fit.scenes, speechRate);
+    // Sized to clear the floor at the FEWEST scenes the writer plausibly returns, not at the planned
+    // count (main, 2026-12-25). The last countdown returned 26 scenes for 2,095 words where the fit
+    // planned 32, and a budget that only clears 480s at 32 is a bet that the writer beats its own last
+    // run: 1,893 words is 500.0s at 32 scenes and 479.5s at 26 - half a second under the floor. At
+    // this size the same script clears 480s from 18 scenes upward and still sits inside the role
+    // maxima for ten shows, so the planned count stops being load-bearing.
+    const modelled = wordsForMasterSeconds(TARGET_MIN_SECONDS + COUNTDOWN_FLOOR_MARGIN_SECONDS, COUNTDOWN_MIN_VOICED_SCENES, speechRate);
     if (modelled && modelled > 0) {
       scriptBudget.targetWords = modelled;
       console.log(
-        `Script sized by the master model: ${modelled} words at ${speechRate} words/s of speech plus ` +
-          `${fit.scenes} scenes x ${SCENE_GAP_SECONDS}s gap = ${runtimeBudget.targetSeconds}s target ` +
+        `Script sized by the master model: ${modelled} words at ${speechRate} words/s of speech, which clears ` +
+          `${TARGET_MIN_SECONDS}s from ${COUNTDOWN_MIN_VOICED_SCENES} voiced scenes upward ` +
+          `(${masterSecondsForWords(modelled, COUNTDOWN_MIN_VOICED_SCENES, speechRate).toFixed(1)}s there, ` +
+          `${masterSecondsForWords(modelled, fit.scenes, speechRate).toFixed(1)}s at the planned ${fit.scenes}) ` +
           `(the entry fit asked for ${fit.speechWords}).`
       );
     }
   }
-  const maxTotalWords = Math.ceil(scriptBudget.targetWords * 1.025);
+  let maxTotalWords = Math.ceil(scriptBudget.targetWords * 1.025);
   const monthName = now.toLocaleString("en-US", { month: "long", timeZone: "UTC" });
   const year = now.getUTCFullYear();
   await fs.mkdir(BUILD_DIR, { recursive: true });
@@ -1171,6 +1185,16 @@ async function main() {
   const { shows, genre } = selectShows(format, pool, state, fit.entries);
   console.log(`Selected shows: ${shows.map((s) => s.name).join(" | ")}`);
   const band = countdownWordBand(shows.length);
+  // The role maxima are the real ceiling on what the writer can produce: a budget above them asks for
+  // words the format cannot hold, and the clamp then cuts the script instead (main, 2026-12-25).
+  if (scriptBudget.targetWords > band.max) {
+    console.log(
+      `Master model asked for ${scriptBudget.targetWords} words; the ${shows.length}-show role maxima cap this ` +
+        `script at ${band.max}, so the budget follows the format.`
+    );
+    scriptBudget.targetWords = band.max;
+    maxTotalWords = Math.ceil(scriptBudget.targetWords * 1.025);
+  }
   console.log(
     `Scene budget: ${scriptBudget.targetWords} words at ${runtimeBudget.wordsPerSecond} words/s, ` +
       `${shows.length} shows x ${requiredScenesPerShow()} scenes per show = ${countdownScenesForShows(shows.length)} scenes, ` +
