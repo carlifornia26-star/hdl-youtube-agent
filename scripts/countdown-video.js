@@ -634,6 +634,34 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
           (parseError ? ` parse_error=${JSON.stringify(parseError.message).slice(0, 120)}` : "")
       );
       if (overshoot && overshoot.over) {
+        // Bounded repair before a discard (main, 2026-12-26). On 25 Dec the model returned 985 words
+        // against a 664-697 band whose prompt stated that band in the same sentence as the total, so
+        // telling it the number was already done and did not work: the model overshoots this format by
+        // about 40%. Throwing the call away costs the night; clamping it to the ceiling at role
+        // boundaries costs some words. The repair is bounded: it only ever shortens lines, never drops
+        // a scene, and it is accepted only if every show's rank reveal and the intro/outro are still
+        // there and the total is inside the ceiling - a script missing an entry is the exact fault this
+        // countdown exists to fix, so that case is still a discard.
+        const repaired = clampScenesToRoleMax(parsed, overshoot.ceiling);
+        const repairedWords = repaired.scenes.reduce((a, sc) => a + wordCount(sc.line), 0);
+        const reveals = repaired.scenes.filter((sc) => /^#\d+[.)]/.test(String(sc.line).trim())).length;
+        const scenesIntact = repaired.scenes.length === parsed.length;
+        const entriesIntact = reveals >= chunk.shows.length;
+        const inside = repairedWords <= overshoot.ceiling && repairedWords >= callBand.min;
+        if (scenesIntact && entriesIntact && inside) {
+          console.log(
+            `Countdown script call ${index + 1}/${chunks.length} attempt ${attempt}: repaired in place - ` +
+              `${callWords} words clamped to ${repairedWords} at role maxima, ${repaired.scenes.length} scenes kept, ` +
+              `${reveals} rank reveal(s) intact, ceiling ${overshoot.ceiling}, band floor ${callBand.min}.`
+          );
+          parsed = repaired.scenes;
+          continue;
+        }
+        console.log(
+          `Countdown script call ${index + 1}/${chunks.length} attempt ${attempt}: repair refused - ` +
+            `scenes_intact=${scenesIntact} reveals=${reveals}/${chunk.shows.length} ` +
+            `words_after_clamp=${repairedWords} ceiling=${overshoot.ceiling} band_floor=${callBand.min}.`
+        );
         parsed = null;
         parseError = new Error(
           `overshot its band: ${callWords} words against a ${callBand.min}-${callBand.max} band (limit ${overshoot.ceiling})`
@@ -1312,6 +1340,18 @@ async function main() {
   }
 
   console.log(`Script: ${scenes.length} scenes, ${totalWords} words.`);
+  // Script-only dispatch (main, 2026-12-26): the cheapest honest measurement of the writer is one
+  // generation, not a render. It stops here and prints the three numbers the budget is sized on -
+  // counted words, voiced scene count, projected master - so a prompt or band change can be checked
+  // in minutes instead of a night.
+  if (process.env.SCRIPT_ONLY === "1") {
+    console.log(
+      `SCRIPT_ONLY: words=${totalWords} scenes=${scenes.length} speech_rate=${speechRate ?? "none"} ` +
+        `projected_master=${scriptSizing.projectedMasterSeconds.toFixed(1)}s floor_words=${scriptSizing.floorWords} ` +
+        `band_scenes=${fit.scenes} voice=${rotationRun.voice}`
+    );
+    return;
+  }
 
   // 3) Build scenes: stock clip + narration + burned captions, same render path as the
   // main pipeline (1080p60 output is enforced inside render.js).
