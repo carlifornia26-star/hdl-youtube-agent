@@ -20,6 +20,12 @@ const MEASURED_VOICE_WPS = {
   // speech with zero gaps. Re-measure on its next run and update this row - one run is a starting
   // point, not a calibration.
   "af_nicole": { wps: 1.67, source: "countdown 50930706040: 1,355 words / 812.1s (single sample, re-measure)" },
+  // Measured by the run itself (main, 2026-12-25). Teaser 51710457262 printed "Narration rate
+  // (measured): 1031 words over ~380.1s of voice = 2.71 words/sec across 46 voiced scenes" and then
+  // refused at 394.1s, 85.9s under the floor. Before this row am_liam had none, so it inherited the
+  // 1.67 fallback: the budget asked for 835 words, the model wrote 1,389, and the guessed rate cut 16
+  // real scenes against a ceiling that was not real. 2.71 is the rate that voice actually speaks at.
+  "am_liam": { wps: 2.71, source: "teaser 51710457262: 1,031 words / 380.1s of voice, 46 scenes (the run's own measurement line)" },
 };
 
 // The lowest rate anyone has actually observed. An unmeasured voice is sized at THIS, not at a family
