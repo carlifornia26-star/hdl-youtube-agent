@@ -32,14 +32,100 @@ const MEASURED_VOICE_WPS = {
 // baseline (main, 2026-12-22): af_nicole had no row, inherited 2.64, spoke at 1.67, and produced a
 // 13.5-minute video that every gate passed. Bias the unknown toward short - a short script is rescued
 // by the extension and costs a few words; a too-long one costs the run.
+// One-call rates, measured on 2026-12-25 by measure-voices run 51742201404: 103 words in a single
+// Kokoro call per voice, speed 0.92, every attempt clean. These are NOT the numbers the ceiling may
+// read. They are the audio speed of one call and they exclude the per-scene call overhead, which the
+// same run measured per voice below. am_liam's one-call 4.629 with 45 extra calls at 3.75s reproduces
+// the 2.71 that the 46-scene production teaser 51710457262 actually spoke at, so the two figures
+// measure different things and only the effective rate belongs in a conversion that cuts scenes.
+// validated:true means a one-call rate for that voice has been cross-checked against a real run.
+// Every other row is unvalidated - a number that has never been checked should say so in the table
+// rather than look like its neighbours (main, 2026-12-25).
+const MEASURED_VOICE_ONE_CALL = {
+  "af_heart":    { oneCallWps: 3.861, overheadPerCallS: 3.750, runId: 51742201404, validated: false },
+  "am_michael":  { oneCallWps: 3.527, overheadPerCallS: 4.475, runId: 51742201404, validated: false },
+  "bf_emma":     { oneCallWps: 4.012, overheadPerCallS: 3.662, runId: 51742201404, validated: false },
+  "am_adam":     { oneCallWps: 4.104, overheadPerCallS: 4.238, runId: 51742201404, validated: false },
+  "af_bella":    { oneCallWps: 3.752, overheadPerCallS: 4.075, runId: 51742201404, validated: false },
+  "bm_george":   { oneCallWps: 3.783, overheadPerCallS: 5.025, runId: 51742201404, validated: false },
+  "am_liam":     { oneCallWps: 4.629, overheadPerCallS: 3.750, runId: 51742201404, validated: true },
+  "bf_isabella": { oneCallWps: 3.935, overheadPerCallS: 3.750, runId: 51742201404, validated: false },
+  "am_fenrir":   { oneCallWps: 4.847, overheadPerCallS: 3.750, runId: 51742201404, validated: false },
+  "af_sarah":    { oneCallWps: 3.833, overheadPerCallS: 3.750, runId: 51742201404, validated: false },
+  // af_nicole is deliberately absent. Its probe row reported peak=1.06e+10 - a clipped or corrupted
+  // sample - so its 2.479 one-call rate is a rate measured off a bad clip and is worse than no rate,
+  // because it looks like evidence. Re-measure it before adding a row here (main, 2026-12-25).
+};
+
+// The probe's word count, so the effective rate below is derived from the same measurement.
+const VOICE_PROBE_WORDS = 103;
+
+// Effective words per second for a script of `sceneCount` scenes: the audio itself plus one call of
+// overhead per extra scene. The effective rate is not a constant per voice - it falls as the scene
+// count rises - so it is computed for the run's actual shape instead of being stored (main,
+// 2026-12-25). A stored constant is only right for one shape of run, which is how am_liam ended up
+// sized at 1.67 for a 46-scene script.
+export function effectiveVoiceWps(voice, sceneCount, words = VOICE_PROBE_WORDS) {
+  const row = voice ? MEASURED_VOICE_ONE_CALL[voice] : null;
+  const scenes = Number(sceneCount);
+  const w = Number(words);
+  if (!row || !Number.isFinite(scenes) || scenes < 1 || !Number.isFinite(w) || w <= 0) return null;
+  const speechSeconds = w / row.oneCallWps;
+  const totalSeconds = speechSeconds + (scenes - 1) * row.overheadPerCallS;
+  return {
+    wps: w / totalSeconds,
+    oneCallWps: row.oneCallWps,
+    overheadPerCallS: row.overheadPerCallS,
+    sceneCount: scenes,
+    runId: row.runId,
+    validated: row.validated,
+  };
+}
+
+// The most words a voice can speak inside `seconds` when the script is cut into `sceneCount` calls.
+// The audio is linear in words and the overhead is linear in scenes, so the ceiling solves exactly
+// rather than dividing seconds by an average rate: words = oneCall * (seconds - (scenes-1) * overhead).
+// am_liam at the 480s floor over 46 scenes gives 1,440 words, and the 46-scene production run that
+// spoke 1,031 words in 380.1s lands on the same line.
+export function voiceWordCeiling(voice, sceneCount, seconds) {
+  const row = voice ? MEASURED_VOICE_ONE_CALL[voice] : null;
+  const scenes = Number(sceneCount);
+  const secs = Number(seconds);
+  if (!row || !Number.isFinite(scenes) || scenes < 1 || !Number.isFinite(secs) || secs <= 0) return null;
+  const usable = secs - (scenes - 1) * row.overheadPerCallS;
+  return {
+    maxWords: Math.max(0, Math.floor(usable * row.oneCallWps)),
+    oneCallWps: row.oneCallWps,
+    overheadPerCallS: row.overheadPerCallS,
+    sceneCount: scenes,
+    seconds: secs,
+    runId: row.runId,
+    validated: row.validated,
+  };
+}
+
 export const PESSIMISTIC_WPS = Math.min(...Object.values(MEASURED_VOICE_WPS).map((v) => v.wps));
 
 export function measuredNarrationRate(voice = null) {
   return (voice && MEASURED_VOICE_WPS[voice]) || null;
 }
 
-export function masterWordBudget(voice = null, { wordsPerSecond: explicitRate } = {}) {
+export function masterWordBudget(voice = null, { wordsPerSecond: explicitRate, sceneCount = null } = {}) {
   const measured = measuredNarrationRate(voice);
+  // With a scene count, derive the effective rate for this run's shape rather than trusting a
+  // constant that was measured on a different one.
+  const ceiling = Number.isFinite(explicitRate) && explicitRate > 0 ? null : voiceWordCeiling(voice, sceneCount, MASTER_BUDGET_SECONDS);
+  if (ceiling) {
+    const source = `derived for ${ceiling.sceneCount} scenes from ${ceiling.oneCallWps} words/s one-call + ${ceiling.overheadPerCallS}s per extra call (run ${ceiling.runId}${ceiling.validated ? ", cross-checked against production" : ", NOT yet cross-checked against a production run"})`;
+    return {
+      measured: true,
+      targetSeconds: MASTER_BUDGET_SECONDS,
+      floorSeconds: MASTER_TARGET_SECONDS,
+      wordsPerSecond: Math.round((ceiling.maxWords / MASTER_BUDGET_SECONDS) * 1000) / 1000,
+      targetWords: ceiling.maxWords,
+      rateSource: source,
+    };
+  }
   // Unmeasured voice: size at the pessimistic end of what has been observed, never at a baseline.
   const wordsPerSecond = Number.isFinite(explicitRate) && explicitRate > 0
     ? explicitRate
