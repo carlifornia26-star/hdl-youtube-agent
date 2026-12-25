@@ -8,6 +8,13 @@ name: Deploy slot trigger Worker
 # tried to create or list the namespace here with `wrangler@3 kv:namespace list --format json` and
 # failed in 11s with "could not list KV namespaces"; a fixed id removes that dependency entirely.
 #
+# The token is CF_WORKERS_DEPLOY_TOKEN, a custom token created 2026-12-25 with exactly Workers
+# Scripts:Edit and Workers KV Storage:Edit on this account, expiring 2027-03-25. The older
+# CF_API_TOKEN is deliberately NOT used here and must not be replaced by this one: it is scoped to
+# Workers AI for the rest of the pipeline, and the probe run 51744564969 proved it cannot deploy a
+# Worker (HTTP 403 "No access to the specified resource" on script upload). Never overwrite a working
+# credential to add a capability to something else.
+#
 # GH_TOKEN is NOT set here. It is a Worker secret, set once in the dashboard from the vault, because
 # this workflow must never see the token.
 on:
@@ -19,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CF_WORKERS_DEPLOY_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
     steps:
       - uses: actions/checkout@v4
