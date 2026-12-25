@@ -87,9 +87,13 @@ async function main() {
 
   // Read-only: dump hdl-daily-content's current source so it can be edited from a real copy rather
   // than a reconstruction. Nothing is written back by this step.
-  const dc = await api(`/accounts/${account}/workers/scripts/hdl-daily-content`);
+  const dcRes = await fetch(`${API}/accounts/${account}/workers/scripts/hdl-daily-content`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const dcText = await dcRes.text();
+  const dc = { ok: dcRes.ok, status: dcRes.status, body: dcText };
   if (dc.ok) {
-    const src = typeof dc.body === "string" ? dc.body : JSON.stringify(dc.body);
+    const src = dcText;
     say("");
     say("### hdl-daily-content source (read-only dump)");
     say(`length: ${src.length} chars`);
