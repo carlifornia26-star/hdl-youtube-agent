@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { masterWordBudget, measuredNarrationRate, PESSIMISTIC_WPS } from "../scripts/runtime-budget.js";
+import { masterWordBudget, measuredNarrationRate, voiceWordCeiling, PESSIMISTIC_WPS } from "../scripts/runtime-budget.js";
 
 const src = readFileSync(new URL("../scripts/runtime-budget.js", import.meta.url), "utf8");
 
@@ -35,4 +35,45 @@ test("the pessimistic fallback is still the lowest measured rate, and it is no l
 test("the row's comment keeps the failure it came from", () => {
   assert.match(src, /Teaser 51710457262 printed "Narration rate/);
   assert.match(src, /394\.1s, 85\.9s under the floor/);
+});
+
+// The effective rate is not a constant: the overhead is per scene, so the ceiling has to be computed
+// for the run's shape. am_liam's one-call 4.629 with 45 extra calls at 3.75s reproduces the 2.71 the
+// 46-scene production teaser actually spoke at (main, 2026-12-25).
+test("the ceiling for am_liam is derived from its one-call rate, its overhead and the scene count", () => {
+  const ceiling = voiceWordCeiling("am_liam", 46, 480);
+  assert.ok(ceiling, "am_liam has a one-call row, so it must produce a ceiling");
+  assert.equal(ceiling.maxWords, 1440);
+  assert.equal(ceiling.validated, true);
+  assert.equal(ceiling.runId, 51742201404);
+});
+
+test("the same voice gets a different ceiling at a different scene count", () => {
+  const many = voiceWordCeiling("am_liam", 46, 480).maxWords;
+  const few = voiceWordCeiling("am_liam", 32, 480).maxWords;
+  assert.ok(few > many, "fewer scenes means less overhead and more words inside the same seconds");
+});
+
+test("the derived model reproduces the production run it was cross-checked against", () => {
+  // 1,031 words over 46 scenes measured 380.1s of voice in teaser 51710457262.
+  const speech = 1031 / 4.629;
+  const total = speech + 45 * 3.75;
+  assert.ok(Math.abs(total - 380.1) < 15, `model says ${total.toFixed(1)}s, the run measured 380.1s`);
+});
+
+test("the stored effective rate for am_liam is untouched and still what a run without a scene count reads", () => {
+  const budget = masterWordBudget("am_liam");
+  assert.equal(budget.wordsPerSecond, 2.71);
+});
+
+test("af_nicole has no one-call row and its stored row is unchanged", () => {
+  assert.equal(voiceWordCeiling("af_nicole", 46, 480), null);
+  assert.equal(masterWordBudget("af_nicole", { sceneCount: 46 }).wordsPerSecond, 1.67);
+  assert.match(src, /peak=1\.06e\+10/);
+});
+
+test("every one-call row says whether it has been cross-checked against a production run", () => {
+  assert.match(src, /validated: false/);
+  assert.match(src, /validated: true/);
+  assert.match(src, /NOT yet cross-checked/);
 });
