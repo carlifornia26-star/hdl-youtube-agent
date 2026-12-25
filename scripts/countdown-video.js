@@ -69,6 +69,14 @@ const BUILD_DIR = path.resolve("build");
 const STATE_PATH = path.resolve("countdown-state.json");
 const CHANNEL_ID = process.env.CHANNEL_ID || "3";
 
+// The job log is virtualised and unreadable from an agent session; the step summary is the durable,
+// readable copy (main, 2026-12-25). Anything a decision is made from goes here as well as to stdout.
+async function appendStepSummary(line) {
+  const path = process.env.GITHUB_STEP_SUMMARY;
+  if (!path) return;
+  try { await fs.appendFile(path, `${line}\n`); } catch { /* a summary write must never fail a run */ }
+}
+
 // Owner rule (2026-11-25): 8 minutes minimum, fails loudly below it. Same invariant as the
 // main pipeline's TARGET_MIN_SECONDS.
 
@@ -644,9 +652,12 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
         // countdown exists to fix, so that case is still a discard.
         const repaired = clampScenesToRoleMax(parsed, overshoot.ceiling);
         const repairedWords = repaired.scenes.reduce((a, sc) => a + wordCount(sc.line), 0);
-        const reveals = repaired.scenes.filter((sc) => /^#\d+[.)]/.test(String(sc.line).trim())).length;
+        // Entry integrity by rank, not by punctuation: the model writes "#10.", "#10" and "10." on
+        // different days, and a check that only accepts one of them refuses good scripts.
+        const joined = repaired.scenes.map((sc) => String(sc.line)).join(" ");
+        const ranksPresent = chunk.shows.filter((_, i) => new RegExp(`(^|[^0-9])#?${chunk.rankStart - i}([^0-9]|$)`).test(joined)).length;
         const scenesIntact = repaired.scenes.length === parsed.length;
-        const entriesIntact = reveals >= chunk.shows.length;
+        const entriesIntact = ranksPresent >= chunk.shows.length;
         const inside = repairedWords <= overshoot.ceiling && repairedWords >= callBand.min;
         if (scenesIntact && entriesIntact && inside) {
           console.log(
@@ -657,9 +668,14 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
           parsed = repaired.scenes;
           continue;
         }
+        await appendStepSummary(
+          `- script call ${index + 1}/${chunks.length} attempt ${attempt}: REPAIR REFUSED - ${callWords} words, ` +
+            `clamped ${repairedWords}, scenes_intact=${scenesIntact}, ranks ${ranksPresent}/${chunk.shows.length}, ` +
+            `ceiling ${overshoot.ceiling}, band floor ${callBand.min}`
+        );
         console.log(
           `Countdown script call ${index + 1}/${chunks.length} attempt ${attempt}: repair refused - ` +
-            `scenes_intact=${scenesIntact} reveals=${reveals}/${chunk.shows.length} ` +
+            `scenes_intact=${scenesIntact} ranks_present=${ranksPresent}/${chunk.shows.length} ` +
             `words_after_clamp=${repairedWords} ceiling=${overshoot.ceiling} band_floor=${callBand.min}.`
         );
         parsed = null;
@@ -1345,6 +1361,10 @@ async function main() {
   // counted words, voiced scene count, projected master - so a prompt or band change can be checked
   // in minutes instead of a night.
   if (process.env.SCRIPT_ONLY === "1") {
+    await appendStepSummary(
+      `SCRIPT_ONLY: words=${totalWords} scenes=${scenes.length} projected_master=${scriptSizing.projectedMasterSeconds.toFixed(1)}s ` +
+        `floor_words=${scriptSizing.floorWords} voice=${rotationRun.voice}`
+    );
     console.log(
       `SCRIPT_ONLY: words=${totalWords} scenes=${scenes.length} speech_rate=${speechRate ?? "none"} ` +
         `projected_master=${scriptSizing.projectedMasterSeconds.toFixed(1)}s floor_words=${scriptSizing.floorWords} ` +
