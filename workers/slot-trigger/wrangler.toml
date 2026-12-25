@@ -3,8 +3,16 @@ main = "src/index.js"
 compatibility_date = "2026-12-01"
 
 # Every 15 minutes. The grace windows decide whether a fire does anything; most runs find nothing.
-[triggers]
-crons = ["*/15 * * * *"]
+#
+# NOT in this file (main, 2026-12-25): the cron is set separately, after the deploy, by the workflow's
+# final step. This account is on the Workers Free plan, which allows five cron triggers per account and
+# already has five, so a deploy that carries the cron fails at the very end with HTTP 400 code 10072
+# after the script has already uploaded - which is what made two CI deploys fail with no readable
+# reason. Keeping the trigger out of the deploy means the code ships cleanly and the trigger is a
+# separate, visible step that reports its own HTTP status.
+#
+# [triggers]
+# crons = ["*/15 * * * *"]
 
 # KV: one key per served slot, written before a dispatch so a retry cannot fire twice.
 [[kv_namespaces]]
