@@ -42,6 +42,30 @@ export async function readVideoState({ videoId, youtube = null }) {
   };
 }
 
+// A caption record is a claim that a video exists (main, 2026-12-25). captions-status.json named
+// oVPdhHwxwQ4 for two days after that video was deleted on 23 December, so anything reading the file
+// saw a video that was not there. Cleaning the file up fixes one day; refusing to write the claim
+// fixes the fault. Bounded re-read first, because a video uploaded seconds ago can take a moment to
+// appear, then a loud refusal instead of a record nobody can trust.
+export async function assertVideoExistsForRecord({
+  videoId,
+  youtube = null,
+  attempts = 3,
+  delayMs = 4000,
+  wait = (ms) => new Promise((r) => setTimeout(r, ms)),
+}) {
+  let last = null;
+  for (let attempt = 1; attempt <= Math.max(1, attempts); attempt += 1) {
+    last = await readVideoState({ videoId, youtube });
+    if (last.found) return last;
+    if (attempt < attempts) await wait(delayMs);
+  }
+  throw new Error(
+    `Refusing to write a caption record for ${videoId}: YouTube returns no such video after ${attempts} reads ` +
+      `(deleted, or never uploaded). A record naming a missing video is worse than no record.`
+  );
+}
+
 // Called immediately after publishVideo(). Throws when the state YouTube reports disagrees with
 // what we are about to record, so the run fails instead of writing a publish that did not happen.
 export async function assertPublishStuck({

@@ -84,7 +84,8 @@ async function main() {
     for (const voice of voices) {
       const m = await measureRateModel(voice, { speed });
       console.log(
-        `MODEL ${voice}\tshort=${m.short.words}w/${m.short.seconds.toFixed(2)}s\tlong=${m.long.words}w/${m.long.seconds.toFixed(2)}s\t` +
+        `MODEL ${voice}\tone_call=${m.oneCall.words}w/${m.oneCall.seconds.toFixed(2)}s\t` +
+          `three_calls=${m.threeCalls.words}w/${m.threeCalls.seconds.toFixed(2)}s\t` +
           `clean_wps=${m.cleanWps.toFixed(3)}\toverhead_per_call=${m.overheadSeconds.toFixed(3)}s`
       );
       for (const shape of [
@@ -179,6 +180,38 @@ export function deriveRateModel({ shortWords, shortSeconds, longWords, longSecon
   return { cleanWps, overheadSeconds: Math.max(0, overheadSeconds) };
 }
 
+// The model derived from ONE text spoken at two call counts (main, 2026-12-25).
+//
+// The two-length design above needed a long passage to come back longer in seconds than the short
+// one. On run 51717347770 it did not: the long passage returned the same duration as the short one
+// (dWords=160, dSeconds=0), so no model could be derived and every measure run since 22 December
+// died in the same place. Whatever makes the synthesiser return a truncated long passage, a
+// measurement that depends on it is not an instrument.
+//
+// Same text, two call counts, is immune to that: speak the passage once, then speak the same passage
+// as three scene-sized calls. The words are identical, so the difference is pure per-call overhead.
+//   one   = w/r + o
+//   three = w/r + 3o
+//   o = (three - one) / 2        r = w / (one - o)
+export function deriveRateModelFromCallCounts({ words, oneCallSeconds, threeCallSeconds }) {
+  const overheadSeconds = (threeCallSeconds - oneCallSeconds) / 2;
+  if (!(overheadSeconds > 0)) {
+    throw new Error(
+      `Cannot derive a rate model: three calls took ${threeCallSeconds.toFixed(2)}s and one call ` +
+        `${oneCallSeconds.toFixed(2)}s for the same ${words} words, so per-call overhead came out at ` +
+        `${overheadSeconds.toFixed(2)}s - the three calls are not slower than the one, and a model cannot be built from that.`
+    );
+  }
+  const speechSeconds = oneCallSeconds - overheadSeconds;
+  if (!(speechSeconds > 0)) {
+    throw new Error(
+      `Cannot derive a rate model: ${oneCallSeconds.toFixed(2)}s for one call minus ${overheadSeconds.toFixed(2)}s ` +
+        `of overhead leaves ${speechSeconds.toFixed(2)}s of speech for ${words} words.`
+    );
+  }
+  return { cleanWps: words / speechSeconds, overheadSeconds };
+}
+
 export function predictSeconds({ words, scenes, cleanWps, overheadSeconds }) {
   return words / cleanWps + scenes * overheadSeconds;
 }
@@ -235,17 +268,22 @@ async function measureOneCall(voice, text, dir, tag, attempts = 4) {
 
 // The two-call model measurement for one voice: one long passage, one short passage, each a single
 // synth call, then the arithmetic above. Printed with both halves visible so any run can check it.
-export async function measureRateModel(voice, { speed = 0.92 } = {}) {
+export async function measureRateModel(voice, { speed = 0.92, scenes = 3 } = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "voice-model-"));
-  const short = await measureOneCall(voice, MEASURE_PASSAGE, dir, "short");
-  const long = await measureOneCall(voice, MEASURE_PASSAGE_LONG, dir, "long");
-  const model = deriveRateModel({
-    shortWords: short.words,
-    shortSeconds: short.seconds,
-    longWords: long.words,
-    longSeconds: long.seconds,
-  });
-  return { voice, short, long, ...model };
+  const one = await measureOneCall(voice, MEASURE_PASSAGE, dir, "one-call");
+  const chunks = splitIntoScenes(MEASURE_PASSAGE, scenes);
+  let threeSeconds = 0;
+  for (const [i, chunk] of chunks.entries()) {
+    threeSeconds += (await measureOneCall(voice, chunk, dir, `scene-${i + 1}`)).seconds;
+  }
+  // Both halves printed before the arithmetic, so a failed derivation still leaves the numbers in the
+  // log rather than a bare message - which is exactly what was missing on 51717347770.
+  console.log(
+    `MODELRAW ${voice}\tone_call=${one.seconds.toFixed(3)}s/${one.words}w\t` +
+      `three_calls=${threeSeconds.toFixed(3)}s/${one.words}w\tscenes=${chunks.length}\tpeak_one=${one.peak.toExponential(2)}`
+  );
+  const model = deriveRateModelFromCallCounts({ words: one.words, oneCallSeconds: one.seconds, threeCallSeconds: threeSeconds });
+  return { voice, oneCall: one, threeCalls: { seconds: threeSeconds, words: one.words, scenes: chunks.length }, ...model };
 }
 
 // Only run when invoked directly, so the passage and word count can be imported by a test.

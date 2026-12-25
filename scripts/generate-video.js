@@ -1,6 +1,6 @@
 import { applyHookCheck } from "./hook-check.js";
 import { MASTER_TARGET_SECONDS as TARGET_MIN_SECONDS, masterWordBudget, logUsableWordBudget, applySpeechCeiling, TEASER_CEILING_SECONDS } from "./runtime-budget.js";
-import { assertPublishStuck } from "./publish-assertion.js";
+import { assertPublishStuck, assertVideoExistsForRecord } from "./publish-assertion.js";
 import { recordRun } from "./neuron-budget.js";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -2155,6 +2155,7 @@ async function main() {
   console.log(`CAPTION STATUS (final): ${captionOkFinal}/${Object.keys(captionStatus).length} translated tracks uploaded` +
     (captionFailedFinal.length ? `; STILL MISSING: ${captionFailedFinal.map(([l]) => l).join(", ")} - explicit, recoverable, NOT all-15` : "; all 15 present"));
   try {
+    await assertVideoExistsForRecord({ videoId: uploaded.id });
     await fs.writeFile("captions-status.json", JSON.stringify({
       videoId: uploaded.id,
       engine: "argos-local",

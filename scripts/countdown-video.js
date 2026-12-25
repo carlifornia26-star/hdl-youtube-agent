@@ -58,6 +58,7 @@ import { fetchBackgroundMusic, attributionLine } from "./music.js";
 import { loadUsedMusicTitles, saveUsedMusicTitles } from "./music-history.js";
 import { loadUsedClipIds, saveUsedClipIds } from "./scene-history.js";
 import { exceedsVoicelessThreshold } from "./voiceless-gate.js";
+import { assertVideoExistsForRecord } from "./publish-assertion.js";
 import { requireLongFormMaster, uploadVideo, uploadThumbnail, uploadCaptionTrack, publishVideo, createPlaylist, addVideoToPlaylist } from "./youtube.js";
 import { appendVideoEntry } from "./manifest.js";
 import { makeVerticalCut } from "./make-vertical-cut.js";
@@ -1505,6 +1506,7 @@ async function main() {
     }
   }
   try {
+    await assertVideoExistsForRecord({ videoId: uploaded.id });
     await fs.writeFile("captions-status.json", JSON.stringify({
       videoId: uploaded.id,
       engine: "argos-local",
