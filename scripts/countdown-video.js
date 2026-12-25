@@ -1129,7 +1129,22 @@ async function main() {
   // The entry count comes from the budget, before research and before any AI call (main,
   // 2026-12-24). This replaces the fixed ten-show format fit: a voice that cannot carry ten shows
   // can still carry six, and refusing the voice outright was the old answer.
-  let fit = deriveEntryCount({ wordsPerSecond: runtimeBudget.wordsPerSecond, budgetSeconds: runtimeBudget.targetSeconds });
+  // The entry fit only decides how many shows the format can carry; the words come from the master
+  // model below. It must therefore not subtract per-scene overhead from a rate that already contains
+  // it (main, 2026-12-26): af_heart's stored 2.59 is the timeline average of run 50252179769 (1,686
+  // words over 651.7s), which is 3.861 of speech plus 63 scenes x 3.42s of gap. Reading 2.59 as a
+  // speech rate and taking 2.4s a scene off the budget again picked 7 shows, whose role maxima then
+  // capped the script at 1,510 words - 469.8s at 23 scenes, under the 480 floor, on a voice whose real
+  // rate would have carried 1,634. With overhead 0 the fit picks 9 shows and the cap stops biting.
+  // One unit for the whole sizing (main, 2026-12-26): the entry fit reads the same one-call speech
+  // rate the master model does, with no per-scene overhead subtracted, because the model already
+  // charges every scene its gap. Mixing the stored effective rate (af_heart 2.59, a timeline average
+  // at ~63 scenes) with a speech rate (3.861) is what picked 7 shows, capped the script at 1,510 words
+  // and landed 469.8s under a 480s floor. On the one-call rate the fit picks 10 shows, the role maxima
+  // reach 2,110 words and the cap stops being the thing that fails.
+  const fitSpeechRate = speechRateFor(rotationRun.voice) || runtimeBudget.wordsPerSecond;
+  const fitOverheadSeconds = speechRateFor(rotationRun.voice) ? 0 : SCENE_OVERHEAD_SECONDS;
+  let fit = deriveEntryCount({ wordsPerSecond: fitSpeechRate, budgetSeconds: runtimeBudget.targetSeconds, overheadSeconds: fitOverheadSeconds });
   // A stored row is a measurement of a real run, so it wins outright; deriving over it would replace
   // am_liam's production 2.71 with an estimate and size the script long (main, 2026-12-25). Only a
   // voice with no row is derived, and the scene count and the rate are solved together over up to
