@@ -1,4 +1,4 @@
-import { MASTER_TARGET_SECONDS as TARGET_MIN_SECONDS, MASTER_BUDGET_SECONDS, KOKORO_BASELINE_WPS, masterWordBudget, logUsableWordBudget } from "./runtime-budget.js";
+import { MASTER_TARGET_SECONDS as TARGET_MIN_SECONDS, MASTER_BUDGET_SECONDS, KOKORO_BASELINE_WPS, masterWordBudget, effectiveVoiceWps, logUsableWordBudget } from "./runtime-budget.js";
 // Series-countdown daily pipeline for channel 3 (owner instruction 2026-12-09, WhatsApp:
 // "Lets do that for one of the YouTube channels also pay attention to the thumbnail and lets
 // change the name...make those changes for channel 3 and it should always be up to date and
@@ -1069,11 +1069,41 @@ async function main() {
   // 1.67 words/s and a 1,280-word script in that voice runs to 13 minutes (run 50930706040). An
   // unmeasured voice is sized at the lowest observed rate (runtime-budget.js), so the unknown case
   // lands short rather than long.
-  const runtimeBudget = masterWordBudget(rotationRun.voice);
+  let runtimeBudget = masterWordBudget(rotationRun.voice);
   // The entry count comes from the budget, before research and before any AI call (main,
   // 2026-12-24). This replaces the fixed ten-show format fit: a voice that cannot carry ten shows
   // can still carry six, and refusing the voice outright was the old answer.
-  const fit = deriveEntryCount({ wordsPerSecond: runtimeBudget.wordsPerSecond, budgetSeconds: runtimeBudget.targetSeconds });
+  let fit = deriveEntryCount({ wordsPerSecond: runtimeBudget.wordsPerSecond, budgetSeconds: runtimeBudget.targetSeconds });
+  // A stored row is a measurement of a real run, so it wins outright; deriving over it would replace
+  // am_liam's production 2.71 with an estimate and size the script long (main, 2026-12-25). Only a
+  // voice with no row is derived, and the scene count and the rate are solved together over up to
+  // three passes, because the rate depends on the scene count and the scene count depends on the rate.
+  // The derived rate already carries the measured per-call overhead, so the fit is asked not to
+  // subtract its own per-scene overhead as well - doing both counted the same cost twice and sized
+  // every derived voice under the floor (am_fenrir came out at 423s against a 480s floor).
+  if (!runtimeBudget.measured && fit.entries) {
+    for (let pass = 0; pass < 3; pass++) {
+      const derived = effectiveVoiceWps(rotationRun.voice, fit.scenes, fit.speechWords);
+      if (!derived) break;
+      const refit = deriveEntryCount({ wordsPerSecond: derived.wps, budgetSeconds: runtimeBudget.targetSeconds, overheadSeconds: 0 });
+      if (!refit.entries) break;
+      const rateSource = `derived ${derived.wps.toFixed(3)} words/s at ${fit.scenes} scenes from ${derived.oneCallWps} words/s one call + ${derived.overheadPerCallS}s per extra call (run ${derived.runId}, ${derived.validated ? "cross-checked against a production run" : "NOT yet cross-checked against a production run"})`;
+      const previousScenes = fit.scenes;
+      fit = refit;
+      // One rate for the entry count, the word budget, the floor check and the projection. Leaving
+      // wordsPerSecond at the fallback while the entry count used the derived rate produced a script
+      // sized to 1.67 and a projection to match while the voice actually spoke at 3.2 (main, 2026-12-25).
+      runtimeBudget = {
+        ...runtimeBudget,
+        measured: true,
+        wordsPerSecond: derived.wps,
+        targetWords: Math.ceil(runtimeBudget.targetSeconds * derived.wps),
+        rateSource,
+      };
+      console.log(`Voice rate ${rateSource}, replacing the ${KOKORO_BASELINE_WPS} words/s fallback for this run (pass ${pass + 1}).`);
+      if (fit.scenes === previousScenes) break;
+    }
+  }
   if (!fit.entries) {
     throw new Error(
       `No entry count fits the ${runtimeBudget.targetSeconds}s budget at ${runtimeBudget.wordsPerSecond} words/s with ` +
