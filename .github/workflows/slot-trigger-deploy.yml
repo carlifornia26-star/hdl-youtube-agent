@@ -49,3 +49,31 @@ jobs:
             echo ""
             echo "GH_TOKEN is not set by this workflow. Set it once in the dashboard: Worker, Settings, Variables, Add secret, name GH_TOKEN."
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # The cron is a separate step because this account's five free cron slots are already taken
+      # (main, 2026-12-25). This reports the API's answer instead of failing the deploy: a Worker
+      # without a trigger is inert, and the summary says so in as many words.
+      - name: Set the every-15-minutes cron (reports, never fails the deploy)
+        if: always()
+        run: |
+          set +e
+          resp=$(curl -s -w '\n%{http_code}' -X PUT \
+            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/workers/scripts/hdl-slot-trigger/schedules" \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            -H "Content-Type: application/json" \
+            --data '[{"cron":"*/15 * * * *"}]')
+          code=$(printf '%s' "$resp" | tail -1)
+          body=$(printf '%s' "$resp" | sed '$d')
+          {
+            echo ""
+            echo "## Cron trigger"
+            echo "HTTP $code"
+            echo '```'
+            echo "$body" | head -c 600
+            echo '```'
+            if [ "$code" != "200" ]; then
+              echo ""
+              echo "NOT SCHEDULED. The Worker is deployed but will not fire. This account is at the Workers Free limit of 5 cron triggers; one has to be freed, or the check folded into hdl-daily-content (already every 15 minutes), or the plan upgraded."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 0
