@@ -1,0 +1,25 @@
+name: Cloudflare token probe and Worker deploy
+# Answers two questions in one run, without the token ever leaving CI (main, 2026-12-25):
+#   1. Does CF_API_TOKEN hold Workers Scripts:Edit? Two wrangler deploys failed at the first API call
+#      each made and the job log does not render, so this prints the API's own answer into the summary.
+#   2. If it does, deploy workers/slot-trigger directly over the REST API - no wrangler, no dashboard
+#      editor - with the KV binding, the REPO var and the every-15-minutes cron.
+# GH_TOKEN is NOT set here and is never printed. It stays a Worker secret set in the dashboard.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CF_TOKEN: ${{ secrets.CF_API_TOKEN }}
+      CF_ACCOUNT: ${{ secrets.CF_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Probe token and deploy over the REST API
+        run: node .github/scripts/cf-token-probe.mjs
