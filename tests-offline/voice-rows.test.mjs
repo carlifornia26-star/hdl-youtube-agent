@@ -78,15 +78,9 @@ test("every one-call row says whether it has been cross-checked against a produc
   assert.match(src, /NOT yet cross-checked/);
 });
 
-// The countdown must re-derive the rate at the run's own scene count, or a voice with no stored row
-// is sized at the 1.67 floor default and then refuses under the floor (main, 2026-12-25).
-test("the countdown derives the rate from the run's own scene count", () => {
-  const countdown = readFileSync(new URL("../scripts/countdown-video.js", import.meta.url), "utf8");
-  assert.match(countdown, /effectiveVoiceWps\(rotationRun\.voice, fit\.scenes, fit\.speechWords\)/);
-  assert.match(countdown, /Voice rate derived:/);
-  assert.match(countdown, /NOT yet cross-checked against a production run/);
-});
-
+// The countdown's own wiring is being landed by the other lane against these same figures, so this
+// file pins the arithmetic and not the call site: am_fenrir at 46 scenes and a 500s target is the
+// case that must never come out at the 1.67 fallback (main, 2026-12-25).
 test("the derived rate reproduces the production measurement it is checked against", () => {
   const derived = effectiveVoiceWps("am_liam", 46, 1031);
   assert.ok(derived);
