@@ -46,6 +46,7 @@ export function masterWordBudget(voice = null, { wordsPerSecond: explicitRate } 
       ? `measured ${measured.source}`
       : `UNMEASURED VOICE - sized at the lowest observed rate (${PESSIMISTIC_WPS} words/s), not a family baseline`;
   return {
+    measured: Boolean(measured),
     targetSeconds: MASTER_BUDGET_SECONDS,
     floorSeconds: MASTER_TARGET_SECONDS,
     wordsPerSecond,
@@ -102,6 +103,13 @@ export function applySpeechCeiling({
   wordsPerSecond,
   ceilingSeconds = TEASER_CEILING_SECONDS,
   warnSeconds = TEASER_CEILING_WARN_SECONDS,
+  // A ceiling is in SECONDS; converting it to words needs a real rate (main, 2026-12-25). On 24 Dec
+  // the voice was sized at the pessimistic 1.67 words/s guess, the model wrote 1,389 words, and this
+  // function cut 16 scenes to fit 620 seconds at 1.67 - 1,031 words that actually spoke at 2.71 and
+  // landed 86 seconds under the floor. A guessed rate cutting real scenes is how a run becomes
+  // structurally impossible. With no measured rate the cut is skipped and the encoded-master seconds
+  // gate - the real one - decides.
+  rateMeasured = true,
 } = {}) {
   const words = Array.isArray(sceneWords) ? sceneWords : [];
   const totalWords = words.reduce((a, b) => a + (Number.isFinite(b) ? b : 0), 0);
@@ -121,6 +129,15 @@ export function applySpeechCeiling({
     warnSeconds,
   };
   if (!(seconds > ceilingSeconds) || words.length === 0) return result;
+  if (!rateMeasured) {
+    console.warn(
+      `Speech ceiling NOT applied: no measured rate for this voice, so ${totalWords} words cannot be ` +
+        `converted to seconds honestly (${seconds.toFixed(1)}s at the ${wordsPerSecond} guess, ceiling ${ceilingSeconds}s). ` +
+        `The encoded-master seconds gate decides.`
+    );
+    result.skippedForUnmeasuredRate = true;
+    return result;
+  }
 
   let keep = words.length;
   let running = totalWords;

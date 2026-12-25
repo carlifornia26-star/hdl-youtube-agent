@@ -1045,6 +1045,8 @@ async function main() {
   const ceiling = applySpeechCeiling({
     sceneWords: scenes.map((s) => wordCount(s.line)),
     wordsPerSecond: runtimeBudget.wordsPerSecond,
+    // Only a measured rate may cut scenes (main, 2026-12-25). See applySpeechCeiling.
+    rateMeasured: runtimeBudget.measured !== false,
   });
   if (ceiling.warned && !ceiling.cut) {
     console.warn(
