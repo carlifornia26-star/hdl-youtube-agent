@@ -1,4 +1,4 @@
-import { MASTER_TARGET_SECONDS as TARGET_MIN_SECONDS, MASTER_BUDGET_SECONDS, KOKORO_BASELINE_WPS, masterWordBudget, logUsableWordBudget } from "./runtime-budget.js";
+import { MASTER_TARGET_SECONDS as TARGET_MIN_SECONDS, MASTER_BUDGET_SECONDS, KOKORO_BASELINE_WPS, masterWordBudget, effectiveVoiceWps, logUsableWordBudget } from "./runtime-budget.js";
 // Series-countdown daily pipeline for channel 3 (owner instruction 2026-12-09, WhatsApp:
 // "Lets do that for one of the YouTube channels also pay attention to the thumbnail and lets
 // change the name...make those changes for channel 3 and it should always be up to date and
@@ -1073,7 +1073,25 @@ async function main() {
   // The entry count comes from the budget, before research and before any AI call (main,
   // 2026-12-24). This replaces the fixed ten-show format fit: a voice that cannot carry ten shows
   // can still carry six, and refusing the voice outright was the old answer.
-  const fit = deriveEntryCount({ wordsPerSecond: runtimeBudget.wordsPerSecond, budgetSeconds: runtimeBudget.targetSeconds });
+  let fit = deriveEntryCount({ wordsPerSecond: runtimeBudget.wordsPerSecond, budgetSeconds: runtimeBudget.targetSeconds });
+  // The stored rate is one number for one shape of run. The effective rate falls as the scene count
+  // rises, because each extra call costs 3.7-6.4 seconds on top of the speech, so it is re-derived
+  // once at the scene count this run would actually use (main, 2026-12-25). This is what stops a
+  // voice with no stored row being sized at the 1.67 floor default and then refusing under the floor
+  // for a reason that has nothing to do with the script.
+  const derivedRate = fit.entries ? effectiveVoiceWps(rotationRun.voice, fit.scenes, fit.speechWords) : null;
+  if (derivedRate && Math.abs(derivedRate.wps - runtimeBudget.wordsPerSecond) > 0.01) {
+    const refit = deriveEntryCount({ wordsPerSecond: derivedRate.wps, budgetSeconds: runtimeBudget.targetSeconds });
+    if (refit.entries) {
+      console.log(
+        `Voice rate derived: ${derivedRate.oneCallWps} words/s one call + ${derivedRate.overheadPerCallS}s per extra call over ` +
+          `${fit.scenes} scenes = ${derivedRate.wps.toFixed(3)} words/s ` +
+          `(${derivedRate.validated ? "cross-checked against a production run" : "NOT yet cross-checked against a production run"}), ` +
+          `replacing the stored ${runtimeBudget.wordsPerSecond} words/s for this run.`
+      );
+      fit = refit;
+    }
+  }
   if (!fit.entries) {
     throw new Error(
       `No entry count fits the ${runtimeBudget.targetSeconds}s budget at ${runtimeBudget.wordsPerSecond} words/s with ` +
