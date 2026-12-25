@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { masterWordBudget, measuredNarrationRate, voiceWordCeiling, effectiveVoiceWps, PESSIMISTIC_WPS } from "../scripts/runtime-budget.js";
+import { masterWordBudget, measuredNarrationRate, voiceWordCeiling, effectiveVoiceWps, PESSIMISTIC_WPS, masterSecondsForWords, wordsForMasterSeconds, speechRateFor, SCENE_GAP_SECONDS } from "../scripts/runtime-budget.js";
 
 const src = readFileSync(new URL("../scripts/runtime-budget.js", import.meta.url), "utf8");
 
@@ -113,4 +113,32 @@ test("a derived voice projects at the budget target rather than under the floor"
   const projected = 1834 / derived.wps;
   assert.ok(Math.abs(projected - 500) < 15, `projected ${projected.toFixed(0)}s should sit near the 500s target`);
   assert.ok(projected > 480, `projected ${projected.toFixed(0)}s must clear the 480s floor`);
+});
+
+// The master model (main, 2026-12-25): speech at the probe's audio rate plus one measured gap per
+// voiced scene. These pin it against the only two production measurements we have, so a future edit
+// has to beat a real number rather than a plausible one.
+test("the model reproduces the 24 Dec production run to within a second", () => {
+  // 1,031 words at 4.629 is 222.7s of audio; the run reported 380.1s of voice over 46 scenes.
+  const projected = masterSecondsForWords(1031, 46, speechRateFor("am_liam"));
+  assert.ok(Math.abs(projected - 380.1) < 1.5, `projected ${projected.toFixed(1)}s against a measured 380.1s`);
+  assert.equal(SCENE_GAP_SECONDS, 3.42);
+});
+
+test("the same gap constant predicts a different voice at a different scene count", () => {
+  const fenrir = masterSecondsForWords(1834, 32, speechRateFor("am_fenrir"));
+  assert.ok(Math.abs(fenrir - 487.8) < 1, `projected ${fenrir.toFixed(1)}s`);
+});
+
+test("sizing inverts the model exactly, and the scene count moves the answer", () => {
+  assert.equal(wordsForMasterSeconds(500, 32, speechRateFor("am_fenrir")), 1893);
+  assert.equal(wordsForMasterSeconds(480, 32, speechRateFor("am_fenrir")), 1796);
+  assert.equal(wordsForMasterSeconds(500, 32, speechRateFor("af_sarah")), 1497);
+  // More scenes means more gap, so fewer words fit in the same master.
+  assert.ok(wordsForMasterSeconds(500, 46, speechRateFor("am_fenrir")) < wordsForMasterSeconds(500, 32, speechRateFor("am_fenrir")));
+});
+
+test("a voice whose probe sample was thrown away has no speech rate to model with", () => {
+  assert.equal(speechRateFor("af_nicole"), null);
+  assert.equal(speechRateFor("af_not_a_voice"), null);
 });
