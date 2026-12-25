@@ -104,6 +104,35 @@ export function voiceWordCeiling(voice, sceneCount, seconds) {
   };
 }
 
+// The master timeline model (main, 2026-12-25). The encoded master is the speech plus one gap per
+// voiced scene, and the two are measured separately: the speech rate is the one-call probe's audio
+// rate (103 words of audio, no latency), and the gap is what production adds per scene. From run
+// 51710457262: 1,031 words at 4.629 is 222.7s of audio, and the run reported 380.1s of voice over 46
+// scenes, so 157.4s of the timeline is scene gaps - 3.42s a scene. That one constant reproduces the
+// same run to 1s and predicts a different voice at a different scene count to 2.5%, which the stored
+// effective rate cannot do: an effective rate is an average over one scene count and has no scene term.
+export const SCENE_GAP_SECONDS = 3.42;
+
+// Pure: what a script of `words` words over `scenes` voiced scenes encodes to.
+export function masterSecondsForWords(words, scenes, speechRate, gapSeconds = SCENE_GAP_SECONDS) {
+  const w = Number(words); const n = Number(scenes); const rate = Number(speechRate);
+  if (!Number.isFinite(w) || w < 0 || !Number.isFinite(n) || n < 0 || !Number.isFinite(rate) || rate <= 0) return null;
+  return w / rate + n * gapSeconds;
+}
+
+// The inverse: the most words that still encode inside `seconds` at that scene count.
+export function wordsForMasterSeconds(seconds, scenes, speechRate, gapSeconds = SCENE_GAP_SECONDS) {
+  const s = Number(seconds); const n = Number(scenes); const rate = Number(speechRate);
+  if (!Number.isFinite(s) || s <= 0 || !Number.isFinite(n) || n < 0 || !Number.isFinite(rate) || rate <= 0) return null;
+  return Math.floor(Math.max(0, s - n * gapSeconds) * rate);
+}
+
+// The voice's audio-only speech rate from the probe. Null when the probe's sample was thrown away.
+export function speechRateFor(voice) {
+  const row = voice ? MEASURED_VOICE_ONE_CALL[voice] : null;
+  return row ? row.oneCallWps : null;
+}
+
 export const PESSIMISTIC_WPS = Math.min(...Object.values(MEASURED_VOICE_WPS).map((v) => v.wps));
 
 export function measuredNarrationRate(voice = null) {
