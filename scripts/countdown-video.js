@@ -1,4 +1,4 @@
-import { MASTER_TARGET_SECONDS as TARGET_MIN_SECONDS, MASTER_BUDGET_SECONDS, KOKORO_BASELINE_WPS, masterWordBudget, effectiveVoiceWps, logUsableWordBudget, masterSecondsForWords, wordsForMasterSeconds, speechRateFor, SCENE_GAP_SECONDS } from "./runtime-budget.js";
+import { MASTER_TARGET_SECONDS as TARGET_MIN_SECONDS, MASTER_BUDGET_SECONDS, KOKORO_BASELINE_WPS, masterWordBudget, effectiveVoiceWps, logUsableWordBudget, masterSecondsForWords, wordsForMasterSeconds, fittedVoiceFor } from "./runtime-budget.js";
 // Series-countdown daily pipeline for channel 3 (owner instruction 2026-12-09, WhatsApp:
 // "Lets do that for one of the YouTube channels also pay attention to the thumbnail and lets
 // change the name...make those changes for channel 3 and it should always be up to date and
@@ -205,15 +205,15 @@ export const COUNTDOWN_SCRIPT_FLOOR_TOLERANCE_SECONDS = 5;
 export const COUNTDOWN_MIN_VOICED_SCENES = 18;
 export const COUNTDOWN_FLOOR_MARGIN_SECONDS = 5;
 
-export function countdownScriptSizingProjection(words, sceneCount, wordsPerSecond = NARRATION_WORDS_PER_SECOND, { floorSeconds = TARGET_MIN_SECONDS, overheadSeconds = SCENE_OVERHEAD_SECONDS, toleranceSeconds = COUNTDOWN_SCRIPT_FLOOR_TOLERANCE_SECONDS, speechRate = null, gapSeconds = SCENE_GAP_SECONDS } = {}) {
+export function countdownScriptSizingProjection(words, sceneCount, wordsPerSecond = NARRATION_WORDS_PER_SECOND, { floorSeconds = TARGET_MIN_SECONDS, overheadSeconds = SCENE_OVERHEAD_SECONDS, toleranceSeconds = COUNTDOWN_SCRIPT_FLOOR_TOLERANCE_SECONDS, fit = null } = {}) {
   // With a probe rate the projection is the same equation the encoded gate applies (main,
   // 2026-12-25): speech from the audio rate, plus one measured gap per voiced scene. The older
   // words/effective-rate form has no scene term and cannot say what a different scene count does.
-  const projectedSpeechSeconds = speechRate > 0 ? words / speechRate : words / wordsPerSecond;
-  const overhead = sceneCount * (speechRate > 0 ? gapSeconds : overheadSeconds);
+  const projectedSpeechSeconds = fit ? words / fit.wps : words / wordsPerSecond;
+  const overhead = sceneCount * (fit ? fit.countdownHoldSeconds : overheadSeconds);
   const projectedMasterSeconds = projectedSpeechSeconds + overhead;
-  const floorWords = speechRate > 0
-    ? wordsForMasterSeconds(floorSeconds, sceneCount, speechRate, gapSeconds)
+  const floorWords = fit
+    ? wordsForMasterSeconds(floorSeconds, sceneCount, fit)
     : countdownFloorWordsWithOverhead(sceneCount, { wordsPerSecond, overheadSeconds, floorSeconds });
   return {
     words,
@@ -222,7 +222,7 @@ export function countdownScriptSizingProjection(words, sceneCount, wordsPerSecon
     overheadSeconds: overhead,
     projectedMasterSeconds,
     floorWords,
-    model: speechRate > 0 ? "speech rate + scene gap" : "effective rate + per-scene overhead",
+    model: fit ? `fitted ${fit.wps} words/s + ${fit.countdownHoldSeconds}s a scene` : "unfitted voice",
     short: projectedMasterSeconds < floorSeconds - toleranceSeconds,
   };
 }
@@ -1136,15 +1136,11 @@ async function main() {
   // speech rate and taking 2.4s a scene off the budget again picked 7 shows, whose role maxima then
   // capped the script at 1,510 words - 469.8s at 23 scenes, under the 480 floor, on a voice whose real
   // rate would have carried 1,634. With overhead 0 the fit picks 9 shows and the cap stops biting.
-  // One unit for the whole sizing (main, 2026-12-26): the entry fit reads the same one-call speech
-  // rate the master model does, with no per-scene overhead subtracted, because the model already
-  // charges every scene its gap. Mixing the stored effective rate (af_heart 2.59, a timeline average
-  // at ~63 scenes) with a speech rate (3.861) is what picked 7 shows, capped the script at 1,510 words
-  // and landed 469.8s under a 480s floor. On the one-call rate the fit picks 10 shows, the role maxima
-  // reach 2,110 words and the cap stops being the thing that fails.
-  const fitSpeechRate = speechRateFor(rotationRun.voice) || runtimeBudget.wordsPerSecond;
-  const fitOverheadSeconds = speechRateFor(rotationRun.voice) ? 0 : SCENE_OVERHEAD_SECONDS;
-  let fit = deriveEntryCount({ wordsPerSecond: fitSpeechRate, budgetSeconds: runtimeBudget.targetSeconds, overheadSeconds: fitOverheadSeconds });
+  // The entry fit's number is the budget (main, 2026-12-26). Its 1,152 words over 23 scenes encodes
+  // to 507.6s on the fitted model - inside the 1,080-to-1,443 band - and 24 Dec did not fail because
+  // this number was wrong, it failed because the writer delivered 1,007 against it. Sizing stays here;
+  // what changes is the writer, one call per show with its own band.
+  let fit = deriveEntryCount({ wordsPerSecond: runtimeBudget.wordsPerSecond, budgetSeconds: runtimeBudget.targetSeconds });
   // A stored row is a measurement of a real run, so it wins outright; deriving over it would replace
   // am_liam's production 2.71 with an estimate and size the script long (main, 2026-12-25). Only a
   // voice with no row is derived, and the scene count and the rate are solved together over up to
@@ -1186,30 +1182,22 @@ async function main() {
   // script is sized to the fit's speech words and the ceiling follows it. Without this the count
   // would change and the length would not: 1,295 words over 23 scenes still encodes at about 555s.
   const scriptBudget = { ...runtimeBudget, targetWords: fit.speechWords };
-  // Size the script with the equation the gate applies (main, 2026-12-25): speech from the probe's
-  // audio rate, plus one measured gap per voiced scene. The entry fit's speechWords comes from an
-  // effective rate that is an average over a different scene count, so it cannot size this run; it
-  // still decides how many shows fit, which is a format question, not a timeline one.
-  const speechRate = speechRateFor(rotationRun.voice);
-  if (speechRate) {
-    // Sized to clear the floor at the FEWEST scenes the writer plausibly returns, not at the planned
-    // count (main, 2026-12-25). The last countdown returned 26 scenes for 2,095 words where the fit
-    // planned 32, and a budget that only clears 480s at 32 is a bet that the writer beats its own last
-    // run: 1,893 words is 500.0s at 32 scenes and 479.5s at 26 - half a second under the floor. At
-    // this size the same script clears 480s from 18 scenes upward and still sits inside the role
-    // maxima for ten shows, so the planned count stops being load-bearing.
-    const modelled = wordsForMasterSeconds(TARGET_MIN_SECONDS + COUNTDOWN_FLOOR_MARGIN_SECONDS, COUNTDOWN_MIN_VOICED_SCENES, speechRate);
-    if (modelled && modelled > 0) {
-      scriptBudget.targetWords = modelled;
-      console.log(
-        `Script sized by the master model: ${modelled} words at ${speechRate} words/s of speech, which clears ` +
-          `${TARGET_MIN_SECONDS}s from ${COUNTDOWN_MIN_VOICED_SCENES} voiced scenes upward ` +
-          `(${masterSecondsForWords(modelled, COUNTDOWN_MIN_VOICED_SCENES, speechRate).toFixed(1)}s there, ` +
-          `${masterSecondsForWords(modelled, fit.scenes, speechRate).toFixed(1)}s at the planned ${fit.scenes}) ` +
-          `(the entry fit asked for ${fit.speechWords}).`
-      );
-    }
+  // A voice with no fitted encode may not size a script (main, 2026-12-26): the probe rows are refuted
+  // by this pipeline's own encodes, so an unchecked number is worse than a refusal. The countdown is
+  // pinned to af_heart by KOKORO_VOICE, so this only fires if that pin changes.
+  const voiceFit = fittedVoiceFor(rotationRun.voice);
+  if (!voiceFit) {
+    throw new Error(
+      `No fitted encode for narrator ${rotationRun.voice}: its rate and per-scene hold have never been ` +
+        `measured against a finished master, so it cannot size a script. Fit it from a production encode first.`
+    );
   }
+  console.log(
+    `Script budget ${scriptBudget.targetWords} words over ${fit.scenes} scenes at the fitted ${voiceFit.wps} words/s ` +
+      `+ ${voiceFit.countdownHoldSeconds}s a scene projects ` +
+      `${masterSecondsForWords(scriptBudget.targetWords, fit.scenes, voiceFit).toFixed(1)}s of master ` +
+      `(floor ${TARGET_MIN_SECONDS}s, ceiling 620s).`
+  );
   let maxTotalWords = Math.ceil(scriptBudget.targetWords * 1.025);
   const monthName = now.toLocaleString("en-US", { month: "long", timeZone: "UTC" });
   const year = now.getUTCFullYear();
@@ -1356,7 +1344,7 @@ async function main() {
   // (main, 2026-12-25). Run 51678337681 logged "projected voice 388.8s vs 500s" at this point and
   // then spent eighteen more minutes fetching clips, narrating, normalising and rendering before
   // refusing at 451.6s. Same evidence, eighteen minutes earlier, and the slot stays free for a retry.
-  const scriptSizing = countdownScriptSizingProjection(totalWords, scenes.length, scriptBudget.wordsPerSecond, { speechRate });
+  const scriptSizing = countdownScriptSizingProjection(totalWords, scenes.length, scriptBudget.wordsPerSecond, { fit: voiceFit });
   console.log(
     `Script sizing before build: ${totalWords} words over ${scenes.length} scenes projects ${scriptSizing.projectedMasterSeconds.toFixed(1)}s of master ` +
       `(${scriptSizing.projectedSpeechSeconds.toFixed(1)}s speech + ${scriptSizing.overheadSeconds.toFixed(1)}s scene overhead) against the ` +
@@ -1381,7 +1369,7 @@ async function main() {
         `floor_words=${scriptSizing.floorWords} voice=${rotationRun.voice}`
     );
     console.log(
-      `SCRIPT_ONLY: words=${totalWords} scenes=${scenes.length} speech_rate=${speechRate ?? "none"} ` +
+      `SCRIPT_ONLY: words=${totalWords} scenes=${scenes.length} fitted_rate=${voiceFit.wps} hold=${voiceFit.countdownHoldSeconds}s ` +
         `projected_master=${scriptSizing.projectedMasterSeconds.toFixed(1)}s floor_words=${scriptSizing.floorWords} ` +
         `band_scenes=${fit.scenes} voice=${rotationRun.voice}`
     );
