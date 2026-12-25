@@ -1,6 +1,12 @@
 {
   "picks": [
     {
+      "date": "2026-12-25",
+      "channel": "1",
+      "term": "Artificial Intelligence",
+      "headline": null
+    },
+    {
       "date": "2026-12-22",
       "channel": "2",
       "term": "Gcash",
@@ -473,13 +479,7 @@
       "channel": "2",
       "term": "Airbnb",
       "headline": null
-    },
-    {
-      "date": "2026-10-22",
-      "channel": "1",
-      "term": "Hang Seng Index",
-      "headline": null
     }
   ],
-  "updated_at": "2026-12-22T08:43:40.151Z"
+  "updated_at": "2026-12-25T02:38:35.954Z"
 }

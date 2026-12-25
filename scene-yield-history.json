@@ -26,5 +26,19 @@
     "finalScenes": 50,
     "finalWords": 867,
     "finalMean": 17.34
+  },
+  {
+    "runId": "51710457262",
+    "recordedAt": "2026-12-25T02:41:29.617Z",
+    "scenes": 47,
+    "words": 1124,
+    "mean": 23.914893617021278,
+    "min": 8,
+    "postRepairScenes": 47,
+    "postRepairWords": 1096,
+    "postRepairMean": 23.319148936170212,
+    "finalScenes": 62,
+    "finalWords": 1389,
+    "finalMean": 22.403225806451612
   }
 ]
