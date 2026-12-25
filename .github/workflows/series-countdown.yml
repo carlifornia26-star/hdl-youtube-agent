@@ -15,6 +15,10 @@ on:
     - cron: "0 18 * * *" # Channel 3 trigger - 18:00 UTC (third run in the 8h spacing, 2026-12-11)
   workflow_dispatch: # manual run always builds channel 3
     inputs:
+      script_only:
+        description: "Generate the script and stop before any clip or voice call (dry run)"
+        required: false
+        default: "false"
       # 2026-12-20 (main): the public slot narrates in English every day, same rule as the teaser
       # workflow. "en" (the default, and what every scheduled run gets) is the public English slot;
       # "auto" runs the day's rotation, which the rotation hold in scripts/languages.js keeps private.
@@ -146,6 +150,7 @@ jobs:
 
           DRY_RUN_PRIVATE: ${{ vars.DRY_RUN_PRIVATE }}
           CHANNEL_ID: "3"
+          SCRIPT_ONLY: ${{ inputs.script_only || '0' }}
           SKIP_TRANSLATIONS: ""
           PUBLISH_HOUR_UTC: "16"
           PUBLISH_MINUTE_UTC: "0"
