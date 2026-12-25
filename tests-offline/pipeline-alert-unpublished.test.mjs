@@ -25,14 +25,24 @@ test("a green run with nothing skipped exits quietly - publishing is the normal 
 });
 
 test("a green run with a skipped job opens an issue that says what was skipped", () => {
-  assert.match(wf, /TITLE="Pipeline alert: channel 3 countdown finished without publishing \$DATE"/);
+  assert.match(wf, /TITLE="Pipeline alert: channel 3 countdown finished without publishing \$SLOT_DATE"/);
   assert.match(wf, /Finished green without a video\./);
   assert.match(wf, /select\(\.conclusion=="skipped"\) \| \.name/);
   assert.match(wf, /The teaser ordering gate reads a finished countdown as satisfied/);
 });
 
 test("the failure path is untouched", () => {
-  assert.match(wf, /TITLE="Pipeline alert: \$LANE missed \$DATE"/);
+  assert.match(wf, /TITLE="Pipeline alert: \$LANE missed \$SLOT_DATE"/);
   assert.match(wf, /Failed step: %s/);
   assert.match(wf, /select\(\.conclusion=="failure"\) \| \.name/);
+});
+
+test("the title names the slot's day, and the body carries the run's created-at", () => {
+  // The 24 December teaser was reported as "missed 2026-12-25" because the title used the day the
+  // alert ran. Before noon UTC a run belongs to the previous day's slot, the same rollover the
+  // rotation uses.
+  assert.match(wf, /CREATED="\$\{\{ github\.event\.workflow_run\.created_at \}\}"/);
+  assert.match(wf, /if \[ "\$CREATED_HOUR" -lt 12 \]; then SLOT_DATE="\$\(date -u -d "\$CREATED_DATE -1 day" \+%Y-%m-%d\)"; fi/);
+  assert.match(wf, /Created: %s/);
+  assert.match(wf, /"\$\{HEAD_SHA:0:7\}" "\$CREATED"\)"/);
 });
