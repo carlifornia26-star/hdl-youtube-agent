@@ -38,4 +38,21 @@ jobs:
         env:
           VOICES: ${{ inputs.voices }}
           MEASURE_PRODUCTION: ${{ inputs.production }}
-        run: node scripts/measure-voices.js
+        run: |
+          set -o pipefail
+          node scripts/measure-voices.js | tee /tmp/measure.log
+
+      # The rows have to survive the job (main, 2026-12-25). They were printed only to the step log,
+      # which is virtualised in the browser and unreadable from an agent session, so a measurement that
+      # worked could not be transcribed without someone watching it scroll. The summary is a durable,
+      # readable copy of exactly the lines the table is written from.
+      - name: Put the rows in the job summary
+        if: always()
+        run: |
+          {
+            echo "## Voice rates (copy these into MEASURED_VOICE_WPS with this run id)"
+            echo ""
+            echo '```'
+            grep -E '^(MEASURE|ROW|MODELRAW|MODEL |PREDICT|SUMMARY)' /tmp/measure.log || echo "no rows produced"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
