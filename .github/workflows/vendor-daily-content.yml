@@ -1,0 +1,53 @@
+name: Vendor hdl-daily-content source
+# hdl-daily-content has only ever existed inside Cloudflare: no source in this repo, no test, no
+# rollback but Cloudflare's own version history (main, 2026-12-25). This downloads the live script and
+# commits it, so the repository becomes the place that Worker is edited from and a re-deploy is a real
+# rollback. It writes nothing back to Cloudflare.
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  vendor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CF_TOKEN: ${{ secrets.CF_WORKERS_DEPLOY_TOKEN }}
+      CF_ACCOUNT: ${{ secrets.CF_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the live script
+        run: |
+          set -euo pipefail
+          mkdir -p workers/hdl-daily-content
+          code=$(curl -s -o workers/hdl-daily-content/index.js -w '%{http_code}' \
+            "https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT}/workers/scripts/hdl-daily-content" \
+            -H "Authorization: Bearer ${CF_TOKEN}")
+          echo "download HTTP $code"
+          test "$code" = "200"
+          wc -c workers/hdl-daily-content/index.js
+          sha256sum workers/hdl-daily-content/index.js | tee /tmp/sha.txt
+      - name: Commit it
+        run: |
+          set -euo pipefail
+          git config user.name "hdl-slot-trigger bot"
+          git config user.email "actions@users.noreply.github.com"
+          sha=$(cut -d' ' -f1 /tmp/sha.txt)
+          git add workers/hdl-daily-content/index.js
+          git commit -q -m "Vendor hdl-daily-content: the repo copy is now the source of truth
+
+Downloaded from the live Worker on $(date -u +%Y-%m-%dT%H:%M:%SZ), sha256 ${sha}.
+
+Edit this Worker here from now on, not in the Cloudflare dashboard. It had no copy in the
+repository, which meant a bad deploy or an accidental delete had nothing to restore from but
+Cloudflare's own version history. A change to it is a commit plus a deploy, and the deploy is a
+rollback target."
+          git push
+      - name: Summary
+        run: |
+          {
+            echo "## hdl-daily-content vendored"
+            echo ""
+            echo "- bytes: $(wc -c < workers/hdl-daily-content/index.js)"
+            echo "- sha256: $(cut -d' ' -f1 /tmp/sha.txt)"
+          } >> "$GITHUB_STEP_SUMMARY"
