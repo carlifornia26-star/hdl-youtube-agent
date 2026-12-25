@@ -9,7 +9,7 @@ crons = ["*/15 * * * *"]
 # KV: one key per served slot, written before a dispatch so a retry cannot fire twice.
 [[kv_namespaces]]
 binding = "SLOTS"
-id = "REPLACE_WITH_KV_NAMESPACE_ID"
+id = "d39115c9339b457dbbbbacb58e09ed4b"
 
 [vars]
 REPO = "carlifornia26-star/hdl-youtube-agent"
