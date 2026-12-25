@@ -104,33 +104,48 @@ export function voiceWordCeiling(voice, sceneCount, seconds) {
   };
 }
 
-// The master timeline model (main, 2026-12-25). The encoded master is the speech plus one gap per
-// voiced scene, and the two are measured separately: the speech rate is the one-call probe's audio
-// rate (103 words of audio, no latency), and the gap is what production adds per scene. From run
-// 51710457262: 1,031 words at 4.629 is 222.7s of audio, and the run reported 380.1s of voice over 46
-// scenes, so 157.4s of the timeline is scene gaps - 3.42s a scene. That one constant reproduces the
-// same run to 1s and predicts a different voice at a different scene count to 2.5%, which the stored
-// effective rate cannot do: an effective rate is an average over one scene count and has no scene term.
-export const SCENE_GAP_SECONDS = 3.42;
+// The master timeline model, fitted to this pipeline's own production encodes (main, 2026-12-26).
+//
+// Two af_heart encodes, two shapes, and one rate that fits both:
+//   countdown 51678337681: 1,007 words, 23 scenes, 451.6s  ->  1,007/2.59 + 23 x 2.73 = 451.6s
+//   teaser    50252179769: 1,686 words, 47 scenes, 668.8s  ->  1,686/2.59 + 47 x 0.38 = 668.8s
+// The countdown's hold, 2.73s, is the code's own SCENE_OVERHEAD_SECONDS (2.4) plus PADDING_SECONDS
+// (0.3) to the decimal, and that run's own pre-encode estimate was 451s against an encoded 451.6s -
+// so the hold is what the pipeline budgets, not a residual invented after the fact.
+//
+// The one-call probe rows are NOT a sizing input and must not become one again: applied to the same
+// two encodes, af_heart's 3.861 implies a 4.94s hold on the teaser and 8.30s on the countdown, and a
+// property of a voice cannot be two numbers. A voice with no fitted encode has no rate that may size
+// a script - the caller fails and names the voice rather than falling back to a probe number.
+export const FITTED_VOICE = {
+  af_heart: {
+    wps: 2.59,
+    countdownHoldSeconds: 2.73,
+    teaserHoldSeconds: 0.38,
+    source: "countdown 51678337681 (1,007 words, 23 scenes, 451.6s) and teaser 50252179769 (1,686 words, 47 scenes, 668.8s)",
+  },
+};
 
-// Pure: what a script of `words` words over `scenes` voiced scenes encodes to.
-export function masterSecondsForWords(words, scenes, speechRate, gapSeconds = SCENE_GAP_SECONDS) {
-  const w = Number(words); const n = Number(scenes); const rate = Number(speechRate);
-  if (!Number.isFinite(w) || w < 0 || !Number.isFinite(n) || n < 0 || !Number.isFinite(rate) || rate <= 0) return null;
-  return w / rate + n * gapSeconds;
+export function fittedVoiceFor(voice) {
+  return voice ? FITTED_VOICE[voice] || null : null;
+}
+
+// Pure: what a script of `words` words over `scenes` voiced scenes encodes to in this shape.
+export function masterSecondsForWords(words, scenes, fit, { shape = "countdown" } = {}) {
+  const w = Number(words); const n = Number(scenes);
+  const hold = shape === "teaser" ? fit?.teaserHoldSeconds : fit?.countdownHoldSeconds;
+  if (!fit || !Number.isFinite(fit.wps) || fit.wps <= 0 || !Number.isFinite(hold)) return null;
+  if (!Number.isFinite(w) || w < 0 || !Number.isFinite(n) || n < 0) return null;
+  return w / fit.wps + n * hold;
 }
 
 // The inverse: the most words that still encode inside `seconds` at that scene count.
-export function wordsForMasterSeconds(seconds, scenes, speechRate, gapSeconds = SCENE_GAP_SECONDS) {
-  const s = Number(seconds); const n = Number(scenes); const rate = Number(speechRate);
-  if (!Number.isFinite(s) || s <= 0 || !Number.isFinite(n) || n < 0 || !Number.isFinite(rate) || rate <= 0) return null;
-  return Math.floor(Math.max(0, s - n * gapSeconds) * rate);
-}
-
-// The voice's audio-only speech rate from the probe. Null when the probe's sample was thrown away.
-export function speechRateFor(voice) {
-  const row = voice ? MEASURED_VOICE_ONE_CALL[voice] : null;
-  return row ? row.oneCallWps : null;
+export function wordsForMasterSeconds(seconds, scenes, fit, { shape = "countdown" } = {}) {
+  const s = Number(seconds); const n = Number(scenes);
+  const hold = shape === "teaser" ? fit?.teaserHoldSeconds : fit?.countdownHoldSeconds;
+  if (!fit || !Number.isFinite(fit.wps) || fit.wps <= 0 || !Number.isFinite(hold)) return null;
+  if (!Number.isFinite(s) || s <= 0 || !Number.isFinite(n) || n < 0) return null;
+  return Math.floor(Math.max(0, s - n * hold) * fit.wps);
 }
 
 export const PESSIMISTIC_WPS = Math.min(...Object.values(MEASURED_VOICE_WPS).map((v) => v.wps));
