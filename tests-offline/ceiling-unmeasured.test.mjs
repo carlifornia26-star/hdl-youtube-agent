@@ -25,7 +25,7 @@ test("a measured rate still cuts", () => {
 
 test("the budget reports whether its rate is measured", () => {
   assert.equal(masterWordBudget("af_nicole").measured, true);
-  assert.equal(masterWordBudget("am_liam").measured, false);
+  assert.equal(masterWordBudget("bf_emma").measured, false); // no row yet
 });
 
 test("the teaser wires the measured flag through", () => {
