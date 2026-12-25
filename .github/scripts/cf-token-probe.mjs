@@ -85,6 +85,26 @@ async function main() {
     say("Token cannot upload a Worker script. Workers Scripts:Edit is the permission it needs.");
   }
 
+  // Read-only: dump hdl-daily-content's current source so it can be edited from a real copy rather
+  // than a reconstruction. Nothing is written back by this step.
+  const dc = await api(`/accounts/${account}/workers/scripts/hdl-daily-content`);
+  if (dc.ok) {
+    const src = typeof dc.body === "string" ? dc.body : JSON.stringify(dc.body);
+    say("");
+    say("### hdl-daily-content source (read-only dump)");
+    say(`length: ${src.length} chars`);
+    say("");
+    say("<details><summary>source</summary>");
+    say("");
+    say("```js");
+    say(src.slice(0, 12000));
+    say("```");
+    say("");
+    say("</details>");
+  } else {
+    summarise("read hdl-daily-content source", dc);
+  }
+
   // The free plan allows five cron triggers per account. Print who holds them, so freeing a slot is a
   // decision someone can make rather than a guess.
   const scripts = await api(`/accounts/${account}/workers/scripts`);
