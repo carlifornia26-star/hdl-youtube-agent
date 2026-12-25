@@ -91,3 +91,26 @@ test("the derived rate reproduces the production measurement it is checked again
 test("a voice with no one-call row derives nothing and keeps its stored rate", () => {
   assert.equal(effectiveVoiceWps("af_nicole", 46, 1200), null);
 });
+
+// The countdown must derive a voice with no stored row, keep a stored row exactly as measured, and
+// carry one rate into the budget and the projection (main, 2026-12-25).
+test("the countdown derives an unmeasured voice and never overrides a stored row", () => {
+  const countdown = readFileSync(new URL("../scripts/countdown-video.js", import.meta.url), "utf8");
+  assert.match(countdown, /!runtimeBudget\.measured && fit\.entries/);
+  assert.match(countdown, /effectiveVoiceWps\(rotationRun\.voice, fit\.scenes, fit\.speechWords\)/);
+  assert.match(countdown, /overheadSeconds: 0/);
+  assert.match(countdown, /let runtimeBudget = masterWordBudget/);
+  assert.match(countdown, /wordsPerSecond: derived\.wps/);
+  assert.match(countdown, /NOT yet cross-checked against a production run/);
+});
+
+test("a derived voice projects at the budget target rather than under the floor", () => {
+  // The failure this replaces: deriving the rate but still subtracting the countdown's own per-scene
+  // overhead put am_fenrir at 423s against a 480s floor.
+  // The countdown solved it to 1,834 words at 3.670 words/s over 32 scenes, which projects 500s.
+  const derived = effectiveVoiceWps("am_fenrir", 32, 1834);
+  assert.ok(derived);
+  const projected = 1834 / derived.wps;
+  assert.ok(Math.abs(projected - 500) < 15, `projected ${projected.toFixed(0)}s should sit near the 500s target`);
+  assert.ok(projected > 480, `projected ${projected.toFixed(0)}s must clear the 480s floor`);
+});
