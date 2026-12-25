@@ -476,6 +476,18 @@ jobs:
           # 2026-12-11 (main): one-run A/B of the small-call 8B script path. Diagnostic only -
           # the published script is unchanged. Remove this line once the comparison is judged.
           SMALLCALL_COMPARE: "0"
+          # Voice pinned to af_heart while it is the only voice with a fitted encode (main, 2026-12-26).
+          # Sizing may only read a rate and a per-scene hold measured against a finished master, and
+          # af_heart is the only one fitted so far: countdown 51678337681 (1,007 words, 23 scenes,
+          # 451.6s) and teaser 50252179769 (1,686 words, 47 scenes, 668.8s) both reproduce to 0.0s at
+          # 2.59 words/s with their own shape's hold. The other ten rotation voices have no encode to
+          # fit against, and an unfitted voice now refuses rather than sizing from a one-call probe
+          # that this pipeline's own encodes refute. A fitted voice that publishes beats a rotating
+          # voice that refuses.
+          # REMOVE THIS PIN when the rotation voices have fitted rows: each one is fitted
+          # opportunistically from a production run it narrates, not from a batch of test encodes.
+          # Removing it is what restores the rotation, and nothing else does.
+          KOKORO_VOICE: af_heart
           CHANNEL_ID: ${{ steps.resolve.outputs.channel }}
           # Translations restored on all channels 2026-11-06: caption tracks now translate
           # locally via Argos (zero Workers AI neurons), so channel 2 no longer needs to run
