@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { masterWordBudget, measuredNarrationRate, voiceWordCeiling, PESSIMISTIC_WPS } from "../scripts/runtime-budget.js";
+import { masterWordBudget, measuredNarrationRate, voiceWordCeiling, effectiveVoiceWps, PESSIMISTIC_WPS } from "../scripts/runtime-budget.js";
 
 const src = readFileSync(new URL("../scripts/runtime-budget.js", import.meta.url), "utf8");
 
@@ -76,4 +76,24 @@ test("every one-call row says whether it has been cross-checked against a produc
   assert.match(src, /validated: false/);
   assert.match(src, /validated: true/);
   assert.match(src, /NOT yet cross-checked/);
+});
+
+// The countdown must re-derive the rate at the run's own scene count, or a voice with no stored row
+// is sized at the 1.67 floor default and then refuses under the floor (main, 2026-12-25).
+test("the countdown derives the rate from the run's own scene count", () => {
+  const countdown = readFileSync(new URL("../scripts/countdown-video.js", import.meta.url), "utf8");
+  assert.match(countdown, /effectiveVoiceWps\(rotationRun\.voice, fit\.scenes, fit\.speechWords\)/);
+  assert.match(countdown, /Voice rate derived:/);
+  assert.match(countdown, /NOT yet cross-checked against a production run/);
+});
+
+test("the derived rate reproduces the production measurement it is checked against", () => {
+  const derived = effectiveVoiceWps("am_liam", 46, 1031);
+  assert.ok(derived);
+  assert.equal(derived.validated, true);
+  assert.ok(Math.abs(derived.wps - 2.71) < 0.15, `derived ${derived.wps.toFixed(3)} should sit near the measured 2.71`);
+});
+
+test("a voice with no one-call row derives nothing and keeps its stored rate", () => {
+  assert.equal(effectiveVoiceWps("af_nicole", 46, 1200), null);
 });
