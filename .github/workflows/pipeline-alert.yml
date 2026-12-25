@@ -22,11 +22,54 @@ permissions:
 
 jobs:
   alert:
-    if: github.event.workflow_run.conclusion == 'failure'
+    # A failed run is always an alert. A SUCCESSFUL countdown is also reviewed (main, 2026-12-25):
+    # the Workers AI allowance gate can skip the render job, the run then concludes green, and the
+    # teaser's ordering gate reads that green run as "the day's countdown is done". Last night one
+    # finished without publishing and nothing said so. The gate stays on "finished" - a failed
+    # countdown must not take the whole day down - but the silence ends here.
+    if: |
+      github.event.workflow_run.conclusion == 'failure' ||
+      (github.event.workflow_run.conclusion == 'success' && contains(github.event.workflow_run.name, 'Countdown'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: Countdown finished without publishing
+        if: github.event.workflow_run.conclusion == 'success'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          RUN_NUMBER: ${{ github.event.workflow_run.run_number }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          DATE="$(date -u +%Y-%m-%d)"
+          # Green, but did it publish? A job the allowance gate skipped is the visible mark of a run
+          # that concluded without making a video.
+          SKIPPED="$(curl -sS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$REPO/actions/runs/$RUN_ID/jobs" \
+            | jq -r '[.jobs[] | select(.conclusion=="skipped") | .name] | join(", ")' 2>/dev/null || true)"
+          if [ -z "$SKIPPED" ] || [ "$SKIPPED" = "null" ]; then
+            echo "Countdown finished with nothing skipped - a video was published. No alert."
+            exit 0
+          fi
+          TITLE="Pipeline alert: channel 3 countdown finished without publishing $DATE"
+          BODY="$(printf 'Finished green without a video.\nSkipped: %s\nRun: %s (run %s, commit %s)\n\nThe teaser ordering gate reads a finished countdown as satisfied, so the day goes ahead on the strength of a video that does not exist. Close this issue once the slot is accounted for.' "$SKIPPED" "$RUN_URL" "$RUN_NUMBER" "${HEAD_SHA:0:7}")"
+          EXISTING="$(curl -sS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$REPO/issues?state=open&per_page=100" \
+            | jq -r --arg t "$TITLE" '.[] | select(.title == $t) | .number' 2>/dev/null | head -1 || true)"
+          if [ -n "$EXISTING" ]; then
+            curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$REPO/issues/$EXISTING/comments" -d "$(jq -n --arg b "$BODY" '{body:$b}')" > /dev/null
+          else
+            curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$REPO/issues" -d "$(jq -n --arg t "$TITLE" --arg b "$BODY" '{title:$t, body:$b}')" > /dev/null
+          fi
+          echo "Alert recorded: $TITLE"
+
       - name: Open or update the alert issue
+        if: github.event.workflow_run.conclusion == 'failure'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RUN_ID: ${{ github.event.workflow_run.id }}
