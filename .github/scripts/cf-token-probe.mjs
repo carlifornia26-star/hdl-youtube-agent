@@ -85,6 +85,21 @@ async function main() {
     say("Token cannot upload a Worker script. Workers Scripts:Edit is the permission it needs.");
   }
 
+  // The free plan allows five cron triggers per account. Print who holds them, so freeing a slot is a
+  // decision someone can make rather than a guess.
+  const scripts = await api(`/accounts/${account}/workers/scripts`);
+  if (scripts.ok && Array.isArray(scripts.body?.result)) {
+    say("");
+    say("### Cron triggers by Worker");
+    for (const s of scripts.body.result) {
+      const sched = await api(`/accounts/${account}/workers/scripts/${s.id}/schedules`);
+      const crons = sched.ok && Array.isArray(sched.body?.result) ? sched.body.result.map((c) => c.cron).filter(Boolean) : [];
+      if (crons.length) say(`- ${s.id}: ${crons.join(", ")}`);
+    }
+  } else {
+    summarise("list scripts", scripts);
+  }
+
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, out.join("\n") + "\n");
 }
 
