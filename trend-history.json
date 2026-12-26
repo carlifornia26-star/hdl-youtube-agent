@@ -1,6 +1,12 @@
 {
   "picks": [
     {
+      "date": "2026-12-26",
+      "channel": "2",
+      "term": "Peso Mexicano",
+      "headline": null
+    },
+    {
       "date": "2026-12-25",
       "channel": "1",
       "term": "Artificial Intelligence",
@@ -473,13 +479,7 @@
       "channel": "4",
       "term": "Weather",
       "headline": null
-    },
-    {
-      "date": "2026-10-22",
-      "channel": "2",
-      "term": "Airbnb",
-      "headline": null
     }
   ],
-  "updated_at": "2026-12-25T02:38:35.954Z"
+  "updated_at": "2026-12-26T02:24:19.759Z"
 }

@@ -1,6 +1,39 @@
 {
   "videos": [
     {
+      "video_id": "ohNHG4ngcw0",
+      "short_video_id": "lWfASt3T1ts",
+      "book_slug": "bitcoin-standard",
+      "page_url": "https://highdefinitionlearning.pages.dev/bitcoin-standard-pure-mathematics",
+      "title": "Skipping Bitcoin Payments Affects Peso Mexicano Exchange Rates",
+      "description": "Curious about Bitcoin & digital finance? Bitcoin Standard breaks it down.",
+      "thumbnail_url": "https://i.ytimg.com/vi/ohNHG4ngcw0/maxresdefault.jpg",
+      "thumbnail_variant": "A",
+      "thumbnail_bw": false,
+      "trend_term": "Peso Mexicano",
+      "trend_in_title": true,
+      "news_headline": "Peso mexicano: why did the peso rise back below 20 per dollar after its worst close since April 2025?",
+      "script_format": "myth-bust",
+      "caption_style": "punchy-duo",
+      "story_mode": "question-led",
+      "evidence": {
+        "type": "historical",
+        "source": "Bitcoin: A Peer-to-Peer Electronic Cash System, 2008",
+        "label": "VERIFIED FACT",
+        "url": null,
+        "alsoUrl": null
+      },
+      "claims_flagged": 0,
+      "duration_seconds": 522,
+      "script_repair_failed": null,
+      "music_track": "Open Those Bright Eyes",
+      "music_attribution": "Music: \"Open Those Bright Eyes\" by Kevin MacLeod (incompetech.com) — licensed under Creative Commons: By Attribution 4.0 (creativecommons.org/licenses/by/4.0/)",
+      "duration_target_met": true,
+      "published_runtime_seconds": 522,
+      "topup_enabled": false,
+      "published_at": "2026-12-26T16:00:00Z"
+    },
+    {
       "video_id": "teAwoi3un0U",
       "short_video_id": "-TL2weTJ3Q4",
       "book_slug": "bitcoin-standard",
@@ -1126,5 +1159,5 @@
       "published_at": "2026-08-30T07:07:27.919Z"
     }
   ],
-  "updated_at": "2026-12-22T09:24:03.152Z"
+  "updated_at": "2026-12-26T03:03:21.078Z"
 }
