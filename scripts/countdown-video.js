@@ -382,12 +382,45 @@ export function applyFormatPin(state, format) {
   return { format: pinned, pinned: true, remaining: pin.remaining };
 }
 
+// A THIN SHOW IS NOT A SHOW CALL (main, 2026-12-26). #3 On Your Ground failed twice in opposite
+// directions - 48 words in run 51951545147, 137 in run 51953376711 - because its verified summary
+// gives the writer almost nothing beyond the field facts. Teaching the band to tolerate that would
+// put an empty entry back in the video, so the answer is to pick a different show: this filter runs
+// at selection time, while there is still a pool to choose from. The 200-character cut is what the
+// prompt can use: it hands the writer the summary capped at 240, so a show under 200 is one the
+// writer has to invent around. The dropped names go to the step summary, so the cut is visible and
+// can be moved on evidence rather than guessed at again.
+export const COUNTDOWN_MIN_SUMMARY_CHARS = 200;
+
+export function isThinShow(show) {
+  const text = String(show?.summary || "")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return text.length < COUNTDOWN_MIN_SUMMARY_CHARS;
+}
+
 // Pick today's 10 shows out of the verified pool, honoring the format and the recent-use
 // history (a show already featured in the last 20 videos is skipped while alternatives exist).
 export function selectShows(format, pool, state, wanted = COUNTDOWN_SHOWS) {
   const recent = new Set(state.usedSeries.slice(-200).map((s) => s.toLowerCase()));
   let candidates = pool.filter((s) => !recent.has(s.name.toLowerCase()));
   if (candidates.length < wanted) candidates = pool; // relax: better a repeat than a short list
+  const substantial = candidates.filter((s) => !isThinShow(s));
+  if (substantial.length >= wanted) {
+    const dropped = candidates.filter(isThinShow).map((s) => s.name);
+    if (dropped.length) {
+      console.log(
+        `Dropped ${dropped.length} show(s) with too little verified summary to write from: ${dropped.slice(0, 12).join(" | ")}`
+      );
+    }
+    candidates = substantial;
+  } else if (substantial.length !== candidates.length) {
+    console.warn(
+      `Only ${substantial.length} show(s) have a usable verified summary against the ${wanted} this format needs; ` +
+        `keeping ${candidates.length - substantial.length} thin show(s) rather than publishing a short list.`
+    );
+  }
   if (format.id === "genre-spotlight") {
     const counts = {};
     for (const s of candidates.slice(0, 25)) for (const g of s.genres) counts[g] = (counts[g] || 0) + 1;
@@ -460,12 +493,17 @@ export function countdownCallBand({ chunkShows, includeIntro = true, includeOutr
   return { min: callMin, max: Math.round(callMax * factor) };
 }
 
-// A call that comes back meaningfully over its band is a failed generation, not something to clean
-// up later (main, 2026-12-24). The evidence: three runs on the same prompt wrote 37, 45 and 65 words
-// a scene. At 37 the script needed no correction at all; at 65 against role maxima totalling about
-// 41 the clamp had to remove 44% and the drop removed five scenes, one of which carried a rank
-// reveal. The cascade exists to rescue runs that should never have been accepted.
-export const COUNTDOWN_CALL_OVERSHOOT_LIMIT = 0.1;
+// THE CEILING IS GENEROUS AND THE FLOOR IS NOT (main, 2026-12-26). The two ends are not the same
+// kind of fault, so they do not get the same limit. A call that comes back UNDER its band is a show
+// that cannot fill its scenes - #3 On Your Ground wrote 48 words in run 51951545147 - and that must
+// not reach the video, because eight entries where the title promised ten is the defect this
+// countdown exists to fix. So the floor stays hard: retry with the show's own facts, then fail.
+// A call that comes back OVER its band is just a call that wrote more than its share: 137 words
+// against a 91-111 band in run 51953376711, where the repair clamped nothing and the run died over
+// something the total check already handles. Half again the band's upper value (about 165 for a show
+// call) is a runaway guard, not a quality gate: 48 still fails, 137 passes and meets the trim, and
+// 300 still fails as nonsense.
+export const COUNTDOWN_CALL_OVERSHOOT_LIMIT = 0.5;
 
 export function callOvershoot({ words, band, limit = COUNTDOWN_CALL_OVERSHOOT_LIMIT }) {
   const ceiling = Math.round(band.max * (1 + limit));
