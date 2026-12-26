@@ -138,7 +138,10 @@ test("the generator splits into bounded calls that fit the response timeout", as
   // One call per show, with the intro and the outro as calls of their own (main, 2026-12-26):
   // ten shows is 12 calls, and the overshoot tracks the size of the ask rather than the band.
   assert.equal(calls, 12, "ten shows: 1 intro call + 10 single-show calls + 1 outro call");
-  for (const m of maxTokens) assert.equal(m, 3200, "each call asks for 3200 tokens, not 4500");
+  // The cap is per call kind now (main, 2026-12-26): a three-scene call gets 4,800 so an overshoot
+  // still parses and the band can judge it; a one-scene intro or outro gets 1,600.
+  assert.deepEqual(maxTokens.slice(0, 10), Array(10).fill(4800), "each show call asks for 4800 tokens");
+  assert.deepEqual(maxTokens.slice(10), [1600, 1600], "the intro and the outro ask for 1600");
   // Shows first, then the intro, then the outro (main, 2026-12-26): a red intro must not hide whether
   // the per-show calls land in their bands.
   assert.match(prompts[0], /WORD BUDGET RULE/);
