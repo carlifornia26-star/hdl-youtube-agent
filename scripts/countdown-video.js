@@ -1458,7 +1458,12 @@ async function main() {
   // gate. The script was never too long for the video; the word ceiling was too short for the script,
   // because it was derived from the 500s target rather than from the 620s maximum. Computed here from
   // the scene count, so a change of shape cannot leave a stale number behind.
-  const gateScenes = () => countdownScenesForShows(shows.length);
+  // Before the pool is drawn the format's own entry count is the show count; selectShows() may return
+  // fewer when the pool is short, so the count is refreshed the moment the list exists. Reading
+  // `shows` here directly threw "Cannot access 'shows' before initialization" on run 51955724289,
+  // three minutes into the run.
+  let gateShowCount = fit.entries;
+  const gateScenes = () => countdownScenesForShows(gateShowCount);
   const wordCeilingForGate = () => wordsForMasterSeconds(COUNTDOWN_CEILING_SECONDS, gateScenes(), voiceFit);
   const wordFloorForGate = () => wordsForMasterSeconds(TARGET_MIN_SECONDS, gateScenes(), voiceFit);
   let maxTotalWords = wordCeilingForGate();
@@ -1494,6 +1499,7 @@ async function main() {
       `word bounds ${wordFloorForGate()}-${wordCeilingForGate()} from the ${TARGET_MIN_SECONDS}-${COUNTDOWN_CEILING_SECONDS}s gate.`
   );
   const { shows, genre } = selectShows(format, pool, state, fit.entries);
+  gateShowCount = shows.length;
   console.log(`Selected shows: ${shows.map((s) => s.name).join(" | ")}`);
   const band = countdownWordBand(shows.length);
   // The role maxima are the real ceiling on what the writer can produce: a budget above them asks for
