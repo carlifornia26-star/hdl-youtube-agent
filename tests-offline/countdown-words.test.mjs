@@ -128,13 +128,17 @@ test("the generator splits into bounded calls that fit the response timeout", as
   process.env.CF_AI_TEST_BASE_URL = `http://127.0.0.1:${server.address().port}`;
   const out = await generateCountdownScript({ shows: tenShows(), format: { title: () => "T", brief: "b" }, genre: null, monthName: "December", year: 2026 });
   server.close();
-  assert.equal(calls, 4, "ten shows split into four bounded calls of three shows each");
+  // One call per show, with the intro and the outro as calls of their own (main, 2026-12-26):
+  // ten shows is 12 calls, and the overshoot tracks the size of the ask rather than the band.
+  assert.equal(calls, 12, "ten shows: 1 intro call + 10 single-show calls + 1 outro call");
   for (const m of maxTokens) assert.equal(m, 3200, "each call asks for 3200 tokens, not 4500");
   assert.match(prompts[0], /WORD BUDGET RULE/);
-  assert.match(prompts[0], /1 intro, then THREE scenes per show/);
+  assert.match(prompts[0], /Output exactly 1 scene: 1 intro/);
   assert.doesNotMatch(prompts[0], /1 outro/);
-  assert.match(prompts[3], /then 1 outro/);
-  assert.doesNotMatch(prompts[3], /1 intro/);
+  assert.match(prompts[1], /THREE scenes per show/);
+  assert.doesNotMatch(prompts[1], /1 intro/);
+  assert.match(prompts[11], /Output exactly 1 scene: 1 outro/);
+  assert.doesNotMatch(prompts[11], /1 intro/);
   for (const p of prompts) assert.match(p, /"visual": 2-4 words only/);
   assert.equal(out.length, 32);
   assert.ok(!countdownNeedsExpansion(out), "a script at the instructed length needs no repair call");
