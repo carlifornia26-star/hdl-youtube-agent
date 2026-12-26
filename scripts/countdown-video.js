@@ -559,6 +559,44 @@ export function buildCountdownScriptPrompt({
   );
 }
 
+// The intro and the outro are single-scene calls with their own prompt (main, 2026-12-26). They used
+// to reuse the multi-show prompt with an empty show list, which handed the model a block of per-show
+// scene rules that did not apply and one "1 intro" scene - and it answered with a hook line: 21, 43
+// and 20 words against bands of 51-54, 51-77 and 40-77. These builders carry only what a single
+// scene needs: the title, the angle, the names in rank order, one scene, its range, and the visual.
+function buildCountdownSingleScenePrompt({ kind, format, shows, genre, monthName, year, titleText = null, targetWords = 0 }) {
+  const band = countdownCallBand({
+    chunkShows: 0,
+    includeIntro: kind === "intro",
+    includeOutro: kind === "outro",
+    targetWords,
+  });
+  const names = shows.map((s, i) => `#${shows.length - i}: "${s.name}"`).join("\n");
+  const isIntro = kind === "intro";
+  return (
+    `You write ONE scene of the narration for a faceless YouTube countdown video. TODAY'S VIDEO: ${titleText || format.title(monthName, year, genre)}.\n` +
+    `Angle: ${format.brief}.\n\n` +
+    `THE COUNTDOWN, in the order it plays (this is the entire factual basis - never invent a fact, date, rating, network or plot claim):\n${names}\n\n` +
+    `RULES:\n` +
+    `- Output exactly 1 scene, as JSON: {"scenes":[{"line":"...","visual":"..."}]}.\n` +
+    `- THIS SCENE'S SIZE, and it is enforced after you answer: between ${band.min} and ${band.max} words. ` +
+    `A response outside that range is rejected whole and the day's video is lost, so count the words before you answer.\n` +
+    (isIntro
+      ? `- The scene is the OPENING: 2-3 full sentences. Name the countdown and say what the viewer is about to get, and you may name two or three of the shows above by name to show what is coming. Do not greet, do not name the channel, do not ask for anything, and do not give away where any show ranks beyond naming it.\n`
+      : `- The scene is the CLOSING: 2 full sentences. Say which one or two of the shows above to start with tonight, then a natural subscribe line for the next countdown. This is the ONLY scene that may ask for anything.\n`) +
+    `- Spoken-word English, present tense, no markdown, no stage directions, no hashtags.\n` +
+    `- The scene's "visual": 2-4 words only, a literally-filmable stock-footage subject matching the countdown's mood (for example "neon city night", "foggy forest path") - never a show's name, an actor, or anything that would need copyrighted footage.`
+  );
+}
+
+export function buildCountdownIntroPrompt(opts) {
+  return buildCountdownSingleScenePrompt({ ...opts, kind: "intro" });
+}
+
+export function buildCountdownOutroPrompt(opts) {
+  return buildCountdownSingleScenePrompt({ ...opts, kind: "outro" });
+}
+
 // The script is generated in two (or more) calls rather than one. A single call asking for 22
 // scenes, ~1100 words and 22 visuals exceeded the model's response timeout: the 2026-12-12 and
 // 2026-12-13 runs each failed with three consecutive 408s exactly two minutes apart, after
@@ -587,7 +625,11 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
   //
   // A show that fails twice FAILS THE RUN and names itself (main, 2026-12-26): a countdown published
   // with an entry missing or stubbed is the exact fault this pipeline exists to stop.
-  const chunks = [{ shows: [], includeIntro: true, includeOutro: false, label: "intro" }];
+  // THE SHOWS FIRST, then the intro, then the outro (main, 2026-12-26). Three script-only runs died
+  // at call 1 on the intro and none of them ever reached a show call, so the question the rewrite
+  // exists to answer - does a single show land inside its band - went unanswered three times. With
+  // the shows first, a red intro still leaves the per-show numbers in the log.
+  const chunks = [];
   for (let i = 0; i < shows.length; i++) {
     chunks.push({
       shows: [shows[i]],
@@ -597,6 +639,7 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
       label: `#${shows.length - i} ${shows[i].name}`,
     });
   }
+  chunks.push({ shows: [], includeIntro: true, includeOutro: false, label: "intro" });
   chunks.push({ shows: [], includeIntro: false, includeOutro: true, rankStart: 1, label: "outro" });
   // Per-call target from this chunk's own role minimums, so it moves with the show count instead of
   // being a flat number that has to be kept in agreement with it by hand.
@@ -604,14 +647,26 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
     (hasIntro ? COUNTDOWN_ROLE_WORDS.intro.min : 0) +
     chunkShows * scenesPerShowMinimum(requiredScenesPerShow()) +
     (hasOutro ? COUNTDOWN_ROLE_WORDS.outro.min : 0);
-  const all = [];
+  const showScenes = [];
+  const introScenes = [];
+  const outroScenes = [];
   // The title carries the derived entry count, so the model is told the same number the run will
   // actually publish (main, 2026-12-24).
   const titleText = format.title(monthName, year, genre, shows.length);
   for (const [index, chunk] of chunks.entries()) {
     const includeIntro = chunk.includeIntro === true;
     const includeOutro = chunk.includeOutro === true;
-    let prompt = buildCountdownScriptPrompt({
+    const callTargetWords = Math.ceil(perCallTarget(chunk.shows.length, includeIntro, includeOutro) *
+      Math.max(1, (runtimeBudget?.targetWords || 0) / countdownWordBand(shows.length).min));
+    // The intro and the outro get their own prompts. Reusing the multi-show prompt with an EMPTY show
+    // list gave them a block of per-show scene rules that did not apply and a single "1 intro" scene,
+    // and the model answered with a hook line: 21, 43 and 20 words against bands of 51-54, 51-77 and
+    // 40-77 (runs 51934668658, 51941414316, 51942344031). The band was never the fault.
+    let prompt = includeIntro
+      ? buildCountdownIntroPrompt({ format, shows, genre, monthName, year, titleText, targetWords: callTargetWords })
+      : includeOutro
+        ? buildCountdownOutroPrompt({ format, shows, genre, monthName, year, titleText, targetWords: callTargetWords })
+        : buildCountdownScriptPrompt({
       format,
       shows: chunk.shows,
       genre,
@@ -621,16 +676,14 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
       includeOutro,
       rankStart: chunk.rankStart ?? shows.length,
       titleText,
-      targetWords: Math.ceil(perCallTarget(chunk.shows.length, includeIntro, includeOutro) *
-        Math.max(1, (runtimeBudget?.targetWords || 0) / countdownWordBand(shows.length).min)),
+      targetWords: callTargetWords,
     });
     // The same band the prompt was given, computed by the same function (main, 2026-12-24).
     const callBand = countdownCallBand({
       chunkShows: chunk.shows.length,
       includeIntro,
       includeOutro,
-      targetWords: Math.ceil(perCallTarget(chunk.shows.length, includeIntro, includeOutro) *
-        Math.max(1, (runtimeBudget?.targetWords || 0) / countdownWordBand(shows.length).min)),
+      targetWords: callTargetWords,
     });
     const sceneCount = (includeIntro ? 1 : 0) + chunk.shows.length * requiredScenesPerShow() + (includeOutro ? 1 : 0);
     const schema = {
@@ -755,9 +808,12 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
         );
       }
     }
-    all.push(...parsed);
+    if (includeIntro) introScenes.push(...parsed);
+    else if (includeOutro) outroScenes.push(...parsed);
+    else showScenes.push(...parsed);
   }
-  return all;
+  // Script order, not generation order: intro, the shows from #N down, outro.
+  return [...introScenes, ...showScenes, ...outroScenes];
 }
 
 // --- Clamp to the role maximum (main, 2026-12-13) -------------------------------------------
