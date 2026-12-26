@@ -1,0 +1,10 @@
+[
+  {
+    "videoId": "oVPdhHwxwQ4",
+    "channel": "3",
+    "scheduledFor": "2026-12-24T16:00:00Z",
+    "reason": "24 Dec countdown refused at 451.6s against the 480s floor; the re-cut is pending (todo: December countdown repaired). Remove this record when the re-cut publishes.",
+    "recordedAt": "2026-12-25",
+    "until": "2026-12-31"
+  }
+]

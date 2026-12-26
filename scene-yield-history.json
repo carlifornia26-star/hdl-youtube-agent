@@ -11,7 +11,8 @@
     "postRepairMean": 18.859649122807017,
     "finalScenes": 43,
     "finalWords": 761,
-    "finalMean": 17.697674418604652
+    "finalMean": 17.697674418604652,
+    "workflow": "daily-video"
   },
   {
     "runId": "51076262453",
@@ -25,7 +26,8 @@
     "postRepairMean": 17.422535211267604,
     "finalScenes": 50,
     "finalWords": 867,
-    "finalMean": 17.34
+    "finalMean": 17.34,
+    "workflow": "daily-video"
   },
   {
     "runId": "51710457262",
@@ -39,20 +41,23 @@
     "postRepairMean": 23.319148936170212,
     "finalScenes": 62,
     "finalWords": 1389,
-    "finalMean": 22.403225806451612
+    "finalMean": 22.403225806451612,
+    "workflow": "daily-video"
   },
   {
-    "runId": "51883270101",
-    "recordedAt": "2026-12-26T02:27:43.889Z",
-    "scenes": 72,
-    "words": 1254,
-    "mean": 17.416666666666668,
-    "min": 4,
-    "postRepairScenes": 72,
-    "postRepairWords": 1338,
-    "postRepairMean": 18.583333333333332,
-    "finalScenes": 65,
-    "finalWords": 1225,
-    "finalMean": 18.846153846153847
+    "runId": "51678337681",
+    "recordedAt": "2026-12-24T22:40:00.000Z",
+    "workflow": "series-countdown",
+    "scenes": 23,
+    "words": 1007,
+    "mean": 43.78260869565217,
+    "min": 25,
+    "postRepairScenes": 23,
+    "postRepairWords": 1007,
+    "postRepairMean": 43.78260869565217,
+    "finalScenes": 23,
+    "finalWords": 1007,
+    "finalMean": 43.78260869565217,
+    "note": "Countdown yield recorded per workflow: a countdown writes about 44 words a scene against the teaser's 17-24, so one divisor across both shapes is the same fault as one rate across both. Recorded, not used to size the teaser."
   }
 ]
