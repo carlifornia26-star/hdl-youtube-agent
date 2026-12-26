@@ -1215,14 +1215,31 @@ export function findShortScenes(scenes) {
   });
   return short;
 }
-export function countdownNeedsExpansion(scenes) {
+export function countdownNeedsExpansion(scenes, targetWords = 0) {
   const total = scenes.reduce((a, s) => a + wordCount(s.line), 0);
-  // Threshold derived from this script's own scene count, so a longer countdown is not judged
-  // against the old 22-scene number.
-  return total < countdownMinWordsForScenes(scenes.length) || findShortScenes(scenes).length > 0;
+  // THE TRIGGER READS AGAINST THE TOTAL, NOT THE ROLE FLOORS (main, 2026-12-26). At a 1,068-word
+  // target the ten-show role minima cannot all be met, so "some scene is under its role minimum" is
+  // true on every run: run 52010444052 reported 28 of 32 scenes under minimum on a script that was
+  // already publishable at 483.5s, and the expansion it triggered turned 1,026 words into 1,800.
+  // A short scene only matters when the whole script sits under the number it is aiming at and
+  // something has to grow to reach it. Threshold derived from this script's own scene count, so a
+  // longer countdown is not judged against the old 22-scene number.
+  const target = Number(targetWords) > 0 ? Number(targetWords) : countdownMinWordsForScenes(scenes.length);
+  return total < target;
 }
-export async function expandShortCountdownScenes({ scenes, shows, format, genre, monthName, year }) {
+export async function expandShortCountdownScenes({ scenes, shows, format, genre, monthName, year, maxTotalWords = 0 }) {
   const short = findShortScenes(scenes);
+  // AN EXPANSION HAS A CEILING AT THE NUMBER IT IS EXPANDING TOWARD (main, 2026-12-26). Run
+  // 52010444052 had a publishable 1,026-word script against a 1,068-word target, and this call added
+  // 774 words in one go: 1,800 words, 31% over the ceiling, refused. An expansion that overshoots
+  // what it is expanding toward is a rewrite with a different failure mode. The allowance is the
+  // headroom to the target and nothing more; scenes that cannot grow inside it stay as they are.
+  const beforeTotal = scenes.reduce((a, s) => a + wordCount(s.line), 0);
+  const allowance = Number(maxTotalWords) > 0 ? Math.max(0, Number(maxTotalWords) - beforeTotal) : Infinity;
+  const allowanceLine = Number.isFinite(allowance)
+    ? `ALLOWANCE: the script is already ${beforeTotal} words and must not pass ${maxTotalWords}. You may add at most ${allowance} words in total ` +
+      `across the scenes you rewrite - that is the whole budget, not a target to spend. A scene that cannot grow inside it stays as it is.\n\n`
+    : "";
   const shortList = short.map((s) => `- Scene ${s.index + 1} (${s.role}): currently ${s.words} words, must be ${s.min}-${s.max} words`).join("\n");
   const showList = shows.map((s, i) => `#${shows.length - i}: "${s.name}" - verified summary: ${s.summary || "none"}`).join("\n");
   // Delta, not a full restatement. The first form asked for the COMPLETE script back and needed
@@ -1230,6 +1247,7 @@ export async function expandShortCountdownScenes({ scenes, shows, format, genre,
   // "Unterminated string in JSON at position 15269", so the expansion never landed. Only the
   // rewritten scenes come back now, which is roughly half the output for the same result.
   const prompt =
+    allowanceLine +
     `You are lengthening the narration of a faceless YouTube countdown video (${format.title(monthName, year, genre, shows.length)}). ` +
     `Return ONLY the scenes listed below, rewritten to their required length, as JSON {"updates":[{"index":<1-based scene number>,"line":"<narration>"}]}. ` +
     `Do not return scenes that are not listed, and return no other field: every other scene is kept exactly as it is.\n\n` +
@@ -1249,11 +1267,32 @@ export async function expandShortCountdownScenes({ scenes, shows, format, genre,
   const updates = Array.isArray(out?.updates) ? out.updates : Array.isArray(out) ? out : null;
   if (!updates || !updates.length) throw new Error("Countdown expansion returned no rewritten scenes");
   const merged = scenes.map((s) => ({ ...s }));
+  let spent = 0;
+  let applied = 0;
+  let skippedForAllowance = 0;
   for (const update of updates) {
     const index = Number(update?.index) - 1;
     if (!Number.isInteger(index) || index < 0 || index >= merged.length) continue;
     const line = String(update.line || "").trim();
-    if (line) merged[index] = { ...merged[index], line };
+    if (!line) continue;
+    const delta = wordCount(line) - wordCount(merged[index].line);
+    // A rewrite that would take the script past its allowance is not applied. Keeping the original
+    // line is the honest outcome: the script was inside its gate before the call.
+    if (delta > 0 && spent + delta > allowance) { skippedForAllowance++; continue; }
+    merged[index] = { ...merged[index], line };
+    spent += delta;
+    applied++;
+  }
+  if (Number.isFinite(allowance)) {
+    console.log(
+      `Countdown expansion merge: ${applied} scene(s) rewritten (+${spent} words), ${skippedForAllowance} skipped for the ${allowance}-word allowance.`
+    );
+  }
+  if (!applied) {
+    // Nothing could grow inside the allowance. That is not a failure: the script is what it was,
+    // and the floor gate still judges it.
+    console.warn(`Countdown expansion returned ${updates.length} rewrite(s) and none fitted the ${allowance}-word allowance; the script is unchanged.`);
+    return scenes;
   }
   return merged;
 }
@@ -1561,18 +1600,25 @@ async function main() {
   // because it was held. The localized path was thin by construction, not by model behaviour, and
   // it is the path the rotation depends on. The script quality repair below stays gated for now so
   // the two can still be told apart.
-  if (countdownNeedsExpansion(scenes)) {
+  if (countdownNeedsExpansion(scenes, scriptBudget.targetWords)) {
     const before = scenes.reduce((a, s) => a + wordCount(s.line), 0);
     const shortScenes = findShortScenes(scenes);
-    console.warn(`Countdown script is short (${before} words, ${shortScenes.length} scene(s) under their minimum); one expansion call.`);
+    const headroom = Math.max(0, scriptBudget.targetWords - before);
+    console.warn(
+      `Countdown script is short (${before} words against the ${scriptBudget.targetWords}-word target, ${headroom} words of headroom, ` +
+        `${shortScenes.length} scene(s) under their role minimum); one expansion call.`
+    );
     try {
-      scenes = await expandShortCountdownScenes({ scenes, shows, format, genre, monthName, year });
+      scenes = await expandShortCountdownScenes({ scenes, shows, format, genre, monthName, year, maxTotalWords: scriptBudget.targetWords });
     } catch (err) {
       if (err?.quotaExhausted) throw err;
       throw new Error(`Countdown script too short (${before} words) and the one expansion call failed: ${err.message}`);
     }
     const after = scenes.reduce((a, s) => a + wordCount(s.line), 0);
-    console.log(`Countdown expansion: ${before} -> ${after} words; scenes still under minimum: ${findShortScenes(scenes).length}.`);
+    console.log(
+      `Countdown expansion: ${before} -> ${after} words against a ${scriptBudget.targetWords}-word target ` +
+        `(allowance ${headroom}); scenes still under minimum: ${findShortScenes(scenes).length}.`
+    );
     if (after < countdownMinWordsForScenes(scenes.length)) {
       // Not fatal (main, 2026-12-14): a short script builds and publishes with the shortfall
       // logged, rather than failing before a single clip is fetched.
