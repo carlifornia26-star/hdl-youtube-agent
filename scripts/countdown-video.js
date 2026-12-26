@@ -450,8 +450,14 @@ export function countdownCallBand({ chunkShows, includeIntro = true, includeOutr
     (includeIntro ? COUNTDOWN_ROLE_WORDS.intro.max : 0) +
     chunkShows * scenesPerShowMaximum(perShow) +
     (includeOutro ? COUNTDOWN_ROLE_WORDS.outro.max : 0);
+  // The FLOOR is the role minimum, unscaled (main, 2026-12-26). Scaling it up asked a one-scene
+  // intro for 51 words when its role says 40-60: run 51941414316 wrote 43 - inside the role's own
+  // range - and died under a floor of 46. Asking a scene for more words than its role holds is the
+  // padding the prompt forbids, so the floor stays where the role puts it and the CEILING carries
+  // the scaling that aims the whole script at its budget. The aggregate is still checked: the total
+  // goes through assertCountdownScriptSizing and the floor projection before a clip is fetched.
   const factor = callMin > 0 && targetWords > 0 ? Math.max(1, targetWords / callMin) : 1;
-  return { min: Math.round(callMin * factor), max: Math.round(callMax * factor) };
+  return { min: callMin, max: Math.round(callMax * factor) };
 }
 
 // A call that comes back meaningfully over its band is a failed generation, not something to clean
