@@ -100,8 +100,11 @@ test("the prompt states the scene count, three scenes per show, both ends of eve
   assert.ok(/never under 55, never over 75/.test(prompt), "why maximum is stated");
   assert.ok(/never under 40, never over 80/.test(prompt), "detail maximum is stated");
   assert.ok(/hard MAXIMUM/.test(prompt), "the budget rule names the maximum as a hard limit");
+  // The band runs from the call's role minima to its role maxima (main, 2026-12-26), not from the
+  // minimum to 5% over it: that window was three words wide at one scene per call.
   const callMin = 40 + 3 * (25 + 55 + 40);
-  assert.ok(prompt.includes(`between ${callMin} and ${Math.round(callMin * 1.05)} words`), "the call band is its share of the floor");
+  const callMax = 60 + 3 * (45 + 75 + 80);
+  assert.ok(prompt.includes(`between ${callMin} and ${callMax} words`), "the call band runs from its role minima to its role maxima");
 
 });
 

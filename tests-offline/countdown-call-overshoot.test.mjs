@@ -9,19 +9,28 @@ import { countdownCallBand, callOvershoot, COUNTDOWN_CALL_OVERSHOOT_LIMIT } from
 
 const src = readFileSync(new URL("../scripts/countdown-video.js", import.meta.url), "utf8");
 
-test("the call band is the same number the prompt states", () => {
-  const band = countdownCallBand({ chunkShows: 3, includeIntro: true, includeOutro: false, targetWords: 400 });
-  assert.equal(band.min, 400);
-  assert.equal(band.max, 420);
+// The band's ceiling is the call's own ROLE MAXIMA scaled by the same factor as its minimum (main,
+// 2026-12-26). It used to be a 5% window over the minimum, which at one scene per call produced a
+// three-word window: run 51934668658 asked a one-scene intro for 51-54 words, the model wrote 21, and
+// the run died on a band no writer could hit. The numbers below are derived from the role table:
+// one show is reveal 25-45, why 55-75, detail 40-80, so 120-200 words, and the call asks for 152.
+test("the call band is the same number the prompt states, and its ceiling is the role maxima", () => {
+  const band = countdownCallBand({ chunkShows: 1, includeIntro: false, includeOutro: false, targetWords: 152 });
+  assert.equal(band.min, 152);
+  assert.equal(band.max, 253);
   assert.match(src, /const band = countdownCallBand\(\{ chunkShows: shows\.length, includeIntro, includeOutro, targetWords \}\);/);
 });
 
-test("a call at the 20 Dec shape passes and the 23 Dec shape fails", () => {
-  const band = countdownCallBand({ chunkShows: 3, includeIntro: true, includeOutro: false, targetWords: 400 });
-  // 20 Dec: 37 words a scene over 10 scenes = 370, inside the band.
-  assert.equal(callOvershoot({ words: 370, band }).over, false);
-  // 23 Dec: 65 words a scene over 10 scenes = 650, well past the limit.
-  assert.equal(callOvershoot({ words: 650, band }).over, true);
+test("a one-scene call at the writer's usual shape passes and a 65-words-a-scene call fails", () => {
+  const band = countdownCallBand({ chunkShows: 1, includeIntro: false, includeOutro: false, targetWords: 152 });
+  // A show written at the instructed length: 3 scenes at about 50 words = 150, inside the band.
+  assert.equal(callOvershoot({ words: 150, band }).over, false);
+  // The 23 Dec shape: 65 words a scene over 3 scenes = 195, still inside the role maxima.
+  assert.equal(callOvershoot({ words: 195, band }).over, false);
+  // Past the role maxima plus the 10% margin (253 * 1.1 = 278): the 40%-over answer that killed
+  // four nights, 152 * 1.4 = 213... is inside, so the overshoot that fails is the one the clamp
+  // could not absorb - 300 words over three scenes.
+  assert.equal(callOvershoot({ words: 300, band }).over, true);
 });
 
 test("the limit is a small margin over the stated maximum, not a second budget", () => {

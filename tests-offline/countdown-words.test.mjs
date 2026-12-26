@@ -94,10 +94,12 @@ test("generator prompt states sentence counts, hard per-scene minimums and a tot
   assert.match(p, /WORD BUDGET RULE/);
   // The total is a band with a hard maximum, not an "at least" (main, 2026-12-14): the model wrote
   // 2,290 words over 22 scenes because the old prompt only ever set a floor.
-  // Ten shows at three scenes each: the call's band is its share of the floor, 5 per cent over the
-  // minimums, not the sum of the per-scene maxima (main, 2026-12-14).
+  // Ten shows at three scenes each: the band runs from the call's role minima to its role maxima,
+  // both scaled by the same factor (main, 2026-12-26 - the ceiling is no longer a 5% window over the
+  // minimum, which at one scene per call was a three-word window no writer could hit).
   const callMin = 40 + 10 * (25 + 55 + 40) + 30;
-  assert.ok(p.includes(`between ${callMin} and ${Math.round(callMin * 1.05)} words`), `prompt states the band ${callMin}-${Math.round(callMin * 1.05)}`);
+  const callMax = 60 + 10 * (45 + 75 + 80) + 50;
+  assert.ok(p.includes(`between ${callMin} and ${callMax} words`), `prompt states the band ${callMin}-${callMax}`);
   assert.match(p, /Count each scene's words before you write the next one/);
   assert.match(p, /4-5 full sentences, 55-75 words, never under 55/);
   assert.match(p, /2 full sentences, 25-45 words, never under 25/);
@@ -148,7 +150,10 @@ test("the per-call prompt is bounded: summaries are trimmed and the payload stay
   const long = Array.from({ length: 10 }, (_, i) => ({ name: `Show${i}`, network: "Net", premiered: "2020-01-01", rating: 7, genres: ["Drama"], status: "Running", summary: "x".repeat(2000) }));
   const p = buildCountdownScriptPrompt({ shows: long.slice(0, 5), format: { title: () => "T", brief: "b" }, genre: null, monthName: "December", year: 2026, includeIntro: true, includeOutro: false, rankStart: 10, targetWords: 475 });
   assert.ok(p.length < 6000, `prompt must stay small, got ${p.length} chars`);
+  // The band the prompt states is the one countdownCallBand computes: role minima to role maxima,
+  // scaled by the same factor (main, 2026-12-26 - a 5% window over the minimum is not a band).
   const callMin = 40 + 5 * (25 + 55 + 40);
-  assert.ok(p.includes(`between ${callMin} and ${Math.round(callMin * 1.05)} words`), `prompt states the band ${callMin}-${Math.round(callMin * 1.05)}`);
+  const callMax = 60 + 5 * (45 + 75 + 80);
+  assert.ok(p.includes(`between ${callMin} and ${callMax} words`), `prompt states the band ${callMin}-${callMax}`);
   assert.equal(p.match(/Output exactly 16 scenes/)[0], "Output exactly 16 scenes");
 });
