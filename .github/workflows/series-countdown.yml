@@ -155,7 +155,9 @@ jobs:
 
           DRY_RUN_PRIVATE: ${{ vars.DRY_RUN_PRIVATE }}
           CHANNEL_ID: "3"
-          SCRIPT_ONLY: ${{ inputs.script_only || '0' }}
+          # A choice input carries "true"/"false", and the script stopped on "1" only, so a dry run
+          # that got past the script would have gone on to clips and a render (main, 2026-12-26).
+          SCRIPT_ONLY: ${{ inputs.script_only == 'true' && '1' || '0' }}
           SKIP_TRANSLATIONS: ""
           PUBLISH_HOUR_UTC: "16"
           PUBLISH_MINUTE_UTC: "0"
