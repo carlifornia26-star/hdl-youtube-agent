@@ -49,7 +49,10 @@ test("the limit is a small margin over the stated maximum, not a second budget",
 test("an overshoot is retried once with a stricter instruction, and a second overshoot fails the run", () => {
   assert.match(src, /HARD LIMIT: your previous answer came back at /);
   assert.match(src, /overshot its band: \$\{callWords\} words against a \$\{callBand\.min\}-\$\{callBand\.max\} band/);
-  assert.match(src, /let prompt = buildCountdownScriptPrompt\(/);
+  // The intro and the outro have their own single-scene prompts; the shows use the multi-show one.
+  assert.match(src, /\? buildCountdownIntroPrompt\(/);
+  assert.match(src, /\? buildCountdownOutroPrompt\(/);
+  assert.match(src, /: buildCountdownScriptPrompt\(\{/);
 });
 
 test("every generation call logs its words per scene and its band", () => {

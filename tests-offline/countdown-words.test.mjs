@@ -116,12 +116,17 @@ test("the generator splits into bounded calls that fit the response timeout", as
     let b = ""; req.on("data", (d) => (b += d)); req.on("end", () => {
       calls++; const j = JSON.parse(b); maxTokens.push(j.max_tokens); prompts.push(j.messages[0].content);
       const want = j.response_format.json_schema.properties.scenes.maxItems;
-      // every scene at its role minimum + 5 for its position in the FULL 22-scene script
+      // The calls come shows-first, then the intro, then the outro (main, 2026-12-26), so a scene's
+      // role comes from WHICH call it is, not from the order the scenes were generated in: the intro
+      // and the outro are the two one-scene calls, and the ten show calls carry three scenes each.
+      const isIntroCall = want === 1 && calls === 11;
+      const isOutroCall = want === 1 && calls === 12;
       const scenes = Array.from({ length: want }, (_, k) => {
-        const { min, max } = sceneRole(offset + k, 32);
+        const position = isIntroCall ? 0 : isOutroCall ? 31 : 1 + offset + k;
+        const { min, max } = sceneRole(position, 32);
         return { line: words(Math.min(max, min + 5)), visual: "v" };
       });
-      offset += want;
+      if (!isIntroCall && !isOutroCall) offset += want;
       res.setHeader("content-type", "application/json");
       res.end(JSON.stringify({ success: true, result: { response: { scenes }, usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } } }));
     });
@@ -134,13 +139,17 @@ test("the generator splits into bounded calls that fit the response timeout", as
   // ten shows is 12 calls, and the overshoot tracks the size of the ask rather than the band.
   assert.equal(calls, 12, "ten shows: 1 intro call + 10 single-show calls + 1 outro call");
   for (const m of maxTokens) assert.equal(m, 3200, "each call asks for 3200 tokens, not 4500");
+  // Shows first, then the intro, then the outro (main, 2026-12-26): a red intro must not hide whether
+  // the per-show calls land in their bands.
   assert.match(prompts[0], /WORD BUDGET RULE/);
-  assert.match(prompts[0], /Output exactly 1 scene: 1 intro/);
-  assert.doesNotMatch(prompts[0], /1 outro/);
-  assert.match(prompts[1], /THREE scenes per show/);
-  assert.doesNotMatch(prompts[1], /1 intro/);
-  assert.match(prompts[11], /Output exactly 1 scene: 1 outro/);
-  assert.doesNotMatch(prompts[11], /1 intro/);
+  assert.match(prompts[0], /THREE scenes per show/);
+  assert.doesNotMatch(prompts[0], /OPENING|CLOSING/);
+  assert.match(prompts[10], /Output exactly 1 scene/);
+  assert.match(prompts[10], /OPENING/);
+  assert.doesNotMatch(prompts[10], /WORD BUDGET RULE/);
+  assert.match(prompts[11], /Output exactly 1 scene/);
+  assert.match(prompts[11], /CLOSING/);
+  assert.doesNotMatch(prompts[11], /WORD BUDGET RULE/);
   for (const p of prompts) assert.match(p, /"visual": 2-4 words only/);
   assert.equal(out.length, 32);
   assert.ok(!countdownNeedsExpansion(out), "a script at the instructed length needs no repair call");
