@@ -15,6 +15,15 @@ on:
     - cron: "0 18 * * *" # Channel 3 trigger - 18:00 UTC (third run in the 8h spacing, 2026-12-11)
   workflow_dispatch: # manual run always builds channel 3
     inputs:
+      # type: choice, not a bare string (main, 2026-12-26). As a plain string input GitHub did not
+      # render it in the dispatch dialog at all - only `language` appeared - so the cheap script-only
+      # proof could not be triggered from the UI even though the input was in this file.
+      script_only:
+        description: "Generate the script and stop before any clip or voice call (dry run)"
+        required: false
+        default: "false"
+        type: choice
+        options: ["false", "true"]
       # 2026-12-20 (main): the public slot narrates in English every day, same rule as the teaser
       # workflow. "en" (the default, and what every scheduled run gets) is the public English slot;
       # "auto" runs the day's rotation, which the rotation hold in scripts/languages.js keeps private.
@@ -146,6 +155,7 @@ jobs:
 
           DRY_RUN_PRIVATE: ${{ vars.DRY_RUN_PRIVATE }}
           CHANNEL_ID: "3"
+          SCRIPT_ONLY: ${{ inputs.script_only || '0' }}
           SKIP_TRANSLATIONS: ""
           PUBLISH_HOUR_UTC: "16"
           PUBLISH_MINUTE_UTC: "0"
@@ -192,6 +202,7 @@ jobs:
             used-clips-3.json \
             used-music-3.json \
             playlists-3.json \
+            captions-status.json \
             2>/dev/null || true
 
           if git diff --cached --quiet; then
