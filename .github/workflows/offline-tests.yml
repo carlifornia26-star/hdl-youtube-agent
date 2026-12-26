@@ -55,7 +55,10 @@ jobs:
           # 2026-12-26). With set -e the step aborted at the failing test, so a red run produced a
           # step summary with no counts and no failing test name, and the job log is virtualised -
           # which left a red run readable only as "Process completed with exit code 1".
-          set -uo pipefail
+          # `set +e` explicitly: GitHub runs this step as `bash -e`, and a plain `set -uo pipefail`
+          # does not turn that off - which is exactly why the first attempt at this still produced an
+          # empty summary (run 51926490547).
+          set +e -uo pipefail
           node --test tests-offline/*.test.mjs | tee /tmp/offline-tests.log
           status=${PIPESTATUS[0]}
           {
@@ -72,6 +75,13 @@ jobs:
               grep -E '^not ok |^✖ |AssertionError|expected:|actual:' /tmp/offline-tests.log | head -40 || true
               echo '```'
               echo ""
+              # And as ANNOTATIONS, because those are the one part of a red run that is readable
+              # without the virtualised log (main, 2026-12-26). The step summary is written but does
+              # not render on the run page for every job, and the log renders only its last ~2,900
+              # characters, which is the counts and never the name.
+              grep -E '^not ok ' /tmp/offline-tests.log | head -5 | while IFS= read -r line; do
+                echo "::error title=Failing test::${line#not ok }"
+              done || true
             fi
             if grep -q '^# SKIP' /tmp/offline-tests.log; then
               echo "Skipped, with the reason the test itself reported:"
