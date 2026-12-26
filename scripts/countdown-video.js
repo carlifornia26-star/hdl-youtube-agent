@@ -542,6 +542,7 @@ export function buildCountdownScriptPrompt({
     `- Output exactly ${sceneCount} scene${sceneCount === 1 ? "" : "s"}: ${shape}.\n` +
     `- WORD BUDGET RULE, and it has two ends: every scene has a hard MAXIMUM as well as a minimum, and going over the maximum fails exactly like going under the minimum. Anything past a scene's maximum is cut off and thrown away, so a scene written at 100 words loses more than half of itself and the finished video comes out short. Count each scene's words before you write the next one.\n` +
     `- THIS CALL'S SIZE, and it is enforced after you answer: exactly ${sceneCount} scenes, between ${band.min} and ${band.max} words in total, which is about ${wordsPerScene} words per scene - write every scene to that length. ` +
+    `A SINGLE scene over its own maximum fails the whole call: the rank reveal must stay at or under 45 words, the why at or under 75, the detail at or under 80. Ten times the ask is not a longer video, it is a rejected answer. ` +
     `A response outside that total is rejected whole and the day's video is lost, so count the words as you write and stop a scene when it reaches its role maximum. ` +
     `Divide the total across the scenes, counting only words that will be spoken. Do not pad, repeat an earlier point, or drop a scene.\n` +
     (includeIntro
@@ -708,9 +709,14 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
     let parsed = null;
     for (let attempt = 1; attempt <= 2 && !parsed; attempt++) {
       const startedAt = Date.now();
+      // A one-scene call cannot legitimately need the multi-scene cap, and a three-scene call that
+      // over-produces must still PARSE so the band can judge it (main, 2026-12-26). Run 51947859918
+      // died on "Unterminated string in JSON at position 13154" - a truncated answer, which hides
+      // the word count entirely and tells us nothing about what the model actually wrote.
+      const callMaxTokens = includeIntro || includeOutro ? 1600 : 4800;
       const result = await callModel(SCRIPT_MODEL, {
         messages: [{ role: "user", content: prompt }],
-        max_tokens: COUNTDOWN_SCRIPT_CALL_MAX_TOKENS,
+        max_tokens: callMaxTokens,
         response_format: { type: "json_schema", json_schema: schema },
       });
       const elapsedMs = Date.now() - startedAt;
@@ -724,6 +730,19 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
       } catch (err) {
         parseError = err;
         parsed = null;
+        // An unparseable answer is logged with its size and its edges (main, 2026-12-26). Two runs
+        // died on "Unterminated string in JSON at position 13154" and neither could say whether the
+        // model wrote one enormous scene or repeated itself, because a response that does not parse
+        // has no word count. The edges are enough to tell those apart; the body is not logged.
+        const raw = typeof scenes === "string" ? scenes : JSON.stringify(scenes ?? "");
+        const head = raw.slice(0, 200).replace(/\s+/g, " ");
+        const tail = raw.slice(-200).replace(/\s+/g, " ");
+        const detail =
+          `Countdown script call ${index + 1}/${chunks.length} (${chunk.label}) attempt ${attempt}: UNPARSEABLE ` +
+          `raw_chars=${raw.length} max_tokens_used=${callMaxTokens} elapsed_ms=${elapsedMs} ` +
+          `head=${JSON.stringify(head)} tail=${JSON.stringify(tail)}`;
+        console.log(detail);
+        await appendStepSummary(`- ${detail}`);
       }
       // Words per scene is a checked input, not a diagnostic (main, 2026-12-24). A call that comes
       // back meaningfully over its band is a failed generation and is asked again, because the
@@ -737,7 +756,7 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
         `Countdown script call ${index + 1}/${chunks.length} attempt ${attempt}: prompt_chars=${prompt.length} ` +
           `max_tokens=${COUNTDOWN_SCRIPT_CALL_MAX_TOKENS} scenes_requested=${sceneCount} ` +
           `scenes_returned=${parsed ? parsed.length : 0} words=${callWords} words_per_scene=${perScene} ` +
-          `band=${callBand.min}-${callBand.max} overshoot=${overshoot ? overshoot.over : "n/a"} ` +
+          `band=${callBand.min}-${callBand.max} max_tokens_used=${callMaxTokens} overshoot=${overshoot ? overshoot.over : "n/a"} ` +
           `undershoot=${undershoot ? undershoot.under : "n/a"} elapsed_ms=${elapsedMs}` +
           (parseError ? ` parse_error=${JSON.stringify(parseError.message).slice(0, 120)}` : "")
       );
