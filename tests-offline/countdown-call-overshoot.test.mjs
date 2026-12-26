@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { countdownCallBand, callOvershoot, callUndershoot, COUNTDOWN_CALL_OVERSHOOT_LIMIT } from "../scripts/countdown-video.js";
+import { countdownCallBand, callOvershoot, callUndershoot, COUNTDOWN_CALL_OVERSHOOT_LIMIT, COUNTDOWN_CALL_UNDERSHOOT_LIMIT } from "../scripts/countdown-video.js";
 
 const src = readFileSync(new URL("../scripts/countdown-video.js", import.meta.url), "utf8");
 
@@ -36,17 +36,30 @@ test("a one-scene call at the writer's usual shape passes and a 65-words-a-scene
   assert.equal(callUndershoot({ words: 43, band: intro }).under, false);
   // The 23 Dec shape: 65 words a scene over 3 scenes = 195, still inside the role maxima.
   assert.equal(callOvershoot({ words: 195, band }).over, false);
-  // Past the role maxima plus the 10% margin (253 * 1.1 = 278): the 40%-over answer that killed
-  // four nights, 152 * 1.4 = 213... is inside, so the overshoot that fails is the one the clamp
-  // could not absorb - 300 words over three scenes.
-  assert.equal(callOvershoot({ words: 300, band }).over, true);
+  // Past the role maxima plus the half-again margin (253 * 1.5 = 380): 300 words over three scenes
+  // is 100 a scene, which the trim can absorb, so it passes and is shortened later.
+  assert.equal(callOvershoot({ words: 300, band }).over, false);
+  // What still fails the ceiling is a runaway: 400 words over three scenes is nonsense, not a call
+  // that wrote a bit more than its share.
+  assert.equal(callOvershoot({ words: 400, band }).over, true);
 });
 
-test("the limit is a small margin over the stated maximum, not a second budget", () => {
-  const band = { min: 400, max: 420 };
-  const ceiling = Math.round(420 * (1 + COUNTDOWN_CALL_OVERSHOOT_LIMIT));
-  assert.equal(callOvershoot({ words: ceiling, band }).over, false);
-  assert.equal(callOvershoot({ words: ceiling + 1, band }).over, true);
+// The two ends are not the same kind of fault, so they do not share a limit (main, 2026-12-26).
+// Under its band is a show that cannot fill its scenes and must not reach the video; over its band
+// is a call that wrote more than its share, which the total check and the trim already handle.
+test("the ceiling is half again the band, and the floor is still tight", () => {
+  const band = { min: 91, max: 111 };
+  // Run 51953376711: 137 words against a 91-111 band. The old 10% ceiling (122) failed it and the
+  // repair clamped nothing, so a whole run died over something the trim could absorb.
+  assert.equal(callOvershoot({ words: 137, band }).over, false);
+  assert.equal(callOvershoot({ words: 137, band }).ceiling, Math.round(111 * 1.5));
+  // Run 51951545147: 48 words against the same band is the thin show, and it still fails.
+  assert.equal(callUndershoot({ words: 48, band }).under, true);
+  // A runaway still fails the ceiling.
+  assert.equal(callOvershoot({ words: 300, band }).over, true);
+  assert.equal(COUNTDOWN_CALL_OVERSHOOT_LIMIT, 0.5);
+  // The floor's limit did not move with it.
+  assert.equal(COUNTDOWN_CALL_UNDERSHOOT_LIMIT, 0.1);
 });
 
 test("an overshoot is retried once with a stricter instruction, and a second overshoot fails the run", () => {
