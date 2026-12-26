@@ -35,9 +35,9 @@ test("countdown chunk asks for its share of the usable-word budget without addin
   const prompt = buildCountdownScriptPrompt({ format: {title: () => "Test", brief: "Test"}, shows,
     includeIntro: true, includeOutro: false, targetWords: 450 });
   assert.match(prompt, /Output exactly 10 scenes/);
-  // Ceiling is the role maxima scaled by the same factor as the minimum (main, 2026-12-26):
-  // callMin 40 + 3*120 = 400, factor 450/400 = 1.125, so the maxima (60 + 3*200 = 660) scale to 743.
-  assert.match(prompt, /between 450 and 743 words/);
+  // The floor is the call's role minimum and the ceiling is its role maxima scaled by the budget
+  // factor (main, 2026-12-26): callMin 40 + 3*120 = 400, factor 450/400 = 1.125, maxima 660 -> 743.
+  assert.match(prompt, /between 400 and 743 words/);
 });
 
 test("both entries check usable words after repair and before the first scene is built", () => {

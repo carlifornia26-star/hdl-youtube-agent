@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { countdownCallBand, callOvershoot, COUNTDOWN_CALL_OVERSHOOT_LIMIT } from "../scripts/countdown-video.js";
+import { countdownCallBand, callOvershoot, callUndershoot, COUNTDOWN_CALL_OVERSHOOT_LIMIT } from "../scripts/countdown-video.js";
 
 const src = readFileSync(new URL("../scripts/countdown-video.js", import.meta.url), "utf8");
 
@@ -16,7 +16,9 @@ const src = readFileSync(new URL("../scripts/countdown-video.js", import.meta.ur
 // one show is reveal 25-45, why 55-75, detail 40-80, so 120-200 words, and the call asks for 152.
 test("the call band is the same number the prompt states, and its ceiling is the role maxima", () => {
   const band = countdownCallBand({ chunkShows: 1, includeIntro: false, includeOutro: false, targetWords: 152 });
-  assert.equal(band.min, 152);
+  // The floor is the role minimum (120) and the ceiling is the role maxima scaled by the budget
+  // factor (200 x 152/120 = 253). Scaling the floor instead asked for words the role cannot hold.
+  assert.equal(band.min, 120);
   assert.equal(band.max, 253);
   assert.match(src, /const band = countdownCallBand\(\{ chunkShows: shows\.length, includeIntro, includeOutro, targetWords \}\);/);
 });
@@ -25,6 +27,10 @@ test("a one-scene call at the writer's usual shape passes and a 65-words-a-scene
   const band = countdownCallBand({ chunkShows: 1, includeIntro: false, includeOutro: false, targetWords: 152 });
   // A show written at the instructed length: 3 scenes at about 50 words = 150, inside the band.
   assert.equal(callOvershoot({ words: 150, band }).over, false);
+  // The intro answer that failed twice (43 words) sits inside the role range 40-60 and passes.
+  const intro = countdownCallBand({ chunkShows: 0, includeIntro: true, includeOutro: false, targetWords: 51 });
+  assert.equal(intro.min, 40);
+  assert.equal(callUndershoot({ words: 43, band: intro }).under, false);
   // The 23 Dec shape: 65 words a scene over 3 scenes = 195, still inside the role maxima.
   assert.equal(callOvershoot({ words: 195, band }).over, false);
   // Past the role maxima plus the 10% margin (253 * 1.1 = 278): the 40%-over answer that killed
