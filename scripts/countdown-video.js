@@ -440,8 +440,18 @@ export function countdownCallBand({ chunkShows, includeIntro = true, includeOutr
     (includeIntro ? COUNTDOWN_ROLE_WORDS.intro.min : 0) +
     chunkShows * scenesPerShowMinimum(perShow) +
     (includeOutro ? COUNTDOWN_ROLE_WORDS.outro.min : 0);
-  const minWords = Math.max(callMin, targetWords);
-  return { min: minWords, max: Math.round(minWords * 1.05) };
+  // The call's CEILING is its own role maxima, not a 5% window over its minimum (main, 2026-12-26).
+  // The 5% window was written for a three-show chunk, where a call's minimum was a share of the
+  // floor and a tight window made sense. At one scene per call it produced a THREE-word window -
+  // run 51934668658 asked a one-scene intro for 51-54 words, the model wrote 21, and the run died
+  // on a band no writer could hit. The role ranges already say what a scene may contain, so the
+  // ceiling is those maxima scaled by the same factor as the minimum.
+  const callMax =
+    (includeIntro ? COUNTDOWN_ROLE_WORDS.intro.max : 0) +
+    chunkShows * scenesPerShowMaximum(perShow) +
+    (includeOutro ? COUNTDOWN_ROLE_WORDS.outro.max : 0);
+  const factor = callMin > 0 && targetWords > 0 ? Math.max(1, targetWords / callMin) : 1;
+  return { min: Math.round(callMin * factor), max: Math.round(callMax * factor) };
 }
 
 // A call that comes back meaningfully over its band is a failed generation, not something to clean
