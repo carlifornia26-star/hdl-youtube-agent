@@ -655,7 +655,12 @@ jobs:
           # could not rebase after a rejected push ("cannot rebase: You have unstaged changes"), so a
           # video that had already published left no record in the repository. build/ is excluded
           # because it holds the rendered master (1-2GB).
-          git add -A -- . ':(exclude)build' ':(exclude)node_modules' 2>/dev/null || true
+          # captions-status.json is a per-run artifact, not state (main, 2026-12-26). A blanket
+          # `git add -A` here re-committed it after d7bf7aa deleted it, which is what turned the
+          # caption-record guard red in CI while passing locally: the file existed on main and not in
+          # a fresh clone of an older commit. Excluded rather than deleted in place, because the next
+          # run would add it straight back.
+          git add -A -- . ':(exclude)build' ':(exclude)node_modules' ':(exclude)captions-status.json' 2>/dev/null || true
 
           # Trending-term history (shared by all channels, so a term isn't reused the same day or
           # within a week). Added on its own: `git add` with a missing path fails the whole command,
