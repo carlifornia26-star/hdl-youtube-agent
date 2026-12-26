@@ -53,6 +53,7 @@ import {
   captionStyleForScene,
   extendMasterToSeconds,
   assertVideoQuality,
+  getLastOutputQuality,
 } from "./render.js";
 import { fetchBackgroundMusic, attributionLine } from "./music.js";
 import { loadUsedMusicTitles, saveUsedMusicTitles } from "./music-history.js";
@@ -508,15 +509,21 @@ export function buildCountdownScriptPrompt({
   // model can satisfy by writing long is not a budget; the total divided by the scene count is.
   const wordsPerScene = Math.max(1, Math.round(band.min / sceneCount));
   const perShowWord = ["one", "two", "three", "four"][requiredScenesPerShow() - 1] || String(requiredScenesPerShow());
-  const shape = includeIntro
-    ? `1 intro, then ${perShowWord.toUpperCase()} scenes per show (counting DOWN from #${rankStart} to #${rankStart - shows.length + 1})${includeOutro ? ", then 1 outro" : ""}`
-    : `${perShowWord.toUpperCase()} scenes per show (counting DOWN from #${rankStart} to #${rankStart - shows.length + 1})${includeOutro ? ", then 1 outro" : ""}`;
+  const shape = [
+    includeIntro ? "1 intro" : null,
+    shows.length
+      ? `${perShowWord.toUpperCase()} scenes per show (counting DOWN from #${rankStart} to #${rankStart - shows.length + 1})`
+      : null,
+    includeOutro ? "1 outro" : null,
+  ]
+    .filter(Boolean)
+    .join(", then ");
   return (
     `You write the narration for a faceless YouTube countdown video. TODAY'S VIDEO: ${titleText || format.title(monthName, year, genre)}.\n` +
     `Angle: ${format.brief}.\n\n` +
     `VERIFIED SHOW DATA (this is the entire factual basis - never invent facts, dates, ratings, networks or plot claims beyond it):\n${showList}\n\n` +
     `RULES:\n` +
-    `- Output exactly ${sceneCount} scenes: ${shape}.\n` +
+    `- Output exactly ${sceneCount} scene${sceneCount === 1 ? "" : "s"}: ${shape}.\n` +
     `- WORD BUDGET RULE, and it has two ends: every scene has a hard MAXIMUM as well as a minimum, and going over the maximum fails exactly like going under the minimum. Anything past a scene's maximum is cut off and thrown away, so a scene written at 100 words loses more than half of itself and the finished video comes out short. Count each scene's words before you write the next one.\n` +
     `- THIS CALL'S SIZE, and it is enforced after you answer: exactly ${sceneCount} scenes, between ${band.min} and ${band.max} words in total, which is about ${wordsPerScene} words per scene - write every scene to that length. ` +
     `A response outside that total is rejected whole and the day's video is lost, so count the words as you write and stop a scene when it reaches its role maximum. ` +
@@ -547,10 +554,34 @@ export function buildCountdownScriptPrompt({
 // to fit the chunk's words, not the other way round.
 export const COUNTDOWN_SCRIPT_CALL_MAX_TOKENS = 3200;
 export async function generateCountdownScript({ format, shows, genre, monthName, year, callModel = runWorkersAi, runtimeBudget = null }) {
-  const chunks = [];
-  for (let i = 0; i < shows.length; i += COUNTDOWN_SCRIPT_CHUNK_SHOWS) {
-    chunks.push({ shows: shows.slice(i, i + COUNTDOWN_SCRIPT_CHUNK_SHOWS), rankStart: shows.length - i });
+  // ONE CALL PER SHOW, with the intro and the outro as calls of their own (main, 2026-12-26).
+  //
+  // Three shows a call was the shape that failed four nights running, and the failure was never the
+  // band. The writer overshot its stated band by 41% at a 541 ceiling (run 51865094649, 748 words),
+  // 44% at 697 (run 51859608511, 1,002 words), and wrote 985 against 767 (51857330808) - so the
+  // overshoot tracks the SIZE OF THE ASK, not the number in it, and a band that has to hold both is
+  // no band at all. One show a call makes the ask small enough that the same proportional overshoot
+  // is a few dozen words, which the in-place clamp can absorb, and it makes a bad answer cost one
+  // show rather than the night.
+  //
+  // It also settles the plan-versus-build defect: the run planned 76 scenes and built 65 (run
+  // 51883270101) because the repair pass re-derived the scene count after the plan. With one call
+  // per show, each show's scenes and words are fixed by its own call before any voicing, so the plan
+  // and the build describe the same video by construction.
+  //
+  // A show that fails twice FAILS THE RUN and names itself (main, 2026-12-26): a countdown published
+  // with an entry missing or stubbed is the exact fault this pipeline exists to stop.
+  const chunks = [{ shows: [], includeIntro: true, includeOutro: false, label: "intro" }];
+  for (let i = 0; i < shows.length; i++) {
+    chunks.push({
+      shows: [shows[i]],
+      includeIntro: false,
+      includeOutro: false,
+      rankStart: shows.length - i,
+      label: `#${shows.length - i} ${shows[i].name}`,
+    });
   }
+  chunks.push({ shows: [], includeIntro: false, includeOutro: true, rankStart: 1, label: "outro" });
   // Per-call target from this chunk's own role minimums, so it moves with the show count instead of
   // being a flat number that has to be kept in agreement with it by hand.
   const perCallTarget = (chunkShows, hasIntro, hasOutro) =>
@@ -562,8 +593,8 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
   // actually publish (main, 2026-12-24).
   const titleText = format.title(monthName, year, genre, shows.length);
   for (const [index, chunk] of chunks.entries()) {
-    const includeIntro = index === 0;
-    const includeOutro = index === chunks.length - 1;
+    const includeIntro = chunk.includeIntro === true;
+    const includeOutro = chunk.includeOutro === true;
     let prompt = buildCountdownScriptPrompt({
       format,
       shows: chunk.shows,
@@ -572,7 +603,7 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
       year,
       includeIntro,
       includeOutro,
-      rankStart: chunk.rankStart,
+      rankStart: chunk.rankStart ?? shows.length,
       titleText,
       targetWords: Math.ceil(perCallTarget(chunk.shows.length, includeIntro, includeOutro) *
         Math.max(1, (runtimeBudget?.targetWords || 0) / countdownWordBand(shows.length).min)),
@@ -663,7 +694,7 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
           console.log(
             `Countdown script call ${index + 1}/${chunks.length} attempt ${attempt}: repaired in place - ` +
               `${callWords} words clamped to ${repairedWords} at role maxima, ${repaired.scenes.length} scenes kept, ` +
-              `${reveals} rank reveal(s) intact, ceiling ${overshoot.ceiling}, band floor ${callBand.min}.`
+              `${ranksPresent}/${chunk.shows.length} rank reveal(s) intact, ceiling ${overshoot.ceiling}, band floor ${callBand.min}.`
           );
           parsed = repaired.scenes;
           continue;
@@ -699,7 +730,13 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
         }
       }
       if (!parsed && attempt === 2) {
-        throw new Error(`Countdown script call ${index + 1}/${chunks.length} returned unusable JSON twice: ${parseError.message}`);
+        await appendStepSummary(
+          `- script call ${index + 1}/${chunks.length} (${chunk.label}): FAILED after two attempts - ${parseError.message}`
+        );
+        throw new Error(
+          `Countdown script call ${index + 1}/${chunks.length} for ${chunk.label} returned unusable JSON twice: ` +
+            `${parseError.message}. Failing the run rather than publishing a countdown with an entry missing.`
+        );
       }
     }
     all.push(...parsed);
@@ -1395,9 +1432,11 @@ async function main() {
     newlyUsedIds.push(clipId);
     let usableVoicePath = null;
     let duration = MIN_SCENE_SECONDS;
+    let voiceSeconds = 0;
     try {
       await synthesizeVoice(scene.line, voicePath, narratorVoice);
       const voiceDuration = await probeDuration(voicePath);
+      voiceSeconds = voiceDuration;
       duration = Math.min(MAX_SCENE_SECONDS, Math.max(MIN_SCENE_SECONDS, voiceDuration + PADDING_SECONDS));
       usableVoicePath = voicePath;
     } catch (e) {
@@ -1413,7 +1452,21 @@ async function main() {
     }
     const sceneCaptionStyle = captionStyleForScene(captionStyle, index);
     const builtScene = await buildScene({ clipPath, duration, text: scene.line, outPath, voicePath: usableVoicePath, captionStyle: sceneCaptionStyle });
-    built.push({ ...scene, duration, outPath: builtScene.outPath, clipPath, voicePath: usableVoicePath });
+    built.push({ ...scene, duration, voiceSeconds, outPath: builtScene.outPath, clipPath, voicePath: usableVoicePath });
+  }
+
+  // A MEASURED NARRATION LINE (main, 2026-12-26): run 51883270101 published without one, so the log
+  // could not say whether the rate or the hold had moved. Words over voiced seconds is the rate the
+  // encode actually used, and it is what the fitted model is checked against.
+  {
+    const voicedScenes = built.filter((b) => b.voicePath).length;
+    const voicedSeconds = built.reduce((a, b) => a + (Number(b.voiceSeconds) || 0), 0);
+    const measuredRate = voicedSeconds > 0 ? totalWords / voicedSeconds : 0;
+    console.log(
+      `MEASURED NARRATION: words=${totalWords} voiced_scenes=${voicedScenes} voiced_seconds=${voicedSeconds.toFixed(1)} ` +
+        `measured_rate=${measuredRate.toFixed(3)} words/s voice=${narratorVoice} fitted_rate=${voiceFit.wps} ` +
+        `hold=${voiceFit.countdownHoldSeconds}s`
+    );
   }
 
   // 4) Hard gates before assembly: verbatim repeats refuse the upload; duration invariant.
@@ -1509,6 +1562,41 @@ async function main() {
     `ENCODED MASTER RUNTIME: ${masterSeconds.toFixed(1)}s (${(masterSeconds / 60).toFixed(2)} min) against the ${TARGET_MIN_SECONDS}s floor`
   );
 
+
+  // SIX NUMBERS ON EVERY ENCODE (main, 2026-12-26). One line, the same shape on both workflows, so
+  // the fitted model can be tested against a third, fourth and fifth encode instead of argued about:
+  // words, voiced scenes, the summed voice-file seconds, the encoded master, the model's prediction
+  // and the per-scene overhead the difference implies. It PRINTS AND WARNS, IT DOES NOT BLOCK: a
+  // model that under-predicts goes long and long is safe under the 620s ceiling, so blocking on a 5%
+  // model error would refuse runs that would have published fine. The only pass/fail on duration
+  // stays the encoded master against the floor and the ceiling. It becomes blocking only when two
+  // consecutive encodes of one shape land inside 5s, because then the constants are settled.
+  {
+    const voicedScenes = built.filter((b) => b.voicePath).length;
+    const voiceSecondsSum = built.reduce((a, b) => a + (Number(b.voiceSeconds) || 0), 0);
+    // The model is fitted on VOICED scenes (the 23 in run 51678337681 were the voiced ones), so the
+    // prediction is evaluated at the count the encode actually contains, not the script's.
+    const modelScenes = voicedScenes || scenes.length;
+    const modelSeconds = masterSecondsForWords(totalWords, modelScenes, voiceFit);
+    const impliedOverhead = modelScenes > 0
+      ? (masterSeconds - totalWords / voiceFit.wps) / modelScenes
+      : 0;
+    const modelError = masterSeconds - modelSeconds;
+    const within5s = Math.abs(modelError) <= 5;
+    const line =
+      `ENCODE SIX NUMBERS: words=${totalWords} voiced_scenes=${voicedScenes} ` +
+      `voice_seconds=${voiceSecondsSum.toFixed(1)} encoded_master=${masterSeconds.toFixed(1)}s ` +
+      `model_seconds=${modelSeconds.toFixed(1)}s implied_overhead_per_scene=${impliedOverhead.toFixed(2)}s ` +
+      `model_error=${modelError.toFixed(1)}s within_5s=${within5s} voice=${voiceFit.wps}wps hold=${voiceFit.countdownHoldSeconds}s`;
+    console.log(line);
+    await appendStepSummary(`- ${line}`);
+    if (!within5s) {
+      const warning = `MODEL WARNING (not a failure): the encode is ${modelError.toFixed(1)}s from the fitted model. ` +
+        `A model that under-predicts goes long, and long is safe under the ceiling - this line is a measurement for the next fit, not a verdict.`;
+      console.warn(warning);
+      await appendStepSummary(`- ${warning}`);
+    }
+  }
   // Seconds ceiling (main, 2026-12-22). Words were always a proxy for runtime and run 50930706040
   // proved the proxy can miss by 60%: 1,342 words, a 508s projection, an 812s master, published.
   // Seconds are the only unit the viewer experiences, so the ceiling is seconds: warn above 540s and
@@ -1739,10 +1827,16 @@ async function main() {
   }
 
   // 11) State + manifest (committed/pushed by the workflow).
+  // Whether this master only passed because the encode was repaired, carried into the record
+  // (main, 2026-12-26): a repair-dependent pass that looks identical to a clean one hides the signal
+  // that the encoder is wrong at source. Recorded, not backfilled - an older entry says nothing.
+  const outputQuality = getLastOutputQuality();
   await appendVideoEntry({
     video_id: uploaded.id,
     short_video_id: shortVideoId,
     book_slug: "series-countdown",
+    repaired: outputQuality.repaired === true,
+    repair_reason: outputQuality.repairReason || null,
     page_url: null,
     title: enTitle,
     description: enDescription.slice(0, 500),

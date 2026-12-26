@@ -114,11 +114,28 @@ export async function assertVideoQuality(filePath, { source = false, orientation
 // CFR 60 (audio stream-copied) and re-probe. If the re-encode still does not measure >=60, the
 // gate throws with the measured values, unchanged. Sources keep their separate native-60 /
 // native-59.94-class rules in assertVideoQuality - this never touches source acceptance.
+// The repair is part of the encode path, not a rescue (main, 2026-12-26). On 26 Dec the master failed
+// its first probe at 59.9798 fps and only the repair pass made it compliant, which means the run
+// published on a recovery that happened to fire. The sequence is now the normal one - measure, and
+// if short repair once and re-measure, refusing only when the repaired file still measures short -
+// and every outcome is recorded, because a repair-dependent pass that looks identical to a clean one
+// in the manifest hides the signal that matters: if most masters need the repair, the encoder is
+// wrong at source, and if one in ten does, the repair is doing its job. That question cannot be
+// asked of a record that says nothing.
+let LAST_OUTPUT_QUALITY = { repaired: false, repairReason: null, filePath: null, at: null };
+
+export function getLastOutputQuality() {
+  return { ...LAST_OUTPUT_QUALITY };
+}
+
 export async function ensureOutputQuality(filePath, { orientation = null } = {}) {
   try {
     await assertVideoQuality(filePath, { orientation });
+    LAST_OUTPUT_QUALITY = { repaired: false, repairReason: null, filePath, at: new Date().toISOString() };
+    console.log(JSON.stringify({qualityGate:"1080p60",runId:process.env.GITHUB_RUN_ID||null,filePath,repaired:false,repairReason:null}));
     return filePath;
   } catch (firstError) {
+    LAST_OUTPUT_QUALITY = { repaired: true, repairReason: firstError.message, filePath, at: new Date().toISOString() };
     console.warn(JSON.stringify({finalOutputRepair:true,runId:process.env.GITHUB_RUN_ID||null,filePath,reason:firstError.message}));
     const tmpPath = filePath.replace(/(\.[^./]+)$/, "-fpsrepair$1");
     try {
@@ -126,7 +143,7 @@ export async function ensureOutputQuality(filePath, { orientation = null } = {})
       await fs.rename(tmpPath, filePath);
     } finally { await fs.rm(tmpPath, { force: true }); }
     await assertVideoQuality(filePath, { orientation });
-    console.log(JSON.stringify({finalOutputRepair:"recovered",runId:process.env.GITHUB_RUN_ID||null,filePath,repaired:true}));
+    console.log(JSON.stringify({finalOutputRepair:"recovered",runId:process.env.GITHUB_RUN_ID||null,filePath,repaired:true,repairReason:LAST_OUTPUT_QUALITY.repairReason}));
     return filePath;
   }
 }

@@ -159,7 +159,18 @@ export function masterWordBudget(voice = null, { wordsPerSecond: explicitRate, s
   // With a scene count, derive the effective rate for this run's shape rather than trusting a
   // constant that was measured on a different one.
   const ceiling = Number.isFinite(explicitRate) && explicitRate > 0 ? null : voiceWordCeiling(voice, sceneCount, MASTER_BUDGET_SECONDS);
-  if (ceiling) {
+  // The validated-row guard lives HERE, inside the one function that sizes a script (main,
+  // 2026-12-26), rather than in each caller. A row that has never been cross-checked against a
+  // production run may not size anything: the probe rows this table was built from were refuted by
+  // this pipeline's own encodes, and a guard a caller can forget is the same seam that let the
+  // sizing gate and the prompt disagree about the scene count.
+  if (ceiling && ceiling.validated !== true) {
+    console.warn(
+      `Voice row for ${voice} is not validated (run ${ceiling.runId}): refusing to size from a one-call ` +
+        `probe that no production encode has confirmed. Falling back to a measured or pessimistic rate.`
+    );
+  }
+  if (ceiling && ceiling.validated === true) {
     const source = `derived for ${ceiling.sceneCount} scenes from ${ceiling.oneCallWps} words/s one-call + ${ceiling.overheadPerCallS}s per extra call (run ${ceiling.runId}${ceiling.validated ? ", cross-checked against production" : ", NOT yet cross-checked against a production run"})`;
     return {
       measured: true,

@@ -15,6 +15,7 @@ import { google } from "googleapis";
 import fs from "node:fs/promises";
 import { manifestPathFor, MANIFEST_BY_CHANNEL } from "./manifest-writeback.js";
 import { assertWentLive } from "./publish-assertion.js";
+import { classifyMiss, latenessMinutes } from "./sweep-classify.js";
 
 function clientFor(ch) {
   const id = process.env[`C${ch}_ID`];
@@ -28,6 +29,11 @@ function clientFor(ch) {
 
 async function main() {
   const days = Number(process.env.SWEEP_DAYS || 3);
+  // A sweep that started hours late is measuring a window that moved (main, 2026-12-25): the 06:00Z
+  // cron fired at 12:52Z on 24 Dec, so a "last three days" sweep run then is not the sweep that was
+  // scheduled. Printed rather than fixed, because the lateness is GitHub's, not ours.
+  const lateMinutes = latenessMinutes(Date.now(), Number(process.env.SWEEP_SCHEDULE_HOUR_UTC || 6));
+  console.log(`Sweep start: ${lateMinutes} minute(s) after the ${process.env.SWEEP_SCHEDULE_HOUR_UTC || 6}:00Z slot`);
   const cutoff = Date.now() - days * 86400_000;
   const horizon = Date.now() + 60_000; // ignore entries scheduled in the future
   const misses = [];
@@ -64,15 +70,31 @@ async function main() {
     }
   }
 
-  console.log(`\nSweep: ${checked.length} checked, ${misses.length} not live.`);
-  if (misses.length) {
-    for (const m of misses) {
-      console.error(
-        `MISSED PUBLISH: channel ${m.channel} ${m.videoId} scheduled ${m.scheduledFor} is privacy=${m.state.privacyStatus ?? "?"} publishAt=${m.state.publishAt ?? "none"}`
-      );
-    }
-    process.exitCode = 1;
+  // A known miss is still printed and still counted - it only stops the run going red (main,
+  // 2026-12-25). The check must be able to tell "expected to be absent" from "failed to publish
+  // tonight"; it must never be silenced, and an expired record cannot hide a real failure.
+  let knownMisses = [];
+  try {
+    knownMisses = JSON.parse(await fs.readFile("known-misses.json", "utf8"));
+    if (!Array.isArray(knownMisses)) knownMisses = [];
+  } catch {
+    knownMisses = [];
   }
+  const classified = misses.map((m) => ({ ...m, ...classifyMiss(m, knownMisses, Date.now()) }));
+  const unexpected = classified.filter((m) => !m.known);
+  console.log(
+    `\nSweep: ${checked.length} checked, ${classified.length} not live (${unexpected.length} unexpected, ` +
+      `${classified.length - unexpected.length} recorded as known misses).`
+  );
+  for (const m of classified) {
+    const line =
+      `MISSED PUBLISH${m.known ? " (KNOWN)" : ""}: channel ${m.channel} ${m.videoId} scheduled ${m.scheduledFor} ` +
+      `is privacy=${m.state.privacyStatus ?? "?"} publishAt=${m.state.publishAt ?? "none"}` +
+      (m.known ? ` - ${m.reason}` : "");
+    if (m.known) console.warn(line);
+    else console.error(line);
+  }
+  if (unexpected.length) process.exitCode = 1;
 }
 
 main().catch((err) => {

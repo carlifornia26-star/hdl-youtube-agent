@@ -35,7 +35,7 @@ import { rotationRequiresPrivate } from "./languages.js";
 import { exceedsVoicelessThreshold } from "./voiceless-gate.js";
 import { fetchBackgroundMusic, attributionLine } from "./music.js";
 import { loadUsedMusicTitles, saveUsedMusicTitles } from "./music-history.js";
-import { buildScene, buildNewsScene, renderNewsCard, renderEvidenceCard, extractQcStills, concatScenes, buildSrt, generateThumbnail, probeDuration, mixBackgroundMusic, normalizeLoudness, extendMasterToSeconds, pickTodaysCaptionStyle, captionStyleForScene, tagVideoMetadata, tagThumbnailMetadata } from "./render.js";
+import { buildScene, buildNewsScene, renderNewsCard, renderEvidenceCard, extractQcStills, concatScenes, buildSrt, generateThumbnail, probeDuration, mixBackgroundMusic, normalizeLoudness, extendMasterToSeconds, pickTodaysCaptionStyle, captionStyleForScene, tagVideoMetadata, tagThumbnailMetadata, getLastOutputQuality } from "./render.js";
 import { exiftool } from "exiftool-vendored";
 import { requireLongFormMaster, uploadVideo, uploadCaptionTrack, uploadThumbnail, addVideoToPlaylist, publishVideo, getYoutubeClient, checkVideoTrainability, isQuotaLatched } from "./youtube.js";
 import { appendVideoEntry, loadRecentTitles, loadManifest } from "./manifest.js";
@@ -2331,9 +2331,14 @@ async function main() {
   // should never take down an otherwise-successful publish — logged and swallowed, same
   // pattern as the Short and playlist steps above.
   try {
+    // Whether the master only passed because the encode was repaired (main, 2026-12-26). Recorded
+    // from the first run that writes it forward; older entries are not backfilled.
+    const outputQuality = getLastOutputQuality();
     await appendVideoEntry({
       video_id: uploaded.id,
       short_video_id: shortVideoId,
+      repaired: outputQuality.repaired === true,
+      repair_reason: outputQuality.repairReason || null,
       book_slug: book.slug,
       page_url: book.pageUrl,
       title: enTitle,
