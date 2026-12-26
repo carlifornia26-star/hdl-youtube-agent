@@ -91,3 +91,12 @@ test("the gate bounds read a show count that exists before the pool is drawn", (
   assert.match(src, /const \{ shows, genre \} = selectShows\([\s\S]{0,400}?gateShowCount = shows\.length;/);
   assert.equal(src.includes("const gateScenes = () => countdownScenesForShows(shows.length);"), false);
 });
+
+// The intro and the outro are not shares of the budget (main, 2026-12-26). A share put the intro's
+// band at 30-37 words while its role says 40-60, and run 51957683518 died on the intro at 26 words
+// against a floor of 27 - one word under a floor the role table does not recognise.
+test("the intro and the outro keep their role range instead of a share of the budget", () => {
+  assert.match(src, /if \(chunkShows === 0 && hasIntro\) \{[\s\S]{0,200}?COUNTDOWN_ROLE_WORDS\.intro\.min/);
+  assert.match(src, /if \(chunkShows === 0 && hasOutro\) \{[\s\S]{0,200}?COUNTDOWN_ROLE_WORDS\.outro\.min/);
+  assert.match(src, /const showPool = Math\.max\(0, \(runtimeBudget\?\.targetWords \|\| 0\) - introOutroWords\);/);
+});
