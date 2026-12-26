@@ -1,5 +1,11 @@
 // Product target for the full master, not the Short or an internal padding target.
 // The floor the gate enforces: nothing shorter than this uploads.
+// 480s, and its provenance is worth recording (main, 2026-12-26): it comes from the owner's
+// 2026-11-25 instruction that every video be at least eight minutes, and from the belief that a
+// longer video can carry mid-roll ads. The channel is NOT monetised yet, so it has never been tested
+// whether the floor is a platform rule or an inherited assumption. It is not being changed here -
+// but anyone revisiting the countdown's format should know which of those it is, rather than
+// treating a number that may have been a guess as if it were a requirement.
 export const MASTER_TARGET_SECONDS = 480;
 // What the word budget aims at. Sizing the script at the floor itself is what put run 50598269039
 // at 470.1s: 1,359 French words is a correct script at the measured 2.94 words/sec, but the

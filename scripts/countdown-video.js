@@ -1309,7 +1309,6 @@ async function main() {
   // The word budget's own target ignores per-scene overhead; the fit already subtracted it, so the
   // script is sized to the fit's speech words and the ceiling follows it. Without this the count
   // would change and the length would not: 1,295 words over 23 scenes still encodes at about 555s.
-  const scriptBudget = { ...runtimeBudget, targetWords: fit.speechWords };
   // A voice with no fitted encode may not size a script (main, 2026-12-26): the probe rows are refuted
   // by this pipeline's own encodes, so an unchecked number is worse than a refusal. The countdown is
   // pinned to af_heart by KOKORO_VOICE, so this only fires if that pin changes.
@@ -1320,6 +1319,36 @@ async function main() {
         `measured against a finished master, so it cannot size a script. Fit it from a production encode first.`
     );
   }
+  // TEN SHOWS, and it is the number the title already promises (main, 2026-12-26). The published cut
+  // says ten series and contains eight, because entries #6 and #5 were never written - that is the
+  // defect this re-cut exists to fix. Seven shows was never the target: it is a format that cannot
+  // satisfy the title. Eleven would satisfy a 480s floor by breaking the promise the other way.
+  //
+  // At the writer's measured length - 100 words a show, from run 51949340920's 100 words over three
+  // scenes - ten shows plus an intro and an outro is about 1,070 words over 32 scenes, which on the
+  // fitted model is 1,070/2.59 + 32 x 2.73 = 500.5s: inside the 480-to-620 band without inflating
+  // anything. The budget is therefore DERIVED from the fitted model at the format's scene count
+  // rather than from a walked-down entry count, so the format decides the shape and the voice
+  // decides the words.
+  const formatScenes = COUNTDOWN_SHOWS * requiredScenesPerShow() + 2;
+  const fittedWords = wordsForMasterSeconds(runtimeBudget.targetSeconds, formatScenes, voiceFit);
+  const formatMinimums =
+    COUNTDOWN_ROLE_WORDS.intro.min + COUNTDOWN_SHOWS * scenesPerShowMinimum(requiredScenesPerShow()) + COUNTDOWN_ROLE_WORDS.outro.min;
+  fit = {
+    ...fit,
+    entries: COUNTDOWN_SHOWS,
+    scenes: formatScenes,
+    speechWords: fittedWords,
+    speechSeconds: runtimeBudget.targetSeconds - formatScenes * voiceFit.countdownHoldSeconds,
+    minimumWords: formatMinimums,
+    headroomWords: fittedWords - formatMinimums,
+    fitted: true,
+  };
+  const scriptBudget = { ...runtimeBudget, targetWords: fit.speechWords };
+  console.log(
+    `Format: ${COUNTDOWN_SHOWS} shows x ${requiredScenesPerShow()} scenes + intro and outro = ${formatScenes} scenes; ` +
+      `the fitted model wants ${fittedWords} words for a ${runtimeBudget.targetSeconds}s master.`
+  );
   console.log(
     `Script budget ${scriptBudget.targetWords} words over ${fit.scenes} scenes at the fitted ${voiceFit.wps} words/s ` +
       `+ ${voiceFit.countdownHoldSeconds}s a scene projects ` +
