@@ -20,7 +20,10 @@ test("the call band is the same number the prompt states, and its ceiling is the
   // factor (200 x 152/120 = 253). Scaling the floor instead asked for words the role cannot hold.
   assert.equal(band.min, 120);
   assert.equal(band.max, 253);
-  assert.match(src, /const band = countdownCallBand\(\{ chunkShows: shows\.length, includeIntro, includeOutro, targetWords \}\);/);
+  // The pipeline passes the call's share of the fitted budget as an override (main, 2026-12-26), so
+  // the prompt and the check read the same band without either recomputing it from the role table.
+  assert.match(src, /const band = bandOverride \|\| countdownCallBand\(/);
+  assert.match(src, /const callBand = callShareBand;/);
 });
 
 test("a one-scene call at the writer's usual shape passes and a 65-words-a-scene call fails", () => {
