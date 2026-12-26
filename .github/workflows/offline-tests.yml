@@ -51,12 +51,28 @@ jobs:
 
       - name: Run the offline tests
         run: |
-          set -euo pipefail
+          # NOT set -e: the summary below must be written even when the suite fails (main,
+          # 2026-12-26). With set -e the step aborted at the failing test, so a red run produced a
+          # step summary with no counts and no failing test name, and the job log is virtualised -
+          # which left a red run readable only as "Process completed with exit code 1".
+          set -uo pipefail
           node --test tests-offline/*.test.mjs | tee /tmp/offline-tests.log
+          status=${PIPESTATUS[0]}
           {
             echo "### Offline tests"
             grep -E '^# (tests|pass|fail|skipped)' /tmp/offline-tests.log || true
             echo ""
+            # The failing test's NAME belongs here, not only in the log (main, 2026-12-26). The job log
+            # is virtualised, so a red run could be read only as "Process completed with exit code 1"
+            # with no test named - which is how a whole morning went on guessing at a cause. The step
+            # summary is the durable, readable copy.
+            if grep -qE '^# fail [1-9]' /tmp/offline-tests.log; then
+              echo "Failing tests:"
+              echo '```'
+              grep -E '^not ok |^✖ |AssertionError|expected:|actual:' /tmp/offline-tests.log | head -40 || true
+              echo '```'
+              echo ""
+            fi
             if grep -q '^# SKIP' /tmp/offline-tests.log; then
               echo "Skipped, with the reason the test itself reported:"
               echo '```'
@@ -68,6 +84,7 @@ jobs:
               echo "argostranslate was not installed in this image, so the Argos engine smoke test skipped rather than ran. It is not excluded: install the package and the same job runs it."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
 
       - name: Open an issue when main goes red
         if: failure() && github.ref == 'refs/heads/main'
