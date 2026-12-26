@@ -1413,7 +1413,17 @@ async function main() {
       `${masterSecondsForWords(scriptBudget.targetWords, fit.scenes, voiceFit).toFixed(1)}s of master ` +
       `(floor ${TARGET_MIN_SECONDS}s, ceiling 620s).`
   );
-  let maxTotalWords = Math.ceil(scriptBudget.targetWords * 1.025);
+  // THE WORD BOUNDS COME FROM THE GATE, NOT FROM THE TARGET (main, 2026-12-26). The ceiling used to
+  // be 2.5% over the planning target - 1,095 words for a 1,068-word budget - and the ten-show format's
+  // role minimums sum to 1,270, so the log printed two ceilings that could not both be satisfied
+  // (run 51953376711). But 1,270 words at 32 scenes is 577s on the fitted model: inside the 480-620
+  // gate. The script was never too long for the video; the word ceiling was too short for the script,
+  // because it was derived from the 500s target rather than from the 620s maximum. Computed here from
+  // the scene count, so a change of shape cannot leave a stale number behind.
+  const gateScenes = () => countdownScenesForShows(shows.length);
+  const wordCeilingForGate = () => wordsForMasterSeconds(COUNTDOWN_CEILING_SECONDS, gateScenes(), voiceFit);
+  const wordFloorForGate = () => wordsForMasterSeconds(TARGET_MIN_SECONDS, gateScenes(), voiceFit);
+  let maxTotalWords = wordCeilingForGate();
   const monthName = now.toLocaleString("en-US", { month: "long", timeZone: "UTC" });
   const year = now.getUTCFullYear();
   await fs.mkdir(BUILD_DIR, { recursive: true });
@@ -1439,10 +1449,11 @@ async function main() {
     );
   }
   console.log(
-    `Entry count derived from the ${runtimeBudget.targetSeconds}s budget: ${fit.entries} shows, ${fit.scenes} scenes, ` +
-      `${Math.round(fit.speechSeconds)}s of speech after ${SCENE_OVERHEAD_SECONDS}s a scene of overhead, ` +
-      `${fit.speechWords} words at ${runtimeBudget.wordsPerSecond} words/s; role minimums ${fit.minimumWords}, ` +
-      `${fit.headroomWords} words of headroom (${Math.round(ENTRY_FIT_HEADROOM * 100)}% rule).`
+    `Format: ${fit.entries} shows, ${fit.scenes} scenes, ${fit.speechWords} words at ${voiceFit.wps} words/s ` +
+      `+ ${voiceFit.countdownHoldSeconds}s a scene = ${masterSecondsForWords(fit.speechWords, fit.scenes, voiceFit).toFixed(1)}s of master ` +
+      `(planning target ${runtimeBudget.targetSeconds}s); role minimums ${fit.minimumWords} ` +
+      `(${masterSecondsForWords(fit.minimumWords, fit.scenes, voiceFit).toFixed(1)}s, still inside the ${COUNTDOWN_CEILING_SECONDS}s ceiling); ` +
+      `word bounds ${wordFloorForGate()}-${wordCeilingForGate()} from the ${TARGET_MIN_SECONDS}-${COUNTDOWN_CEILING_SECONDS}s gate.`
   );
   const { shows, genre } = selectShows(format, pool, state, fit.entries);
   console.log(`Selected shows: ${shows.map((s) => s.name).join(" | ")}`);
@@ -1455,14 +1466,14 @@ async function main() {
         `script at ${band.max}, so the budget follows the format.`
     );
     scriptBudget.targetWords = band.max;
-    maxTotalWords = Math.ceil(scriptBudget.targetWords * 1.025);
+    maxTotalWords = wordCeilingForGate();
   }
   console.log(
     `Scene budget: ${scriptBudget.targetWords} words at ${runtimeBudget.wordsPerSecond} words/s, ` +
       `${shows.length} shows x ${requiredScenesPerShow()} scenes per show = ${countdownScenesForShows(shows.length)} scenes, ` +
       `minimums summing to ${band.min} words against the ${maxTotalWords}-word ceiling.`
   );
-  const floorWordsHere = countdownFloorWordsWithOverhead(countdownScenesForShows(shows.length), { wordsPerSecond: runtimeBudget.wordsPerSecond });
+  const floorWordsHere = wordFloorForGate();
   if (scriptBudget.targetWords < floorWordsHere) {
     console.warn(
       `The ${TARGET_MIN_SECONDS}s floor needs ${floorWordsHere} words at this scene count, above the ${scriptBudget.targetWords}-word budget: ` +
