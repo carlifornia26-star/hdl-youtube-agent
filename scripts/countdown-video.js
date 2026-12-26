@@ -968,6 +968,39 @@ export function clampScenesToRoleMax(scenes, maxTotalWords = COUNTDOWN_MAX_TOTAL
     remaining -= trim;
     changed++;
   }
+  // Nothing above a role maximum means nothing to clamp - and a call that is a few words over its
+  // band's ceiling was then refused outright (main, 2026-12-26: run 51953376741 returned 124 words
+  // against a 122 ceiling with every scene inside its role range, and the repair had no eligible
+  // overage to cut). The second pass trims the longest scenes toward their role MINIMUMS, never
+  // below them, so a small overshoot is repaired in place instead of costing the night. It only ever
+  // shortens, and it never drops a scene.
+  // Only a ROUNDING overage is repaired this way - at most 5% of the ceiling (main's rule that a
+  // residual global overage is left to the refusal still holds for a script that is genuinely long).
+  // Run 51953376711 missed a 122-word ceiling by two words with every scene inside its role range;
+  // that is a rounding fault, not a long script, and the alternative was losing the night over it.
+  const withinRounding = before - maxTotalWords <= Math.max(1, Math.round(maxTotalWords * 0.05));
+  if (remaining > 0 && withinRounding) {
+    const trimmable = lengths
+      .map((count, index) => ({ count, index, min: derivedRoles[index].min }))
+      .filter(({ count, min }) => count > min)
+      .sort((a, b) => b.count - a.count || a.index - b.index);
+    for (const { count, index, min } of trimmable) {
+      if (remaining === 0) break;
+      const current = wordCount(clamped[index].line);
+      const room = Math.max(0, current - min);
+      if (room === 0) continue;
+      const trim = Math.min(remaining, room);
+      const keep = current - trim;
+      let line = clampLineToWords(clamped[index].line, keep);
+      if (wordCount(line) !== keep) {
+        line = clamped[index].line.trim().split(/\s+/).slice(0, keep).join(" ").replace(/[,;:]$/, "");
+        if (!/[.!?]["')\]]?$/.test(line)) line += ".";
+      }
+      clamped[index] = { ...clamped[index], line };
+      remaining -= trim;
+      changed++;
+    }
+  }
   return { scenes: clamped, before, after: maxTotalWords + remaining, changed };
 }
 
