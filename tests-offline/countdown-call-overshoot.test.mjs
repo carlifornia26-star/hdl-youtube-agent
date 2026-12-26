@@ -60,7 +60,7 @@ test("an overshoot is retried once with a stricter instruction, and a second ove
 
 test("every generation call logs its words per scene and its band", () => {
   assert.match(src, /words=\$\{callWords\} words_per_scene=\$\{perScene\}/);
-  assert.match(src, /band=\$\{callBand\.min\}-\$\{callBand\.max\} max_tokens_used=\$\{callMaxTokens\} overshoot=/);
+  assert.match(src, /band=\$\{callBand\.min\}-\$\{callBand\.max\} max_tokens_used=\$\{callMaxTokens\} ` \+\s*`summary_chars=/);
   // A truncated answer must be readable (main, 2026-12-26): size and edges, never the body.
   assert.match(src, /UNPARSEABLE /);
   assert.match(src, /raw_chars=\$\{raw\.length\}/);
