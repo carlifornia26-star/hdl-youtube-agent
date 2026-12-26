@@ -61,6 +61,17 @@ test("any residual global overage is left for the existing refusal, not taken fr
   assert.strictEqual(out.scenes[1], scenes[1]);
 });
 
+test("a rounding overage is trimmed to the ceiling instead of refusing the call", () => {
+  // Run 51953376711: 124 words against a 122 ceiling, every scene inside its role range, so the
+  // role-max pass had nothing to cut. Within 5% of the ceiling the longest scenes are trimmed toward
+  // their role MINIMUMS - never below - so a two-word overage does not cost the night.
+  const scenes = [sceneOf(45), sceneOf(40), sceneOf(39)];
+  const out = clampScenesToRoleMax(scenes, 122);
+  assert.ok(out.after <= 122, `trimmed to ${out.after}, expected at or under 122`);
+  assert.equal(out.scenes.length, 3, "no scene is dropped");
+  for (const sc of out.scenes) assert.ok(sc.line.trim().split(/\s+/).length >= 25, "no scene is trimmed below its role minimum");
+});
+
 test("a compliant script is left exactly as it was", () => {
   const scenes = Array.from({ length: 22 }, (_, i) => {
     const { min, max } = sceneRole(i, 22);
