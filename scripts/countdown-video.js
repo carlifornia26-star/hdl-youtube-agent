@@ -522,6 +522,18 @@ export function callUndershoot({ words, band, limit = COUNTDOWN_CALL_UNDERSHOOT_
   return { words, band, floor, under: words < floor };
 }
 
+// SCRIPT-ONLY WAS NEVER ACTUALLY SCRIPT-ONLY (main, 2026-12-26). The dispatch input is a choice whose
+// values are "true" and "false", the workflow passed it straight through, and this check compared it
+// to "1" - so every dry run that got past the script would have gone on to fetch clips, voice them
+// and render, which is the encode the slot gate exists to hold. Nothing showed it because no dry run
+// had reached this line: they all failed during the script calls. Run 51957088389 was cancelled on
+// the spot for it. Accept the forms a dispatch input can actually take, and fix the workflow to send
+// "1" as well, so either side alone is enough.
+export function scriptOnlyRequested(env = process.env) {
+  const raw = String(env?.SCRIPT_ONLY ?? "").trim().toLowerCase();
+  return raw === "1" || raw === "true" || raw === "yes" || raw === "on";
+}
+
 export function buildCountdownScriptPrompt({
   format,
   shows,
@@ -1633,7 +1645,7 @@ async function main() {
   // generation, not a render. It stops here and prints the three numbers the budget is sized on -
   // counted words, voiced scene count, projected master - so a prompt or band change can be checked
   // in minutes instead of a night.
-  if (process.env.SCRIPT_ONLY === "1") {
+  if (scriptOnlyRequested()) {
     await appendStepSummary(
       `SCRIPT_ONLY: words=${totalWords} scenes=${scenes.length} projected_master=${scriptSizing.projectedMasterSeconds.toFixed(1)}s ` +
         `floor_words=${scriptSizing.floorWords} voice=${rotationRun.voice}`
