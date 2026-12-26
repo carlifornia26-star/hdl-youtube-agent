@@ -79,3 +79,15 @@ test("every generation call logs its words per scene and its band", () => {
   assert.match(src, /raw_chars=\$\{raw\.length\}/);
   assert.match(src, /head=\$\{JSON\.stringify\(head\)\} tail=/);
 });
+
+// Run 51955724289 died three minutes in with "Cannot access 'shows' before initialization": the gate
+// bounds were computed from shows.length while the pool had not been drawn yet. The show count has to
+// exist before the first bounds call, and be refreshed once the list is real.
+test("the gate bounds read a show count that exists before the pool is drawn", () => {
+  const decl = src.indexOf("let gateShowCount = fit.entries;");
+  const firstCall = src.indexOf("let maxTotalWords = wordCeilingForGate();");
+  assert.ok(decl > 0, "gateShowCount is declared");
+  assert.ok(firstCall > decl, "the show count is declared before the first bounds call");
+  assert.match(src, /const \{ shows, genre \} = selectShows\([\s\S]{0,400}?gateShowCount = shows\.length;/);
+  assert.equal(src.includes("const gateScenes = () => countdownScenesForShows(shows.length);"), false);
+});
