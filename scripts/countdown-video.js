@@ -707,9 +707,25 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
   // tenth either way. The role table stays as the prompt's guidance for what a scene contains; it is
   // no longer the band floor. The 480s encoded gate and the total projection are untouched.
   const totalMinimums = perCallTarget(shows.length, true, true);
+  // THE INTRO AND THE OUTRO GET THEIR ROLE RANGE, NOT A SHARE OF THE BUDGET (main, 2026-12-26).
+  // A share of the 1,068-word budget put the intro's band at 30-37 words while the role table says an
+  // intro is 40-60, so the call was asked for less than its own role holds and its floor (27) was a
+  // number the role table does not recognise. Run 51957683518 passed all ten show calls and then died
+  // on the intro at 26 words against that floor - one word under a floor that should not have been
+  // there. Their role minima come out of the budget first and the shows split what is left, so the
+  // floor of every call is its role minimum, which is the rule main set.
+  const introOutroWords = COUNTDOWN_ROLE_WORDS.intro.min + COUNTDOWN_ROLE_WORDS.outro.min;
   const shareBand = (chunkShows, hasIntro, hasOutro) => {
-    const share = totalMinimums > 0 && (runtimeBudget?.targetWords || 0) > 0
-      ? (runtimeBudget.targetWords * perCallTarget(chunkShows, hasIntro, hasOutro)) / totalMinimums
+    if (chunkShows === 0 && hasIntro) {
+      return { min: COUNTDOWN_ROLE_WORDS.intro.min, max: COUNTDOWN_ROLE_WORDS.intro.max };
+    }
+    if (chunkShows === 0 && hasOutro) {
+      return { min: COUNTDOWN_ROLE_WORDS.outro.min, max: COUNTDOWN_ROLE_WORDS.outro.max };
+    }
+    const showPool = Math.max(0, (runtimeBudget?.targetWords || 0) - introOutroWords);
+    const showMinimums = Math.max(1, totalMinimums - introOutroWords);
+    const share = showPool > 0
+      ? (showPool * perCallTarget(chunkShows, false, false)) / showMinimums
       : perCallTarget(chunkShows, hasIntro, hasOutro);
     return { min: Math.round(share * 0.9), max: Math.round(share * 1.1) };
   };
