@@ -495,6 +495,7 @@ export function buildCountdownScriptPrompt({
   rankStart = shows.length,
   targetWords = 0,
   titleText = null,
+  bandOverride = null,
 }) {
   // Each show's verified summary is trimmed: TVMaze summaries run to a thousand characters and
   // ten of them pushed the request past the model's response timeout (two runs died on three
@@ -518,7 +519,7 @@ export function buildCountdownScriptPrompt({
   // to far more than the 1,300-word ceiling, so aiming at them is what made the clamp throw away 63
   // per cent of a script. Five per cent over the minimums is the room a scene needs to read naturally.
   const perShow = requiredScenesPerShow();
-  const band = countdownCallBand({ chunkShows: shows.length, includeIntro, includeOutro, targetWords });
+  const band = bandOverride || countdownCallBand({ chunkShows: shows.length, includeIntro, includeOutro, targetWords });
   // The share each scene gets, stated as ONE number (main, 2026-12-24). The prompt already carried a
   // total and a per-role range, and run 51454108112 still came back at 2,095 words over 26 scenes
   // against a 1,295-word budget - about 80 words a scene where the roles said 25-75. A range the
@@ -565,8 +566,8 @@ export function buildCountdownScriptPrompt({
 // scene rules that did not apply and one "1 intro" scene - and it answered with a hook line: 21, 43
 // and 20 words against bands of 51-54, 51-77 and 40-77. These builders carry only what a single
 // scene needs: the title, the angle, the names in rank order, one scene, its range, and the visual.
-function buildCountdownSingleScenePrompt({ kind, format, shows, genre, monthName, year, titleText = null, targetWords = 0 }) {
-  const band = countdownCallBand({
+function buildCountdownSingleScenePrompt({ kind, format, shows, genre, monthName, year, titleText = null, targetWords = 0, bandOverride = null }) {
+  const band = bandOverride || countdownCallBand({
     chunkShows: 0,
     includeIntro: kind === "intro",
     includeOutro: kind === "outro",
@@ -648,6 +649,20 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
     (hasIntro ? COUNTDOWN_ROLE_WORDS.intro.min : 0) +
     chunkShows * scenesPerShowMinimum(requiredScenesPerShow()) +
     (hasOutro ? COUNTDOWN_ROLE_WORDS.outro.min : 0);
+  // EACH CALL'S BAND IS ITS SHARE OF THE FITTED BUDGET (main, 2026-12-26). The band used to be the
+  // call's role minima, which assume 120 words a show; the writer produces 100-102 (runs 51949340920
+  // and 51950371460), and the plan's own budget is 100.9 a show. So the band demanded more than the
+  // budget asked for, and every show call failed a band it was meeting the plan for. The share is
+  // apportioned by role minima - which keeps the SHAPE the roles describe - and the tolerance is a
+  // tenth either way. The role table stays as the prompt's guidance for what a scene contains; it is
+  // no longer the band floor. The 480s encoded gate and the total projection are untouched.
+  const totalMinimums = perCallTarget(shows.length, true, true);
+  const shareBand = (chunkShows, hasIntro, hasOutro) => {
+    const share = totalMinimums > 0 && (runtimeBudget?.targetWords || 0) > 0
+      ? (runtimeBudget.targetWords * perCallTarget(chunkShows, hasIntro, hasOutro)) / totalMinimums
+      : perCallTarget(chunkShows, hasIntro, hasOutro);
+    return { min: Math.round(share * 0.9), max: Math.round(share * 1.1) };
+  };
   const showScenes = [];
   const introScenes = [];
   const outroScenes = [];
@@ -663,10 +678,11 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
     // list gave them a block of per-show scene rules that did not apply and a single "1 intro" scene,
     // and the model answered with a hook line: 21, 43 and 20 words against bands of 51-54, 51-77 and
     // 40-77 (runs 51934668658, 51941414316, 51942344031). The band was never the fault.
+    const callShareBand = shareBand(chunk.shows.length, includeIntro, includeOutro);
     let prompt = includeIntro
-      ? buildCountdownIntroPrompt({ format, shows, genre, monthName, year, titleText, targetWords: callTargetWords })
+      ? buildCountdownIntroPrompt({ format, shows, genre, monthName, year, titleText, targetWords: callTargetWords, bandOverride: callShareBand })
       : includeOutro
-        ? buildCountdownOutroPrompt({ format, shows, genre, monthName, year, titleText, targetWords: callTargetWords })
+        ? buildCountdownOutroPrompt({ format, shows, genre, monthName, year, titleText, targetWords: callTargetWords, bandOverride: callShareBand })
         : buildCountdownScriptPrompt({
       format,
       shows: chunk.shows,
@@ -678,14 +694,10 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
       rankStart: chunk.rankStart ?? shows.length,
       titleText,
       targetWords: callTargetWords,
+      bandOverride: callShareBand,
     });
-    // The same band the prompt was given, computed by the same function (main, 2026-12-24).
-    const callBand = countdownCallBand({
-      chunkShows: chunk.shows.length,
-      includeIntro,
-      includeOutro,
-      targetWords: callTargetWords,
-    });
+    // The same band the prompt was given (main, 2026-12-24): the call's share of the fitted budget.
+    const callBand = callShareBand;
     const sceneCount = (includeIntro ? 1 : 0) + chunk.shows.length * requiredScenesPerShow() + (includeOutro ? 1 : 0);
     const schema = {
       type: "object",
