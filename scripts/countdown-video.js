@@ -768,7 +768,8 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
         `Countdown script call ${index + 1}/${chunks.length} attempt ${attempt}: prompt_chars=${prompt.length} ` +
           `max_tokens=${COUNTDOWN_SCRIPT_CALL_MAX_TOKENS} scenes_requested=${sceneCount} ` +
           `scenes_returned=${parsed ? parsed.length : 0} words=${callWords} words_per_scene=${perScene} ` +
-          `band=${callBand.min}-${callBand.max} max_tokens_used=${callMaxTokens} overshoot=${overshoot ? overshoot.over : "n/a"} ` +
+          `band=${callBand.min}-${callBand.max} max_tokens_used=${callMaxTokens} ` +
+          `summary_chars=${chunk.shows[0] ? String(chunk.shows[0].summary || "").length : 0} overshoot=${overshoot ? overshoot.over : "n/a"} ` +
           `undershoot=${undershoot ? undershoot.under : "n/a"} elapsed_ms=${elapsedMs}` +
           (parseError ? ` parse_error=${JSON.stringify(parseError.message).slice(0, 120)}` : "")
       );
@@ -824,9 +825,21 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
           `undershot its band: ${callWords} words against a ${callBand.min}-${callBand.max} band (floor ${undershoot.floor})`
         );
         if (attempt === 1) {
+          // A thin answer is usually a thin INPUT (main, 2026-12-26): run 51951545147 passed seven show
+          // calls at 100-102 words and then returned 48 twice for #3 On Your Ground, which is what a
+          // show with a short verified summary looks like. So the retry hands the model the facts it
+          // already has and tells it to use them, rather than only telling it to write more.
+          const facts = chunk.shows[0]
+            ? ` The verified facts for #${chunk.rankStart} "${chunk.shows[0].name}": network ${chunk.shows[0].network || "unknown"}, ` +
+              `premiered ${chunk.shows[0].premiered || "unknown"}, TVMaze rating ${chunk.shows[0].rating ?? "unrated"}, ` +
+              `genres ${(chunk.shows[0].genres || []).join("/") || "n/a"}, status ${chunk.shows[0].status || "?"}.`
+            : "";
           prompt += `\n\nHARD LIMIT: your previous answer came back at ${callWords} words over ${sceneCount} scenes, about ${perScene} a scene, ` +
             `under the ${callBand.min}-word minimum for this call. Write at least ${callBand.min} words in total and at least ` +
-            `${Math.max(1, Math.round(callBand.min / sceneCount))} words in every scene. Add substance, not filler: more of what the show is about.`;
+            `${Math.max(1, Math.round(callBand.min / sceneCount))} words in every scene. Add substance, not filler: more of what the show is about.` +
+            facts +
+            ` Use every one of those facts in the why and detail scenes - the network, the premiere date, the rating, the status and the genre are all ` +
+            `things you already know and can say in your own words. A thin answer when the facts are on the page is a rejected answer.`;
         }
       }
       if (!parsed && attempt === 2) {
