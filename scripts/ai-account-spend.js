@@ -26,14 +26,16 @@ async function gql(query, variables, token) {
 
 async function introspect(token) {
   const data = await gql("{ __schema { types { name kind } } }", {}, token);
+  // AiInference only: the account schema carries 252 AI-ish types, nearly all AiGateway, and a list
+  // that wide buries the one dataset this needs. The first attempt printed exactly that and told us
+  // nothing about `sum { neurons }`, which the API rejected as an unknown field.
   const names = data.__schema.types
     .map((t) => t.name)
-    .filter((n) => /ai|inference|neuron/i.test(n))
+    .filter((n) => /AiInference/i.test(n))
     .sort();
-  console.log(`SCHEMA: ${names.length} matching type(s)`);
+  console.log(`SCHEMA: ${names.length} AiInference type(s)`);
   for (const n of names) console.log(`  ${n}`);
-  // Fields of the groups type, if it exists under the account prefix.
-  for (const candidate of names.filter((n) => /groups$/i.test(n))) {
+  for (const candidate of names.filter((n) => /(GroupsSum|GroupsDimensions|Groups)$/i.test(n))) {
     try {
       const t = await gql(`{ __type(name: "${candidate}") { fields { name } } }`, {}, token);
       console.log(`FIELDS ${candidate}: ${t.__type.fields.map((f) => f.name).join(", ")}`);
