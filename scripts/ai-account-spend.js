@@ -48,23 +48,39 @@ async function introspect(token) {
 async function spend(token, account) {
   const end = new Date();
   const start = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate()));
-  const query = `query($account: String!, $start: Time!, $end: Time!) {
+  const vars = { account, start: start.toISOString(), end: end.toISOString() };
+  const group = (dims) => `query($account: String!, $start: Time!, $end: Time!) {
     viewer { accounts(filter: { accountTag: $account }) {
-      aiInferenceAdaptiveGroups(limit: 100, filter: { datetime_geq: $start, datetime_leq: $end }, orderBy: [datetimeHour_ASC]) {
-        dimensions { datetimeHour }
-        sum { neurons }
+      aiInferenceAdaptiveGroups(limit: 200, filter: { datetime_geq: $start, datetime_leq: $end }, orderBy: [datetimeHour_ASC]) {
+        dimensions { ${dims} }
+        sum { totalNeurons }
         count
       }
     } }
   }`;
-  const data = await gql(query, { account, start: start.toISOString(), end: end.toISOString() }, token);
-  const groups = data?.viewer?.accounts?.[0]?.aiInferenceAdaptiveGroups || [];
+
+  // The field is sum.totalNeurons, not sum.neurons: the first attempt asked for `neurons` and the API
+  // answered "unknown field", which is why this file carries an introspect mode at all.
+  const hourly = (await gql(group("datetimeHour"), vars))?.viewer?.accounts?.[0]?.aiInferenceAdaptiveGroups || [];
   let total = 0;
-  for (const g of groups) {
-    const n = Number(g.sum?.neurons ?? 0);
+  for (const g of hourly) {
+    const n = Number(g.sum?.totalNeurons ?? 0);
     total += n;
     console.log(`SPEND ${g.dimensions?.datetimeHour} ${n.toFixed(1)} neurons (${g.count} request(s))`);
   }
+
+  // FAILURES ARE THE EXPENSIVE CASE (main, 2026-12-27): six vendor-daily-content runs and two
+  // countdown runs died between 05:31 and 06:53Z and spent about 800 neurons between them, none of
+  // which the old ledger recorded because it only counted the run that succeeded.
+  const byModel = (await gql(group("modelId"), vars))?.viewer?.accounts?.[0]?.aiInferenceAdaptiveGroups || [];
+  for (const g of byModel.sort((a, b) => Number(b.sum?.totalNeurons ?? 0) - Number(a.sum?.totalNeurons ?? 0))) {
+    console.log(`MODEL ${g.dimensions?.modelId} ${Number(g.sum?.totalNeurons ?? 0).toFixed(1)} neurons (${g.count} request(s))`);
+  }
+  const byError = (await gql(group("errorCode"), vars))?.viewer?.accounts?.[0]?.aiInferenceAdaptiveGroups || [];
+  for (const g of byError) {
+    console.log(`ERROR_CODE ${JSON.stringify(g.dimensions?.errorCode ?? null)} ${Number(g.sum?.totalNeurons ?? 0).toFixed(1)} neurons (${g.count} request(s))`);
+  }
+
   console.log(`SPEND_TOTAL_UTC_DAY ${total.toFixed(1)} neurons since ${start.toISOString()}`);
   return total;
 }
