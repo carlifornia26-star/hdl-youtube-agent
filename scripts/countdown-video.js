@@ -33,6 +33,7 @@ import {
   isWorkersQuotaExhausted,
   estimateRunNeurons,
   flushSpendWrites,
+  classifyQuota,
 } from "./cf-ai.js";
 import { fetchStockClip, fetchUnsplashPhoto, unsplashAttributionLine } from "./assets.js";
 import { synthesizeVoice, pickTodaysVoice } from "./voice.js";
@@ -2219,10 +2220,17 @@ if (process.argv[1] && process.argv[1].endsWith("countdown-video.js")) {
     // Reporting only - no pipeline behaviour changes, the run still fails with exit code 1.
     try {
       const msg = String(err?.message || err).split("\n")[0].slice(0, 300);
-      const quota = /4006|daily free allocation|neurons/i.test(String(err?.message || err));
-      const reason = quota
-        ? "Cloudflare Workers AI free daily allowance (10,000 neurons) is used up; resets 00:00 UTC. No video was uploaded."
-        : "The run failed before finishing. Check the step log for the full error.";
+      // 4006 AND 3036 ARE DIFFERENT FAILURES (main, 2026-12-27). One message used to cover both and it
+      // told the reader the allowance was spent and would reset at 00:00Z - false for 4006, which is
+      // Cloudflare's carry-over defect and outlives midnight by about a day. The other lane read that
+      // line this morning and planned around a reset that was not coming.
+      const quotaKind = classifyQuota(429, String(err?.message || err));
+      const reason =
+        quotaKind === "carry_over"
+          ? "Cloudflare's carry-over block (429/4006) is on the account. This is NOT the daily allocation and it does NOT reset at 00:00Z: it clears roughly 24 hours after the usage that caused it, and the hourly Workers AI probe dispatches the entry when it lifts. No video was uploaded."
+          : quotaKind === "daily"
+            ? "Cloudflare Workers AI daily allocation (3036) is spent; it resets at 00:00Z. Do not retry before then. No video was uploaded."
+            : "The run failed before finishing. Check the step log for the full error.";
       console.log(`::error title=Series Countdown failed::${reason} (${msg})`);
       if (process.env.GITHUB_STEP_SUMMARY) {
         await fs.appendFile(

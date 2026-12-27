@@ -40,16 +40,38 @@ function estimateCallNeurons(model, promptTokens, completionTokens) {
   const r = /70b/i.test(model) ? NEURONS_PER_M_TOKENS.llama70b : NEURONS_PER_M_TOKENS.llama8b;
   return ((promptTokens ?? 0) * r[0] + (completionTokens ?? 0) * r[1]) / 1e6;
 }
+// 4006 IS NOT THE DAILY LIMIT (main, 2026-12-27). The two used to share one message, and that message
+// said "daily allowance ... resets 00:00 UTC", which is true of 3036 and false of 4006: 4006 is
+// Cloudflare's carry-over defect, it refuses inference account-wide, it does not lift at midnight, and
+// it clears roughly 24 hours after the usage that caused it. Our own handler told the other lane to
+// plan around a midnight reset this morning and it did - a false model in a failure message becomes a
+// wrong decision at 03:00. So the kind is named here and every message is written from it.
+//   4006 -> carry_over: not the daily allocation, no midnight reset, the probe dispatches when it lifts
+//   3036 -> daily: the documented allocation, resets 00:00Z, do not retry before then
+//   any other 429 -> null: a plain error, and it stays red
+export function classifyQuota(status, text) {
+  const body = String(text ?? "");
+  if (body.includes("4006")) return "carry_over";
+  if (body.includes("3036")) return "daily";
+  if (status === 429 && /daily free allocation/i.test(body) && !body.includes("4006")) return "daily";
+  return null;
+}
 function isQuota4006(status, text) {
-  return status === 429 && (String(text).includes("4006") || String(text).includes("daily free allocation"));
+  return status === 429 && classifyQuota(status, text) !== null;
 }
 function markPoolExhausted(model, text) {
   if (POOL_EXHAUSTED_ERROR) return POOL_EXHAUSTED_ERROR;
   const spent = estimateRunNeurons();
-  const msg = `Workers AI pool exhausted (429/4006) on ${model}: this run had spent about ${spent} neurons from ${AI_CALL_AGGREGATE.calls} successful call(s) (estimated from logged tokens). Read the dashboard counter now for the account-wide figure. The daily allocation cannot be recovered by a retry or another model; it resets 00:00 UTC. Failing the run now. API said: ${String(text).slice(0, 160)}`;
+  const kind = classifyQuota(429, text) || "carry_over";
+  const why =
+    kind === "carry_over"
+      ? "This is Cloudflare's carry-over block (4006), NOT the daily allocation, and it does NOT reset at 00:00Z: it clears roughly 24 hours after the usage that caused it. The hourly Workers AI probe dispatches the countdown when it lifts."
+      : "The documented daily allocation (3036) is spent. It resets at 00:00Z; do not retry before then.";
+  const msg = `Workers AI refused (429/${kind === "carry_over" ? "4006" : "3036"}) on ${model}: this run had spent about ${spent} neurons from ${AI_CALL_AGGREGATE.calls} successful call(s) (estimated from logged tokens). ${why} Failing the run now. API said: ${String(text).slice(0, 160)}`;
   console.error(msg);
-  console.log(`::error title=Workers AI pool exhausted::${msg.slice(0, 400)}`);
+  console.log(`::error title=Workers AI ${kind === "carry_over" ? "carry-over block (4006)" : "daily allocation spent (3036)"}::${msg.slice(0, 400)}`);
   POOL_EXHAUSTED_ERROR = new WorkersAIError(msg, { retryable: false, quotaExhausted: true });
+  POOL_EXHAUSTED_ERROR.quotaKind = kind;
   return POOL_EXHAUSTED_ERROR;
 }
 export function resetPoolExhaustedForTests() { POOL_EXHAUSTED_ERROR = null; }
