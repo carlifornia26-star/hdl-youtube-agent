@@ -501,20 +501,18 @@ export const COUNTDOWN_SCRIPT_CHUNK_SHOWS = 3;
 // The word band for one generation call, in one place (main, 2026-12-24). The prompt states it and
 // the generation check enforces it; two copies of this arithmetic is exactly the seam that let the
 // sizing gate and the prompt disagree about the scene count.
-// THE CEILING IS GENEROUS AND THE FLOOR IS NOT (main, 2026-12-26). The two ends are not the same
-// kind of fault, so they do not get the same limit. A call that comes back UNDER its band is a show
-// that cannot fill its scenes - #3 On Your Ground wrote 48 words in run 51951545147 - and that must
-// not reach the video, because eight entries where the title promised ten is the defect this
-// countdown exists to fix. So the floor stays hard: retry with the show's own facts, then fail.
-// A call that comes back OVER its band is just a call that wrote more than its share: 137 words
-// against a 91-111 band in run 51953376711, where the repair clamped nothing and the run died over
-// something the total check already handles. Half again the band's upper value (about 165 for a show
-// call) is a runaway guard, not a quality gate: 48 still fails, 137 passes and meets the trim, and
-// 300 still fails as nonsense.
-export const COUNTDOWN_CALL_OVERSHOOT_LIMIT = 0.5;
-
-export function callOvershoot({ words, band, limit = COUNTDOWN_CALL_OVERSHOOT_LIMIT }) {
-  const ceiling = Math.round(band.max * (1 + limit));
+// THE BAND IS THE CEILING (main, 2026-12-27). Until today a call could come back at half again its
+// band's upper value and still be called inside spec: run 52069353030 returned 220, 231, 197 and 278
+// against a 92-112 band, the clamp trimmed every one of them to 168, and the script shipped at 1,361
+// words and 612.8s - 18 words and 7.2s inside the gate, with four of ten shows having missed their
+// band by half. A band a call can miss by 50% and pass is not a band.
+// So the ceiling is the band's own upper value. An overshoot is clamped to it, and a clamp that
+// cannot reach it is refused and retried exactly as an undershoot is. The alternative reading - that
+// 168 words is a better entry than 112 and the budget is wrong - is a product question, not a
+// multiplier: ten shows at 168 is 1,680 words, about 780s of master, over the 620s ceiling. If the
+// format wants that, the scene count or the ceiling changes openly, not by a factor nobody states.
+export function callOvershoot({ words, band }) {
+  const ceiling = band.max;
   return { words, band, ceiling, over: words > ceiling };
 }
 
@@ -865,7 +863,7 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
         if (scenesIntact && entriesIntact && inside) {
           console.log(
             `Countdown script call ${index + 1}/${chunks.length} attempt ${attempt}: repaired in place - ` +
-              `${callWords} words clamped to ${repairedWords} at role maxima, ${repaired.scenes.length} scenes kept, ` +
+              `${callWords} words clamped to ${repairedWords} at the band ceiling, ${repaired.scenes.length} scenes kept, ` +
               `${ranksPresent}/${chunk.shows.length} rank reveal(s) intact, ceiling ${overshoot.ceiling}, band floor ${callBand.min}.`
           );
           parsed = repaired.scenes;
