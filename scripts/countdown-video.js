@@ -515,7 +515,14 @@ export function callOvershoot({ words, band, limit = COUNTDOWN_CALL_OVERSHOOT_LI
 // words against a 1,152-word budget, then an expansion to 1,007, then a render and a refusal at
 // 451.6s. A call meaningfully under its band is the same kind of failed generation as one over, and
 // gets the same one-retry-then-fail treatment.
-export const COUNTDOWN_CALL_UNDERSHOOT_LIMIT = 0.1;
+// THE FLOOR IS 60% OF THE BAND'S LOWER VALUE (main, 2026-12-26), not a margin under it. Between the
+// floor and the band a call PASSES and logs a warning with its number, because a ten-entry video
+// where one entry is 55 words is a lesser version of the same disappointment this re-cut exists to
+// fix, and it should be visible in the run rather than discovered on screen. Under the floor the
+// call is a call that did not write a scene, and that still fails: letting it in because other calls
+// overshot would trade one silent failure for another. The numbers this produces: show 54 (band
+// 90-110), intro 24 (40-60), outro 18 (30-50). The total bounds and the encoded master stay hard.
+export const COUNTDOWN_CALL_UNDERSHOOT_LIMIT = 0.4;
 
 export function callUndershoot({ words, band, limit = COUNTDOWN_CALL_UNDERSHOOT_LIMIT }) {
   const floor = Math.round(band.min * (1 - limit));
@@ -551,7 +558,13 @@ export function buildCountdownScriptPrompt({
   // ten of them pushed the request past the model's response timeout (two runs died on three
   // consecutive 408s on 2026-12-12 and 2026-12-13). The facts the script needs are the name,
   // network, premiere, rating, genres, status and the gist of the summary.
-  const SUMMARY_CHARS = 240;
+  // THE WRITER GETS THE WHOLE VERIFIED SUMMARY (main, 2026-12-27). The prompt used to hand over the
+  // first 240 characters while research keeps 600. For most shows that is the setup and the hook; for
+  // #3 On Your Ground the opening 240 characters are pure backstory (a pitcher, a friend's death) and
+  // the plot turns - the lawyer, the agency, the first love, the rival - all sit past the cut, which
+  // is where that show's 69-word first draws come from. Nothing is invented by showing more: these
+  // are the verified facts the run already holds.
+  const SUMMARY_CHARS = 600;
   const showList = shows
     .map((s, i) => {
       const rank = rankStart - i;
@@ -907,6 +920,21 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
             ` Use every one of those facts in the why and detail scenes - the network, the premiere date, the rating, the status and the genre are all ` +
             `things you already know and can say in your own words. A thin answer when the facts are on the page is a rejected answer.`;
         }
+      }
+      if (parsed && callWords < callBand.min && !(undershoot && undershoot.under)) {
+        // Above the floor, below the band: kept, and said out loud (main, 2026-12-26). #3 On Your
+        // Ground writes 69 words on its first draw every time (runs 51957683518 and 51958919140) and
+        // 109 on the retry, so the entry is short sometimes and fine other times; a run should not die
+        // over that, and a reader should still see it.
+        const floorHere = Math.round(callBand.min * (1 - COUNTDOWN_CALL_UNDERSHOOT_LIMIT));
+        await appendStepSummary(
+          `- script call ${index + 1}/${chunks.length} (${chunk.label}): SHORT ENTRY - ${callWords} words against a ` +
+            `${callBand.min}-${callBand.max} band, above the ${floorHere}-word floor; kept.`
+        );
+        console.log(
+          `Countdown script call ${index + 1}/${chunks.length} attempt ${attempt}: short entry kept - ${callWords} words ` +
+            `against a ${callBand.min}-${callBand.max} band, floor ${floorHere}.`
+        );
       }
       if (!parsed && attempt === 2) {
         await appendStepSummary(
