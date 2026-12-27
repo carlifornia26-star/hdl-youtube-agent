@@ -462,6 +462,9 @@ jobs:
         env:
           CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          # Per-call spend lands here as each AI call completes, so a run that dies mid-way leaves
+          # complete books (main, 2026-12-27). The end-of-run total used to be the only write.
+          AI_SPEND_LEDGER: automation-health/video-neuron-usage.json
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
 
