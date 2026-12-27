@@ -61,6 +61,19 @@ async function spend(token, account) {
 
   // The field is sum.totalNeurons, not sum.neurons: the first attempt asked for `neurons` and the API
   // answered "unknown field", which is why this file carries an introspect mode at all.
+  // WHY THIS FIRST CALL EXISTS (main, 2026-12-27): the dataset query answered "Authentication failed
+  // (status: 400)" with code 9106 while the schema query with the same token succeeded. Those are two
+  // different questions - schema introspection is open to any token, an analytics dataset needs
+  // Account Analytics:Read - so the run says which one it is instead of guessing at the query shape.
+  try {
+    const who = await gql(`query($account: String!) { viewer { accounts(filter: { accountTag: $account }) { accountTag } } }`, { account }, token);
+    console.log(`ACCOUNT_READ ok: ${JSON.stringify(who?.viewer?.accounts?.[0] ?? null)}`);
+  } catch (e) {
+    console.log(`ACCOUNT_READ failed: ${e.message}`);
+    console.log("::error title=The token cannot read account analytics::CF_API_TOKEN can introspect the schema but not read the AI inference dataset. Reading the account's own spend needs Account Analytics:Read on this token; the ledger cannot substitute for it.");
+    return 0;
+  }
+
   const hourly = (await gql(group("datetimeHour"), vars))?.viewer?.accounts?.[0]?.aiInferenceAdaptiveGroups || [];
   let total = 0;
   for (const g of hourly) {
