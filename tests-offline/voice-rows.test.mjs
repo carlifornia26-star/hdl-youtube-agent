@@ -92,16 +92,14 @@ test("a voice with no one-call row derives nothing and keeps its stored rate", (
   assert.equal(effectiveVoiceWps("af_nicole", 46, 1200), null);
 });
 
-// The countdown must derive a voice with no stored row, keep a stored row exactly as measured, and
-// carry one rate into the budget and the projection (main, 2026-12-25).
-test("the countdown derives an unmeasured voice and never overrides a stored row", () => {
+// The countdown no longer derives an unmeasured voice (main, 2026-12-27): the entry-count derivation
+// it fed is gone, and a voice with no fitted encode is refused outright before research or any AI
+// call. The stored row still wins outright - nothing derives over a measurement.
+test("the countdown refuses a voice with no fitted encode instead of deriving one", () => {
   const countdown = readFileSync(new URL("../scripts/countdown-video.js", import.meta.url), "utf8");
-  assert.match(countdown, /!runtimeBudget\.measured && fit\.entries/);
-  assert.match(countdown, /effectiveVoiceWps\(rotationRun\.voice, fit\.scenes, fit\.speechWords\)/);
-  assert.match(countdown, /overheadSeconds: 0/);
+  assert.match(countdown, /No fitted encode for narrator/);
+  assert.equal(countdown.includes("effectiveVoiceWps(rotationRun.voice"), false);
   assert.match(countdown, /let runtimeBudget = masterWordBudget/);
-  assert.match(countdown, /wordsPerSecond: derived\.wps/);
-  assert.match(countdown, /NOT yet cross-checked against a production run/);
 });
 
 test("a derived voice projects at the budget target rather than under the floor", () => {

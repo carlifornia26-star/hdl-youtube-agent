@@ -1,63 +1,55 @@
-// The shape the pipeline actually produces is ten shows, 32 scenes, a 1,068-word planning target and
-// a 499.7s projection - and these tests assert THAT, on the real path, rather than a derivation that
-// models it differently (main, 2026-12-27: a test that models production differently passes and
-// teaches the next reader the wrong shape).
-//
-// deriveEntryCount still exists for the case it was written for: a voice with no measured encode has
-// to be refused rather than sized from a guess. It is tested for that, with its parameters stated,
-// not as the source of the format's entry count - production fixes that at COUNTDOWN_SHOWS and
-// derives the words from the fitted model at the format's own scene count.
+// The format is ten shows at three scenes each, and the budget derives the words from the seconds and
+// the fitted voice. There is no entry-count derivation any more (main, 2026-12-27): it existed to
+// answer "how many shows fit", and with the budget deriving the words any scene count fits any
+// budget by construction. What is left to guard is quality, and that is the 80-word show band.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   COUNTDOWN_SHOWS,
-  COUNTDOWN_ROLE_WORDS,
   COUNTDOWN_CEILING_SECONDS,
+  COUNTDOWN_MIN_SHOW_BAND_WORDS,
+  countdownBudgetModel,
   countdownScenesForShows,
-  countdownWordBand,
-  deriveEntryCount,
   requiredScenesPerShow,
-  scenesPerShowMinimum,
+  showBandGuard,
 } from "../scripts/countdown-video.js";
-import { MASTER_BUDGET_SECONDS, MASTER_TARGET_SECONDS, fittedVoiceFor, masterSecondsForWords, wordsForMasterSeconds } from "../scripts/runtime-budget.js";
+import { MASTER_BUDGET_SECONDS, MASTER_TARGET_SECONDS, fittedVoiceFor } from "../scripts/runtime-budget.js";
 
+const src = readFileSync(new URL("../scripts/countdown-video.js", import.meta.url), "utf8");
 const fit = fittedVoiceFor("af_heart");
 
-test("ten shows at three scenes each is 32 scenes and a 1,068-word planning target", () => {
+test("ten shows at three scenes each is 32 scenes and a 1,068-word budget", () => {
   assert.equal(COUNTDOWN_SHOWS, 10);
   assert.equal(requiredScenesPerShow(), 3);
-  const scenes = countdownScenesForShows(COUNTDOWN_SHOWS);
-  assert.equal(scenes, 32);
-  // The planning target is the 500s budget; 480 is the floor the gate refuses below.
-  const words = wordsForMasterSeconds(MASTER_BUDGET_SECONDS, scenes, fit);
-  assert.equal(words, 1068);
-  // The projection of that budget is inside the 480-620 gate, which is the only length test.
-  const projected = masterSecondsForWords(words, scenes, fit);
-  assert.ok(projected > 480 && projected < COUNTDOWN_CEILING_SECONDS, `projected ${projected.toFixed(1)}s`);
-  assert.equal(projected.toFixed(1), "499.7");
+  assert.equal(countdownScenesForShows(COUNTDOWN_SHOWS), 32);
+  const model = countdownBudgetModel();
+  assert.equal(model.words, 1068);
+  assert.equal(model.projectedSeconds.toFixed(1), "499.7");
+  assert.deepEqual(model.gate, { minWords: 1016, maxWords: 1379 });
+  // The gate is measured on the projection at this scene count, not on a rate times a total.
+  assert.equal(model.gate.maxWords, Math.floor((COUNTDOWN_CEILING_SECONDS - 32 * fit.countdownHoldSeconds) * fit.wps));
 });
 
-test("a script written at its role minimums still projects inside the 620s ceiling", () => {
-  const scenes = countdownScenesForShows(COUNTDOWN_SHOWS);
-  const band = countdownWordBand(COUNTDOWN_SHOWS);
-  const minimums = COUNTDOWN_ROLE_WORDS.intro.min + COUNTDOWN_SHOWS * scenesPerShowMinimum() + COUNTDOWN_ROLE_WORDS.outro.min;
-  assert.equal(band.min, minimums);
-  assert.equal(minimums, 1235);
-  const projected = masterSecondsForWords(minimums, scenes, fit);
-  assert.ok(projected > 480, `minimums project ${projected.toFixed(1)}s, above the 480s floor`);
-  assert.ok(projected <= COUNTDOWN_CEILING_SECONDS, `minimums project ${projected.toFixed(1)}s, inside the 620s ceiling`);
+test("af_heart carries the format and a slower voice does not", () => {
+  const ok = showBandGuard(countdownBudgetModel());
+  assert.equal(ok.ok, true);
+  assert.deepEqual(ok.showBand, { min: 92, max: 112 });
+  assert.ok(ok.showBand.min >= COUNTDOWN_MIN_SHOW_BAND_WORDS);
+  // A slower voice shrinks the budget, the shows shrink with it, and the guard refuses it by name.
+  const slow = showBandGuard(countdownBudgetModel({ fit: { wps: 1.9, countdownHoldSeconds: fit.countdownHoldSeconds } }));
+  assert.equal(slow.ok, false);
+  assert.ok(slow.shortfall > 0, `shortfall ${slow.shortfall}`);
+  assert.match(src, /cannot carry the format/);
+  assert.match(src, /words short of the/);
 });
 
-test("the derivation refuses a voice that cannot carry the format", () => {
-  // Its job now: say no to a voice with no fitted encode rather than size a script from a guess.
-  const impossible = deriveEntryCount({ wordsPerSecond: 0.2, budgetSeconds: MASTER_BUDGET_SECONDS });
-  assert.equal(impossible.entries, 0);
-  assert.equal(impossible.fitted, false);
-  // With af_heart's fitted numbers passed in it still answers - it is a feasibility check, not the
-  // format's source of truth.
-  const fitted = deriveEntryCount({ wordsPerSecond: fit.wps, overheadSeconds: fit.countdownHoldSeconds, budgetSeconds: MASTER_BUDGET_SECONDS });
-  assert.equal(fitted.entries, 10, "af_heart carries the ten-show format: its minima project 564s inside the 620s ceiling");
-  assert.ok(fitted.projectedSeconds <= COUNTDOWN_CEILING_SECONDS);
-  const slow = deriveEntryCount({ wordsPerSecond: 1.67, overheadSeconds: fit.countdownHoldSeconds });
-  assert.ok(slow.entries > 0 && slow.entries < 10, `a slow voice carries fewer entries, got ${slow.entries}`);
+test("the role table is gone and nothing sums it into a second budget", () => {
+  assert.equal(src.includes("COUNTDOWN_ROLE_WORDS"), false);
+  assert.equal(src.includes("countdownWordBand"), false);
+  assert.equal(src.includes("countdownCallBand"), false);
+  assert.equal(src.includes("deriveEntryCount"), false);
+  assert.equal(src.includes("scenesPerShowMinimum"), false);
+  assert.equal(MASTER_BUDGET_SECONDS, 500);
+  assert.equal(MASTER_TARGET_SECONDS, 480);
 });

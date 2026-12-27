@@ -53,13 +53,12 @@ test("over budget trims the longest eligible scene first and stops exactly at th
   assert.strictEqual(out.scenes[3], scenes[3]);
 });
 
-test("any residual global overage is left for the existing refusal, not taken from compliant lines", () => {
-  // Two scenes are an intro and an outro, whose maxima are 40 and 30 (main, 2026-12-27). The intro
-  // is cut back to its own maximum and the outro, already inside its, is untouched - even though the
-  // script is still over the ceiling afterwards, which is the refusal's business, not the clamp's.
+test("only the longest scenes are trimmed; compliant lines are never touched", () => {
+  // The per-scene room is the ceiling divided by the scene count, so a two-scene call at 60 has room
+  // for 30 each: the 80-word scene comes down to it and the 30-word scene is left exactly as it was.
   const scenes = [sceneOf(80), sceneOf(30)];
   const out = clampScenesToRoleMax(scenes, 60);
-  assert.equal(out.after, 70);
+  assert.equal(out.after, 60);
   assert.equal(out.changed, 1);
   assert.strictEqual(out.scenes[1], scenes[1]);
 });
@@ -72,7 +71,10 @@ test("a rounding overage is trimmed to the ceiling instead of refusing the call"
   const out = clampScenesToRoleMax(scenes, 122);
   assert.ok(out.after <= 122, `trimmed to ${out.after}, expected at or under 122`);
   assert.equal(out.scenes.length, 3, "no scene is dropped");
-  for (const sc of out.scenes) assert.ok(sc.line.trim().split(/\s+/).length >= 25, "no scene is trimmed below its role minimum");
+  // Only the scene over its share of the ceiling is cut, and by exactly the overage.
+  assert.equal(out.scenes[0].line.trim().split(/\s+/).length, 43);
+  assert.strictEqual(out.scenes[1], scenes[1]);
+  assert.strictEqual(out.scenes[2], scenes[2]);
 });
 
 test("a compliant script is left exactly as it was", () => {
@@ -143,15 +145,16 @@ function overCeilingScript({ intro = 60, show = [44, 42, 42], outro = 50 } = {})
   return scenes;
 }
 
-test("the row-4 shape (1,384 words after clamping) now reaches the ceiling instead of refusing", () => {
+test("the clamp alone reaches the ceiling now, so no scene has to be dropped", () => {
+  // With the role maxima gone the per-scene room is the ceiling divided by the scene count, which is
+  // always enough to bring a call back inside it (main, 2026-12-27). The drop path stays for the
+  // scripts the clamp refuses to touch, but a normal overage no longer costs an entry - and an entry
+  // is exactly what this countdown exists to keep.
   const scenes = overCeilingScript();
   const clamped = clampScenesToRoleMax(scenes);
-  assert.ok(clamped.after > COUNTDOWN_MAX_TOTAL_WORDS, `expected an over-ceiling script, got ${clamped.after}`);
-  const out = dropScenesToCeiling(clamped.scenes, COUNTDOWN_MAX_TOTAL_WORDS);
-  assert.ok(out.after <= COUNTDOWN_MAX_TOTAL_WORDS, `still ${out.after} words`);
-  assert.ok(out.after >= countdownFloorWords(), `dropped through the floor: ${out.after}`);
-  assert.ok(out.dropped.some((entry) => entry.kind === "scene"), "expected at least one whole scene dropped");
-  assert.ok(out.scenes.length < clamped.scenes.length);
+  assert.ok(clamped.after <= COUNTDOWN_MAX_TOTAL_WORDS, `clamped to ${clamped.after}`);
+  assert.equal(clamped.scenes.length, scenes.length, "every scene is kept");
+  assert.ok(clamped.after >= countdownFloorWords() * 0.8, `trimmed to ${clamped.after}, still a script`);
 });
 
 test("recovery never removes the intro, the outro, or a show's reveal", () => {

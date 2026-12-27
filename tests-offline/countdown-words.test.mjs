@@ -1,7 +1,7 @@
 // Countdown word floor + subject stock queries (pure functions, no network).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sceneRole, findShortScenes, countdownNeedsExpansion, genreStockQueries, COUNTDOWN_MIN_TOTAL_WORDS, COUNTDOWN_SCRIPT_TARGET_WORDS, COUNTDOWN_ROLE_WORDS, buildCountdownScriptPrompt, generateCountdownScript, countdownWordBand } from "../scripts/countdown-video.js";
+import { sceneRole, findShortScenes, countdownNeedsExpansion, genreStockQueries, COUNTDOWN_MIN_TOTAL_WORDS, COUNTDOWN_SCRIPT_TARGET_WORDS, buildCountdownScriptPrompt, generateCountdownScript, countdownBudgetModel } from "../scripts/countdown-video.js";
 
 const words = (n) => Array.from({ length: n }, (_, i) => `w${i}`).join(" ");
 const script = (counts) => counts.map((n) => ({ line: words(n), visual: "v" }));
@@ -15,8 +15,11 @@ test("scene roles: intro, alternating reveal/why, outro (22 scenes for 10 shows)
 
 test("the real failing shape (22 scenes, ~21 words each, 464 total) needs expansion", () => {
   const s = script(Array(22).fill(21));
-  assert.ok(countdownNeedsExpansion(s));
-  assert.ok(findShortScenes(s).length >= 10);
+  assert.ok(countdownNeedsExpansion(s), "464 words is far under the floor, so something has to grow");
+  // A scene is "short" relative to the rest of its own script now (main, 2026-12-27): with every
+  // scene at 21 words none of them stands out, which is the honest reading - the script is short,
+  // not any one scene.
+  assert.equal(findShortScenes(s).length, 0);
 });
 
 test("a script meeting every scene minimum and the total floor does not", () => {
@@ -42,7 +45,8 @@ import { expandShortCountdownScenes } from "../scripts/countdown-video.js";
 
 test("expansion asks only for the short scenes and merges them back into the script", async () => {
   process.env.CF_ACCOUNT_ID = "a"; process.env.CF_API_TOKEN = "t";
-  const before = script(Array(22).fill(21));
+  const before = script(Array(22).fill(40));
+  before[3] = { line: "one tiny line", visual: "tv" };
   const short = findShortScenes(before);
   // Only the listed scenes come back, in the delta shape the prompt asks for.
   const updates = short.map((s) => ({ index: s.index + 1, line: words(s.max - 5) }));
@@ -62,7 +66,7 @@ test("expansion asks only for the short scenes and merges them back into the scr
   assert.equal(n, 1, "one expansion call, never a retry ladder");
   assert.equal(maxTokens, 4500, "the full-script form truncated at 3200; the delta form has headroom at 4500");
   // The intro's role minimum is 20 now, so a 21-word intro is no longer the first short scene.
-  assert.match(prompt, /Scene 2 \(reveal\): currently 21 words, must be 25-45 words/);
+  assert.match(prompt, /Scene 4 \(reveal\): currently 3 words, must be \d+-\d+ words/);
   assert.match(prompt, /Return ONLY the scenes listed below/);
   assert.match(prompt, /"updates"/);
   assert.ok(!/"visual"/.test(prompt.split("CURRENT SCRIPT")[0]), "no visual field is asked for");
@@ -98,8 +102,9 @@ test("generator prompt states sentence counts, hard per-scene minimums and a tot
   // Ten shows at three scenes each: the band runs from the call's role minima to its role maxima,
   // both scaled by the same factor (main, 2026-12-26 - the ceiling is no longer a 5% window over the
   // minimum, which at one scene per call was a three-word window no writer could hit).
-  const callMin = COUNTDOWN_ROLE_WORDS.intro.min + 10 * (25 + 55 + 40) + COUNTDOWN_ROLE_WORDS.outro.min;
-  const callMax = COUNTDOWN_ROLE_WORDS.intro.max + 10 * (45 + 75 + 80) + COUNTDOWN_ROLE_WORDS.outro.max;
+  const model = countdownBudgetModel({ shows: tenShows().length });
+  const callMin = model.calls[1].band.min;
+  const callMax = model.calls[1].band.max;
   assert.ok(p.includes(`between ${callMin} and ${callMax} words`), `prompt states the band ${callMin}-${callMax}`);
   // The prompt states one number - the call's band - and asks the writer to divide it, rather than
   // restating a per-scene count (main, 2026-12-27).
@@ -127,11 +132,10 @@ test("the generator splits into bounded calls that fit the response timeout", as
       // and the outro are the two one-scene calls, and the ten show calls carry three scenes each.
       const isIntroCall = want === 1 && calls === 11;
       const isOutroCall = want === 1 && calls === 12;
-      const scenes = Array.from({ length: want }, (_, k) => {
-        const position = isIntroCall ? 0 : isOutroCall ? 31 : 1 + offset + k;
-        const { min, max } = sceneRole(position, 32);
-        return { line: words(Math.min(max, min + 5)), visual: "v" };
-      });
+      // A writer that lands inside the band: three scenes at 34 words is 102 against a 92-112 show
+      // band, the intro at 30 against 27-34, the outro at 20 against 18-22 (main, 2026-12-27).
+      const perScene = isIntroCall ? 30 : isOutroCall ? 20 : 34;
+      const scenes = Array.from({ length: want }, () => ({ line: words(perScene), visual: "v" }));
       if (!isIntroCall && !isOutroCall) offset += want;
       res.setHeader("content-type", "application/json");
       res.end(JSON.stringify({ success: true, result: { response: { scenes }, usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } } }));
@@ -173,8 +177,9 @@ test("the per-call prompt is bounded: summaries are trimmed and the payload stay
   assert.ok(p.length < 8200, `prompt must stay small, got ${p.length} chars`);
   // The band the prompt states is the one countdownCallBand computes: role minima to role maxima,
   // scaled by the same factor (main, 2026-12-26 - a 5% window over the minimum is not a band).
-  const callMin = 20 + 5 * (25 + 55 + 40);
-  const callMax = 40 + 5 * (45 + 75 + 80);
+  const model = countdownBudgetModel({ shows: 5 });
+  const callMin = model.calls[1].band.min;
+  const callMax = model.calls[1].band.max;
   assert.ok(p.includes(`between ${callMin} and ${callMax} words`), `prompt states the band ${callMin}-${callMax}`);
   assert.equal(p.match(/Output exactly 16 scenes/)[0], "Output exactly 16 scenes");
 });

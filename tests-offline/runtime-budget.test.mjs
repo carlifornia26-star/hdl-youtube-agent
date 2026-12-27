@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { MASTER_TARGET_SECONDS, masterWordBudget, checkUsableWordBudget } from "../scripts/runtime-budget.js";
-import { buildCountdownScriptPrompt } from "../scripts/countdown-video.js";
+import { countdownBudgetModel, buildCountdownScriptPrompt } from "../scripts/countdown-video.js";
 
 test("the 480s floor stays, the budget sizes to 500s from each voice's measured rate", () => {
   assert.equal(MASTER_TARGET_SECONDS, 480);
@@ -35,11 +35,10 @@ test("countdown chunk asks for its share of the usable-word budget without addin
   const prompt = buildCountdownScriptPrompt({ format: {title: () => "Test", brief: "Test"}, shows,
     includeIntro: true, includeOutro: false, targetWords: 450 });
   assert.match(prompt, /Output exactly 10 scenes/);
-  // The floor is the call's role minimum and the ceiling is its role maxima scaled by the budget
-  // factor (main, 2026-12-26), both read from the role table so a role change moves them together
-  // (main, 2026-12-27): intro 20-40, three shows at 120-200 each, so 380 words of minimums and 640
-  // of maxima, and a 450-word target scales the maxima to 758.
-  assert.match(prompt, /between 380 and 758 words/);
+  // The band is the model's share for this call (main, 2026-12-27): three shows of a ten-show format
+  // get their share of the budget, +/-10%.
+  const model = countdownBudgetModel({ shows: 3 });
+  assert.match(prompt, new RegExp(`between ${model.calls[1].band.min} and ${model.calls[1].band.max} words`));
 });
 
 test("both entries check usable words after repair and before the first scene is built", () => {

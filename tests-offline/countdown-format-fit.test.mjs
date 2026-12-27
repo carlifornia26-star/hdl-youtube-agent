@@ -1,42 +1,41 @@
-// The countdown format and the voice have to agree in one unit (main, 2026-12-22). A fixed ten-show
-// countdown has per-role minimums summing to 1,270 words; a slow voice turns the 500s budget into a
-// word ceiling below that. Both were true at once on run 50930706040, which is why a 13.5-minute
-// master passed every gate. The run must refuse that combination instead of building it.
+// Can this voice carry the format (main, 2026-12-22, reshaped 2026-12-27)? It used to be a
+// feasibility question - the format's role minimums against the words a voice could speak in 500s -
+// but with the budget deriving the words any scene count fits any budget by construction. What is
+// left is quality: a slower voice shrinks the budget, the shows shrink with it, and below an 80-word
+// show band an entry stops being an entry. The run refuses that voice instead of building it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { masterWordBudget } from "../scripts/runtime-budget.js";
-import { formatFitsVoice, COUNTDOWN_SHOWS } from "../scripts/countdown-video.js";
+import {
+  COUNTDOWN_MIN_SHOW_BAND_WORDS,
+  countdownBudgetModel,
+  showBandGuard,
+} from "../scripts/countdown-video.js";
+import { fittedVoiceFor } from "../scripts/runtime-budget.js";
 
 const SRC = readFileSync(new URL("../scripts/countdown-video.js", import.meta.url), "utf8");
+const afHeart = fittedVoiceFor("af_heart");
 
-test("a slow measured voice cannot fit the fixed ten-show format, and says so with numbers", () => {
-  const runtimeBudget = masterWordBudget("af_nicole"); // 1.67 words/s, measured on run 50930706040
-  const ceiling = Math.ceil(runtimeBudget.targetWords * 1.025);
-  const fit = formatFitsVoice({ runtimeBudget, maxTotalWords: ceiling });
-  assert.equal(fit.fits, false);
-  assert.equal(fit.showsCount, COUNTDOWN_SHOWS);
-  assert.ok(fit.minWords > fit.ceilingWords, `${fit.minWords} format minimum must exceed the ${fit.ceilingWords}-word ceiling`);
-  assert.ok(fit.floorSeconds > 500, "at that rate the format minimum alone runs well past the seconds budget");
+test("af_heart carries the format and its show band clears the 80-word floor", () => {
+  const guard = showBandGuard(countdownBudgetModel());
+  assert.equal(guard.ok, true);
+  assert.deepEqual(guard.showBand, { min: 92, max: 112 });
+  assert.ok(guard.showBand.min >= COUNTDOWN_MIN_SHOW_BAND_WORDS);
 });
 
-test("a fast measured voice fits, so the guard is about the voice and not a blanket refusal", () => {
-  const runtimeBudget = masterWordBudget("af_heart"); // 2.59 words/s, measured on teaser 50252179769
-  const ceiling = Math.ceil(runtimeBudget.targetWords * 1.025);
-  const fit = formatFitsVoice({ runtimeBudget, maxTotalWords: ceiling });
-  assert.equal(fit.fits, true);
-  assert.ok(fit.minWords <= fit.ceilingWords);
+test("a slower voice is refused by name and by how much it falls short", () => {
+  // af_nicole's measured 1.67 words/s, from run 50930706040.
+  const slow = showBandGuard(countdownBudgetModel({ fit: { wps: 1.67, countdownHoldSeconds: afHeart.countdownHoldSeconds } }));
+  assert.equal(slow.ok, false);
+  assert.ok(slow.showBand.min < COUNTDOWN_MIN_SHOW_BAND_WORDS);
+  assert.equal(slow.shortfall, COUNTDOWN_MIN_SHOW_BAND_WORDS - slow.showBand.min);
+  // The refusal in main() names the narrator, the band and the shortfall before any AI call.
+  assert.match(SRC, /cannot carry the format/);
+  assert.match(SRC, /words short of the ` \+\n        `\$\{guard\.minimum\}-word floor/);
 });
 
-test("the refusal runs before research, clips and every AI call", () => {
-  // The fixed ten-show guard is gone (main, 2026-12-24): the entry count is derived instead, and a
-  // voice that cannot carry ten shows can still carry fewer. What must stay is that the decision
-  // happens before research, clips or any AI call.
-  const guard = SRC.indexOf("deriveEntryCount({ wordsPerSecond: runtimeBudget.wordsPerSecond, budgetSeconds: runtimeBudget.targetSeconds })");
-  assert.ok(guard > 0, "the entry-count derivation must be called in the run");
-  for (const later of ["await researchSeries(", "await generateCountdownScript(", "await fetchStockClip("]) {
-    const at = SRC.indexOf(later);
-    assert.ok(at > guard, `${later} must come after the format/voice guard`);
-  }
-  assert.match(SRC, /throw new Error\([\s\S]{0,400}this voice cannot carry the format/, "an unfit voice throws rather than warns");
+test("a faster voice keeps the band above the floor, so the guard is about the voice", () => {
+  const fast = showBandGuard(countdownBudgetModel({ fit: { wps: 3.2, countdownHoldSeconds: afHeart.countdownHoldSeconds } }));
+  assert.equal(fast.ok, true);
+  assert.ok(fast.showBand.min > 92);
 });

@@ -8,7 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  countdownCallBand,
+  countdownBudgetModel,
   callOvershoot,
   callUndershoot,
   COUNTDOWN_CALL_UNDERSHOOT_LIMIT,
@@ -44,7 +44,7 @@ test("the floor is a small margin under the stated minimum, not a second budget"
 });
 
 test("a call at its minimum passes and a call at its maximum passes", () => {
-  const band = countdownCallBand({ chunkShows: 3, includeIntro: true, includeOutro: false, targetWords: 400 });
+  const band = countdownBudgetModel().calls[1].band;
   assert.equal(callUndershoot({ words: band.min, band }).under, false);
   assert.equal(callUndershoot({ words: band.max, band }).under, false);
   assert.equal(callUndershoot({ words: band.max, band }).over, undefined);

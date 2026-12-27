@@ -6,16 +6,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   COUNTDOWN_MAX_TOTAL_WORDS,
-  COUNTDOWN_ROLE_WORDS,
   COUNTDOWN_SHOWS,
   COUNTDOWN_SHOW_SCENE_ROLES,
   NARRATION_WORDS_PER_SECOND,
   buildCountdownScriptPrompt,
-  countdownFloorReachable,
+  countdownBudgetModel,
   countdownFloorWords,
-  countdownMinWordsForScenes,
   countdownScenesForShows,
-  countdownWordBand,
   requiredScenesPerShow,
   sceneRole,
 } from "../scripts/countdown-video.js";
@@ -40,49 +37,36 @@ test("the floor turns into words at the measured narration rate", () => {
   assert.equal(countdownFloorWords(480), 1268);
 });
 
-test("scenes per show is the derived number: three at today's floor", () => {
-  assert.equal(requiredScenesPerShow(480), 3);
+test("three scenes a show is the shape, not a derivation", () => {
+  assert.equal(requiredScenesPerShow(), 3);
   assert.equal(countdownScenesForShows(10, 3), 32);
 });
 
-test("a script written entirely at its minimums clears the floor and fits under the ceiling", () => {
-  const band = countdownWordBand(10, requiredScenesPerShow(480));
-  assert.equal(band.min, 1235);
-  // Measured on the projection, not on 480 x the rate (main, 2026-12-27): at 32 scenes the master
-  // spends 87s in scene transitions, so the naive floor asks for 1,268 words where the fitted model
-  // needs 1,016. A script written entirely at its minimums is 564s of master, which clears 480.
-  assert.ok(countdownFloorReachable(480), `minimums ${band.min} reach the 480s floor on the projection`);
-  assert.ok(band.min <= COUNTDOWN_MAX_TOTAL_WORDS, `minimums ${band.min} fit inside the ${COUNTDOWN_MAX_TOTAL_WORDS} ceiling`);
+test("the model's budget clears the 480s floor and sits inside the 620s ceiling", () => {
+  const model = countdownBudgetModel();
+  assert.equal(model.words, 1068);
+  assert.equal(model.projectedSeconds.toFixed(1), "499.7");
+  assert.ok(model.projectedSeconds > 480 && model.projectedSeconds < 620);
+  assert.ok(model.words <= COUNTDOWN_MAX_TOTAL_WORDS, `${model.words} fits inside the ${COUNTDOWN_MAX_TOTAL_WORDS} ceiling`);
+  // A scene count cannot be derived from a budget that is derived from the scene count; the shape is
+  // fixed and the guard asks whether the voice can carry it.
+  assert.deepEqual(countdownScenesForShows(10, requiredScenesPerShow()), model.scenes);
 });
 
-test("the derivation moves with the floor instead of needing a second edit", () => {
-  const short = requiredScenesPerShow(300);
-  const standard = requiredScenesPerShow(480);
-  assert.ok(short < standard, `${short} < ${standard}`);
-  for (const floor of [240, 300, 360, 480]) {
-    const k = requiredScenesPerShow(floor);
-    const band = countdownWordBand(COUNTDOWN_SHOWS, k);
-    assert.ok(band.min >= floor * NARRATION_WORDS_PER_SECOND * 0.8, `floor ${floor} reached by ${k} scenes per show (${band.min} words)`);
-    assert.ok(countdownFloorReachable(floor), `floor ${floor} reported reachable`);
-  }
-  // Beyond what three roles can carry, the derivation returns its best and reports the floor out of
-  // reach rather than pretending: a longer floor needs a fourth role, which is a product decision.
-  assert.equal(requiredScenesPerShow(900), COUNTDOWN_SHOW_SCENE_ROLES.length);
-  assert.equal(countdownFloorReachable(900), false);
-});
-
-test("the third scene per show is a real role with its own range", () => {
-  assert.deepEqual(sceneRole(0, 32), { role: "intro", ...COUNTDOWN_ROLE_WORDS.intro });
-  assert.deepEqual(sceneRole(1, 32), { role: "reveal", ...COUNTDOWN_ROLE_WORDS.reveal });
-  assert.deepEqual(sceneRole(2, 32), { role: "why", ...COUNTDOWN_ROLE_WORDS.why });
-  assert.deepEqual(sceneRole(3, 32), { role: "detail", ...COUNTDOWN_ROLE_WORDS.detail });
-  assert.deepEqual(sceneRole(4, 32), { role: "reveal", ...COUNTDOWN_ROLE_WORDS.reveal });
-  assert.deepEqual(sceneRole(31, 32), { role: "outro", ...COUNTDOWN_ROLE_WORDS.outro });
+test("the third scene per show is a real role, and roles carry no numbers", () => {
+  assert.deepEqual(sceneRole(0, 32), { role: "intro" });
+  assert.deepEqual(sceneRole(1, 32), { role: "reveal" });
+  assert.deepEqual(sceneRole(2, 32), { role: "why" });
+  assert.deepEqual(sceneRole(3, 32), { role: "detail" });
+  assert.deepEqual(sceneRole(4, 32), { role: "reveal" });
+  assert.deepEqual(sceneRole(31, 32), { role: "outro" });
 });
 
 test("the expansion threshold follows the scene count", () => {
-  assert.equal(countdownMinWordsForScenes(32), 1235);
-  assert.ok(countdownMinWordsForScenes(22) < countdownMinWordsForScenes(32));
+  const at = (n) => countdownBudgetModel({ shows: (n - 2) / 3 }).gate.minWords;
+  // Fewer scenes means less scene overhead, so 480s of master needs MORE words, not fewer.
+  assert.ok(at(22) > at(32), `${at(22)} > ${at(32)}`);
+  assert.equal(at(32), 1016);
 });
 
 test("the prompt states the scene count, three scenes per show, both ends of every range and the call band", () => {
@@ -108,9 +92,8 @@ test("the prompt states the scene count, three scenes per show, both ends of eve
   assert.ok(/ONE number, below/.test(prompt), "the band is named as the only number");
   // The band runs from the call's role minima to its role maxima (main, 2026-12-26), not from the
   // minimum to 5% over it: that window was three words wide at one scene per call.
-  const callMin = COUNTDOWN_ROLE_WORDS.intro.min + 3 * (25 + 55 + 40);
-  const callMax = COUNTDOWN_ROLE_WORDS.intro.max + 3 * (45 + 75 + 80);
-  assert.ok(prompt.includes(`between ${callMin} and ${callMax} words`), "the call band runs from its role minima to its role maxima");
+  const model = countdownBudgetModel({ shows: 3 });
+  assert.ok(prompt.includes(`between ${model.calls[1].band.min} and ${model.calls[1].band.max} words`), "the prompt states the model's band for this call");
 
 });
 

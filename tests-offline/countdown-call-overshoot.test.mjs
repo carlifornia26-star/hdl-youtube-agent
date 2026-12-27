@@ -5,48 +5,37 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { countdownCallBand, countdownBudgetModel, callOvershoot, callUndershoot, COUNTDOWN_CALL_OVERSHOOT_LIMIT, COUNTDOWN_CALL_UNDERSHOOT_LIMIT } from "../scripts/countdown-video.js";
+import { countdownBudgetModel, callOvershoot, callUndershoot, COUNTDOWN_CALL_OVERSHOOT_LIMIT, COUNTDOWN_CALL_UNDERSHOOT_LIMIT } from "../scripts/countdown-video.js";
 
 const src = readFileSync(new URL("../scripts/countdown-video.js", import.meta.url), "utf8");
 
-// The band's ceiling is the call's own ROLE MAXIMA scaled by the same factor as its minimum (main,
-// 2026-12-26). It used to be a 5% window over the minimum, which at one scene per call produced a
-// three-word window: run 51934668658 asked a one-scene intro for 51-54 words, the model wrote 21, and
-// the run died on a band no writer could hit. The numbers below are derived from the role table:
-// one show is reveal 25-45, why 55-75, detail 40-80, so 120-200 words, and the call asks for 152.
-test("the call band is the same number the prompt states, and its ceiling is the role maxima", () => {
-  const band = countdownCallBand({ chunkShows: 1, includeIntro: false, includeOutro: false, targetWords: 152 });
-  // The floor is the role minimum (120) and the ceiling is the role maxima scaled by the budget
-  // factor (200 x 152/120 = 253). Scaling the floor instead asked for words the role cannot hold.
-  assert.equal(band.min, 120);
-  assert.equal(band.max, 253);
-  // The pipeline passes the call's share of the fitted budget as an override (main, 2026-12-26), so
-  // the prompt and the check read the same band without either recomputing it from the role table.
-  assert.match(src, /const band = bandOverride \|\| countdownCallBand\(/);
+// THE BAND IS THE CALL'S SHARE OF THE BUDGET (main, 2026-12-27). There is no role table to scale any
+// more: the model normalises a declared distribution onto the budget, and a show's band is its share
+// +/-10%. The prompt and the check read the same object, so they cannot disagree.
+test("the call band is the model's share for that call, and the prompt states it", () => {
+  const model = countdownBudgetModel();
+  const band = model.calls[1].band;
+  assert.deepEqual(band, { min: 92, max: 112 });
+  assert.match(src, /const band = bandOverride \|\| countdownBudgetModel\(/);
   assert.match(src, /const callBand = callShareBand;/);
+  // The prompt states the band it was given, not a number it recomputed.
+  assert.match(src, /between \$\{band\.min\} and \$\{band\.max\} words/);
 });
 
-test("a one-scene call at the writer's usual shape passes and a 65-words-a-scene call fails", () => {
-  const band = countdownCallBand({ chunkShows: 1, includeIntro: false, includeOutro: false, targetWords: 152 });
-  // A show written at the instructed length: 3 scenes at about 50 words = 150, inside the band.
-  assert.equal(callOvershoot({ words: 150, band }).over, false);
-  // The intro answer that failed twice (43 words) sits inside the role range 20-40's upper half.
-  const intro = countdownCallBand({ chunkShows: 0, includeIntro: true, includeOutro: false, targetWords: 51 });
-  assert.equal(intro.min, 20);
+test("a show written at the band passes, a runaway fails, and the intro's own band is used", () => {
+  const model = countdownBudgetModel();
+  const band = model.calls[1].band;
+  assert.equal(callOvershoot({ words: 100, band }).over, false);
+  const intro = model.calls[0].band;
+  assert.deepEqual(intro, { min: 27, max: 34 });
   assert.equal(callUndershoot({ words: 43, band: intro }).under, false);
-  // The 23 Dec shape: 65 words a scene over 3 scenes = 195, still inside the role maxima.
-  assert.equal(callOvershoot({ words: 195, band }).over, false);
-  // Past the role maxima plus the half-again margin (253 * 1.5 = 380): 300 words over three scenes
-  // is 100 a scene, which the trim can absorb, so it passes and is shortened later.
-  assert.equal(callOvershoot({ words: 300, band }).over, false);
-  // What still fails the ceiling is a runaway: 400 words over three scenes is nonsense, not a call
-  // that wrote a bit more than its share.
+  // 150 words over three scenes is 50 a scene: inside the half-again ceiling (168), left to the trim.
+  assert.equal(callOvershoot({ words: 150, band }).over, false);
+  assert.equal(callOvershoot({ words: 195, band }).over, true, "past the ceiling, refused and retried");
+  // 400 words over three scenes is nonsense, not a call that wrote a bit more than its share.
   assert.equal(callOvershoot({ words: 400, band }).over, true);
 });
 
-// The two ends are not the same kind of fault, so they do not share a limit (main, 2026-12-26).
-// Under its band is a show that cannot fill its scenes and must not reach the video; over its band
-// is a call that wrote more than its share, which the total check and the trim already handle.
 test("the ceiling is half again the band, and the floor is still tight", () => {
   const band = { min: 91, max: 111 };
   // Run 51953376711: 137 words against a 91-111 band. The old 10% ceiling (122) failed it and the
