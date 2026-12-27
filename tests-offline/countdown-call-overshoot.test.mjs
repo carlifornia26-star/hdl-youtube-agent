@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { countdownBudgetModel, callOvershoot, callUndershoot, COUNTDOWN_CALL_OVERSHOOT_LIMIT, COUNTDOWN_CALL_UNDERSHOOT_LIMIT } from "../scripts/countdown-video.js";
+import { countdownBudgetModel, callOvershoot, callUndershoot, clampScenesToRoleMax, COUNTDOWN_CALL_UNDERSHOOT_LIMIT } from "../scripts/countdown-video.js";
 
 const src = readFileSync(new URL("../scripts/countdown-video.js", import.meta.url), "utf8");
 
@@ -22,31 +22,49 @@ test("the call band is the model's share for that call, and the prompt states it
   assert.match(src, /between \$\{band\.min\} and \$\{band\.max\} words/);
 });
 
-test("a show written at the band passes, a runaway fails, and the intro's own band is used", () => {
+test("a show written at the band passes, and anything over it is trimmed back to the band", () => {
   const model = countdownBudgetModel();
   const band = model.calls[1].band;
   assert.equal(callOvershoot({ words: 100, band }).over, false);
   const intro = model.calls[0].band;
   assert.deepEqual(intro, { min: 27, max: 34 });
   assert.equal(callUndershoot({ words: 43, band: intro }).under, false);
-  // 150 words over three scenes is 50 a scene: inside the half-again ceiling (168), left to the trim.
-  assert.equal(callOvershoot({ words: 150, band }).over, false);
-  assert.equal(callOvershoot({ words: 195, band }).over, true, "past the ceiling, refused and retried");
-  // 400 words over three scenes is nonsense, not a call that wrote a bit more than its share.
+  // THE BAND IS THE CEILING (main, 2026-12-27). 150 words over three scenes sat inside the old
+  // half-again ceiling (168) and shipped; it is over the band now, and the trim is what answers it.
+  assert.equal(callOvershoot({ words: 150, band }).over, true);
+  assert.equal(callOvershoot({ words: 150, band }).ceiling, 112);
   assert.equal(callOvershoot({ words: 400, band }).over, true);
 });
 
-test("the ceiling is half again the band, and the floor is still tight", () => {
+// The repair is what makes the band binding, so the check and the clamp are asserted together: run
+// 52069353030 call 1 came back at 220 words and shipped at 168. It must land inside 92-112 now, with
+// all three scenes kept and nothing dropped.
+test("a 220-word call is clamped into the show band with every scene kept", () => {
+  const band = countdownBudgetModel().calls[1].band;
+  const overshoot = callOvershoot({ words: 220, band });
+  const scenes = [
+    { line: Array(80).fill("word").join(" ") + "." },
+    { line: Array(75).fill("word").join(" ") + "." },
+    { line: Array(65).fill("word").join(" ") + "." },
+  ];
+  const out = clampScenesToRoleMax(scenes, overshoot.ceiling);
+  const words = out.scenes.reduce((a, sc) => a + sc.line.trim().split(/\s+/).length, 0);
+  assert.equal(out.scenes.length, 3, "no scene is dropped");
+  assert.ok(words <= band.max, `clamped to ${words}, ceiling ${band.max}`);
+  assert.ok(words >= band.min, `clamped to ${words}, floor ${band.min}`);
+});
+
+test("the ceiling is the band's own upper value, and the floor is still tight", () => {
   const band = { min: 91, max: 111 };
-  // Run 51953376711: 137 words against a 91-111 band. The old 10% ceiling (122) failed it and the
-  // repair clamped nothing, so a whole run died over something the trim could absorb.
-  assert.equal(callOvershoot({ words: 137, band }).over, false);
-  assert.equal(callOvershoot({ words: 137, band }).ceiling, Math.round(111 * 1.5));
+  // Run 51953376711: 137 words against a 91-111 band. Under the half-again ceiling it passed and
+  // shipped at 137; the band is the ceiling now, so the trim has to reach 111.
+  assert.equal(callOvershoot({ words: 137, band }).over, true);
+  assert.equal(callOvershoot({ words: 137, band }).ceiling, 111);
+  assert.equal(callOvershoot({ words: 111, band }).over, false, "the band's top is inside the band");
   // Run 51951545147: 48 words against the same band is the thin show, and it still fails.
   assert.equal(callUndershoot({ words: 48, band }).under, true);
   // A runaway still fails the ceiling.
   assert.equal(callOvershoot({ words: 300, band }).over, true);
-  assert.equal(COUNTDOWN_CALL_OVERSHOOT_LIMIT, 0.5);
   // The floor sits at 60% of the band's lower value (main, 2026-12-26).
   assert.equal(COUNTDOWN_CALL_UNDERSHOOT_LIMIT, 0.4);
   assert.equal(Math.round(90 * (1 - COUNTDOWN_CALL_UNDERSHOOT_LIMIT)), 54, "show floor");

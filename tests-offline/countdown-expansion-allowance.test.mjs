@@ -28,9 +28,11 @@ const total = (scenes) => scenes.reduce((a, s) => a + s.line.split(/\s+/).filter
 test("a script over the floor with short scenes does not trigger an expansion", () => {
   // 1,026 words across 32 scenes, most of them under their role minimum: the shape run 52010444052
   // produced. Against the 1,068-word target it is publishable and must be left alone.
-  const scenes = script([20, 36, 35, 35, 17]);
+  // A short scene is one below half this script's own average (main, 2026-12-27), so the shape is a
+  // few long reveals carrying twenty-two stubs: 1,082 words across 32 scenes at an average of 33.8.
+  const scenes = script([12, 94, 6, 6, 10]);
   assert.ok(total(scenes) >= 1068, `total ${total(scenes)} is at or over the 1,068-word target`);
-  assert.ok(findShortScenes(scenes).length > 20, "most scenes are still under their role minimum");
+  assert.ok(findShortScenes(scenes).length > 20, `most scenes are still short: ${findShortScenes(scenes).length}`);
   assert.equal(countdownNeedsExpansion(scenes, 1068), false, "nothing has to grow, so no expansion call");
   // Under the target, the call does happen - and the allowance is what keeps it honest.
   assert.equal(countdownNeedsExpansion(script([20, 33, 33, 33, 17]), 1068), true);
@@ -38,7 +40,7 @@ test("a script over the floor with short scenes does not trigger an expansion", 
 
 test("the expansion never adds more than the headroom to the target", async () => {
   process.env.CF_ACCOUNT_ID = "a"; process.env.CF_API_TOKEN = "t";
-  const before = script([20, 33, 33, 33, 17]);
+  const before = script([20, 60, 10, 10, 17]);
   const beforeTotal = total(before);
   const target = beforeTotal + 42;
   // Every short scene comes back far too long, which is what the model did: 1,026 -> 1,800.
