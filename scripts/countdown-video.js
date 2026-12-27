@@ -542,6 +542,26 @@ export function scriptOnlyRequested(env = process.env) {
   return raw === "1" || raw === "true" || raw === "yes" || raw === "on";
 }
 
+// THE RANK REVEAL IS THE PRODUCT (main, 2026-12-27). The old test was
+// `(^|[^0-9])#?<rank>([^0-9]|$)`: the hash was optional and a bare number anywhere in the call's text
+// satisfied it, so it could not fail. Run 52128768046 shipped seven of ten reveals absent from the
+// narration while every call logged "1/1 rank reveal(s) intact" - a countdown whose ranks are not
+// stated is not a countdown, whatever the word count says. An entry now has to OPEN with
+// "#<rank>. <title>", the title taken from the source record, matched case-insensitively.
+const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+export function missingRankReveals(scenes, shows, rankStart = (shows || []).length) {
+  const lines = (scenes || []).map((scene) => String(scene?.line ?? "").trim());
+  return (shows || []).filter((show, i) => {
+    const rank = rankStart - i;
+    const title = String(show?.name ?? "").trim();
+    if (!title) return true;
+    // A trailing word boundary is wrong for a title that ends in punctuation ("Belle Collective:
+    // Birmingham"), so the boundary is "not another letter or digit".
+    const pattern = new RegExp(`^#${rank}\\.\\s*${escapeRegex(title)}(?![\\p{L}\\p{N}])`, "iu");
+    return !lines.some((line) => pattern.test(line));
+  });
+}
+
 export function buildCountdownScriptPrompt({
   format,
   shows,
@@ -1040,7 +1060,17 @@ export function clampScenesToRoleMax(scenes, maxTotalWords = COUNTDOWN_MAX_TOTAL
   // Each scene's room is the ceiling divided by the scene count. The longest scenes are trimmed toward
   // that room, in order, until the total fits (main, 2026-12-27).
   const room = Math.max(1, Math.floor(maxTotalWords / Math.max(1, scenes.length)));
-  const candidates = lengths.map((count, index) => ({ count, index, max: room }))
+  // THE REVEAL SURVIVES THE CLAMP (main, 2026-12-27). A scene that opens with "#<rank>. <Title>." keeps
+  // that first sentence whatever the room is: the reveal is the one part of the entry the format exists
+  // for, and a clamp that trims the head of a line deletes it. If honouring that leaves the call unable
+  // to reach its ceiling, the caller's repair is refused and the call retries - a missing rank is worse
+  // than a long entry.
+  const protectedWords = (line) => {
+    const text = String(line ?? "").trim();
+    const match = text.match(/^#\d+\.\s+[^.!?]+[.!?]/);
+    return match ? match[0].trim().split(/\s+/).filter(Boolean).length : 0;
+  };
+  const candidates = lengths.map((count, index) => ({ count, index, max: Math.max(room, protectedWords(scenes[index].line)) }))
     .filter(({ count, max }) => count > max)
     .sort((a, b) => b.count - a.count || a.index - b.index);
   const clamped = [...scenes];
@@ -1688,6 +1718,32 @@ async function main() {
   if (repair.removedSentences || repair.removedScenes) {
     console.warn(`Repeat repair: removed ${repair.removedSentences} duplicate sentence(s), dropped ${repair.removedScenes} empty scene(s) before build.`);
     scenes = repair.scenes;
+  }
+
+  // THE RANK CHECK RUNS ON THE FINAL SCRIPT, NOT ON A DRAFT (main, 2026-12-27). Every check upstream
+  // scored an earlier version of the thing: the per-call check ran before the clamp repair, and the
+  // clamp and the quality repair both rewrite scene one afterwards - the repair alone rewrote 15 of 29
+  // scenes on run 52128768046. That run logged "1/1 rank reveal(s) intact" for all twelve calls and
+  // shipped seven entries with no rank anywhere in the narration. So the score that counts is taken
+  // here, on the exact scenes that become the voice, and a missing reveal fails the run before a clip
+  // is fetched or a word is narrated.
+  {
+    const missing = missingRankReveals(scenes, shows, shows.length);
+    const present = shows.length - missing.length;
+    if (missing.length) {
+      const names = missing
+        .map((show) => `#${shows.length - shows.indexOf(show)} "${show.name}"`)
+        .join(", ");
+      console.error(`RANK REVEALS MISSING from the final script (${present}/${shows.length} present): ${names}`);
+      await appendStepSummary(
+        `- RANK REVEALS MISSING from the final script: ${present}/${shows.length} present. Missing: ${names}`
+      );
+      throw new Error(
+        `the final script is missing ${missing.length} rank reveal(s): ${names}. ` +
+          `A countdown whose ranks are not stated is not a countdown; failing before any clip is fetched.`
+      );
+    }
+    console.log(`Rank reveals: ${present}/${shows.length} present in the final script (strict: "#<rank>. <title>").`);
   }
   // Sizing gate, not a clamp (main, 2026-12-24). Run 51454108112 was asked for 1,295 words, wrote
   // 2,095, was expanded to 2,701, repaired to 2,737, had 44% cut off by the clamp to 1,544 and then
