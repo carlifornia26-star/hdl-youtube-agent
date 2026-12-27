@@ -24,10 +24,7 @@ export const SLOTS = [
   // takes `language` (its public slot is English) and the teaser takes `channel`, where "auto" means
   // "the channel the 22:20Z schedule would have picked", resolved inside the workflow so the rotation
   // cannot drift between the scheduled path and this one.
-  // 00:10Z, not 18:00Z (main, 2026-12-27), to match the cron: the countdown now runs just after the
-  // Workers AI free pool resets. Left at 18:00Z this Worker would fire a spurious dispatch at 03:10Z
-  // every day for a slot that no longer exists.
-  { key: "countdown", workflow: "series-countdown.yml", hourUtc: 0, minuteUtc: 10, graceHours: 9, inputs: { language: "en" } },
+  { key: "countdown", workflow: "series-countdown.yml", hourUtc: 18, minuteUtc: 0, graceHours: 9, inputs: { language: "en" } },
   { key: "teaser", workflow: "daily-video.yml", hourUtc: 22, minuteUtc: 20, graceHours: 7, inputs: { channel: "auto" } },
   // The Sunday 04:00Z localized run is deliberately NOT dispatchable: it is a channel-1 test run and
   // the owner's channel 1 is not something an outside trigger starts on its own. It is still reported
