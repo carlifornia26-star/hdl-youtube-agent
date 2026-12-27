@@ -18,7 +18,7 @@ const body4006 = JSON.stringify({ errors: [{ message: "AiError: you have used up
 test("first 4006 throws a quotaExhausted error after exactly one call; later calls make no request", async () => {
   resetPoolExhaustedForTests();
   setFetch(429, body4006);
-  await assert.rejects(runWorkersAi("@cf/meta/llama-3.3-70b-instruct-fp8-fast", { messages: [] }), (e) => e.quotaExhausted === true && /pool exhausted/i.test(e.message) && /neurons/.test(e.message));
+  await assert.rejects(runWorkersAi("@cf/meta/llama-3.3-70b-instruct-fp8-fast", { messages: [] }), (e) => e.quotaExhausted === true && /carry-over block \(4006\)/.test(e.message) && /neurons/.test(e.message));
   assert.equal(calls, 1);
   await assert.rejects(runWorkersAi("@cf/meta/llama-3.1-8b-instruct-fast", { messages: [] }), (e) => e.quotaExhausted === true);
   assert.equal(calls, 1, "no further network call once the pool is known empty");
