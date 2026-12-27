@@ -59,5 +59,19 @@
     "finalWords": 1007,
     "finalMean": 43.78260869565217,
     "note": "Countdown yield recorded per workflow: a countdown writes about 44 words a scene against the teaser's 17-24, so one divisor across both shapes is the same fault as one rate across both. Recorded, not used to size the teaser."
+  },
+  {
+    "runId": "52038280508",
+    "recordedAt": "2026-12-27T01:36:54.153Z",
+    "scenes": 74,
+    "words": 1492,
+    "mean": 20.16216216216216,
+    "min": 4,
+    "postRepairScenes": 74,
+    "postRepairWords": 1551,
+    "postRepairMean": 20.95945945945946,
+    "finalScenes": 66,
+    "finalWords": 1383,
+    "finalMean": 20.954545454545453
   }
 ]

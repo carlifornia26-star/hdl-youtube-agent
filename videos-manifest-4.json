@@ -1,6 +1,41 @@
 {
   "videos": [
     {
+      "video_id": "JHrNjwYBTJA",
+      "short_video_id": "sxAJCOKsdDg",
+      "repaired": false,
+      "repair_reason": null,
+      "book_slug": "pet-friendly",
+      "page_url": "https://highdefinitionlearning.pages.dev/pet-friendly",
+      "title": "Responsible, modern pet care | HDL Group",
+      "description": "Curious about responsible, modern pet care? Pet Friendly breaks it down.",
+      "thumbnail_url": "https://i.ytimg.com/vi/JHrNjwYBTJA/maxresdefault.jpg",
+      "thumbnail_variant": "B",
+      "thumbnail_bw": false,
+      "trend_term": null,
+      "trend_in_title": false,
+      "news_headline": null,
+      "script_format": "direct-address",
+      "caption_style": "classic-pop",
+      "story_mode": "before-after",
+      "evidence": {
+        "type": "historical",
+        "source": "The Kennel Club, founded 1873",
+        "label": "VERIFIED FACT",
+        "url": null,
+        "alsoUrl": null
+      },
+      "claims_flagged": 0,
+      "duration_seconds": 558,
+      "script_repair_failed": null,
+      "music_track": "Easy Lemon",
+      "music_attribution": "Music: \"Easy Lemon\" by Kevin MacLeod (incompetech.com) — licensed under Creative Commons: By Attribution 4.0 (creativecommons.org/licenses/by/4.0/)",
+      "duration_target_met": true,
+      "published_runtime_seconds": 558,
+      "topup_enabled": false,
+      "published_at": "2026-12-27T16:00:00Z"
+    },
+    {
       "video_id": "bqHEdXML5Hg",
       "short_video_id": "sbZe3PzS4FY",
       "book_slug": "pet-friendly",
@@ -1207,5 +1242,5 @@
       "published_at": "2026-09-16T12:53:44.752Z"
     }
   ],
-  "updated_at": "2026-12-14T17:49:40.648Z"
+  "updated_at": "2026-12-27T02:24:21.812Z"
 }
