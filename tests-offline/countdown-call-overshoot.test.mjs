@@ -58,8 +58,11 @@ test("the ceiling is half again the band, and the floor is still tight", () => {
   // A runaway still fails the ceiling.
   assert.equal(callOvershoot({ words: 300, band }).over, true);
   assert.equal(COUNTDOWN_CALL_OVERSHOOT_LIMIT, 0.5);
-  // The floor's limit did not move with it.
-  assert.equal(COUNTDOWN_CALL_UNDERSHOOT_LIMIT, 0.1);
+  // The floor sits at 60% of the band's lower value (main, 2026-12-26).
+  assert.equal(COUNTDOWN_CALL_UNDERSHOOT_LIMIT, 0.4);
+  assert.equal(Math.round(90 * (1 - COUNTDOWN_CALL_UNDERSHOOT_LIMIT)), 54, "show floor");
+  assert.equal(Math.round(40 * (1 - COUNTDOWN_CALL_UNDERSHOOT_LIMIT)), 24, "intro floor");
+  assert.equal(Math.round(30 * (1 - COUNTDOWN_CALL_UNDERSHOOT_LIMIT)), 18, "outro floor");
 });
 
 test("an overshoot is retried once with a stricter instruction, and a second overshoot fails the run", () => {

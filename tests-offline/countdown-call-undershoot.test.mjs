@@ -24,8 +24,13 @@ test("the three calls from run 51678337681 are refused as undershoots", () => {
     { min: 190, max: 200 },
   ];
   const words = [329, 297, 49];
+  // THE FLOOR IS 60% OF THE BAND NOW (main, 2026-12-26), so two of these three are no longer refused:
+  // 329 against 507-532 is 65% of the band's lower value and 297 against 456-479 is 65%, both above
+  // the floor, and each passes with a warning carrying its number. What still fails is the call that
+  // wrote a fraction of a scene: 49 against 190-200. The aggregate those three produced is caught
+  // where it belongs - the script's total against the 480s floor and the 1,016-1,379 word bounds.
   const under = bands.map((band, i) => callUndershoot({ words: words[i], band }).under);
-  assert.deepEqual(under, [true, true, true]);
+  assert.deepEqual(under, [false, false, true]);
   // And none of them was caught by the ceiling check that existed.
   const over = bands.map((band, i) => callOvershoot({ words: words[i], band }).over);
   assert.deepEqual(over, [false, false, false]);

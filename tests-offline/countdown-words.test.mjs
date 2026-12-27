@@ -161,7 +161,10 @@ test("the generator splits into bounded calls that fit the response timeout", as
 test("the per-call prompt is bounded: summaries are trimmed and the payload stays small", () => {
   const long = Array.from({ length: 10 }, (_, i) => ({ name: `Show${i}`, network: "Net", premiered: "2020-01-01", rating: 7, genres: ["Drama"], status: "Running", summary: "x".repeat(2000) }));
   const p = buildCountdownScriptPrompt({ shows: long.slice(0, 5), format: { title: () => "T", brief: "b" }, genre: null, monthName: "December", year: 2026, includeIntro: true, includeOutro: false, rankStart: 10, targetWords: 475 });
-  assert.ok(p.length < 6000, `prompt must stay small, got ${p.length} chars`);
+  // The writer is handed the whole verified summary now (600 characters, main 2026-12-27), so a
+  // five-show stress prompt carries 3,000 characters of summary instead of 1,200. A real call asks
+  // for one show, so the production prompt stays around 3,000 characters.
+  assert.ok(p.length < 8200, `prompt must stay small, got ${p.length} chars`);
   // The band the prompt states is the one countdownCallBand computes: role minima to role maxima,
   // scaled by the same factor (main, 2026-12-26 - a 5% window over the minimum is not a band).
   const callMin = 40 + 5 * (25 + 55 + 40);
