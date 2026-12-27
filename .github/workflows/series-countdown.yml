@@ -12,7 +12,12 @@ name: HDL Series Countdown (channel 3)
 
 on:
   schedule:
-    - cron: "0 18 * * *" # Channel 3 trigger - 18:00 UTC (third run in the 8h spacing, 2026-12-11)
+    # 00:10Z, not 18:00Z (main, 2026-12-27). The free Workers AI pool is 10,000 neurons for the UTC
+    # day and resets at 00:00Z, so an 18:00Z run spent eighteen hours of other lanes' spending before
+    # it wrote a word: run 52071524411 died at its first call on 429/4006 with the pool empty. A
+    # countdown entry does not care what hour it is generated, and a run that starts with a fresh
+    # pool is worth more than one that starts with whatever is left. It publishes at the same 16:00Z.
+    - cron: "10 0 * * *" # Channel 3 trigger - 00:10 UTC, ten minutes after the free pool resets
   workflow_dispatch: # manual run always builds channel 3
     inputs:
       # type: choice, not a bare string (main, 2026-12-26). As a plain string input GitHub did not
@@ -198,7 +203,12 @@ jobs:
           git config user.name "hdl-daily-video-bot"
           git config user.email "actions@users.noreply.github.com"
 
+          # The neuron ledger is committed with the state (main, 2026-12-27). It was written in-run and
+          # never persisted: the dry run logged its 1,176 neurons, the file stayed at 1,758, and the next
+          # preflight read a number that was 1,176 short of the truth. A spend record that is written but
+          # not committed is worse than none, because it makes the guard look informed.
           git add \
+            automation-health/video-neuron-usage.json \
             countdown-state.json \
             videos-manifest-3.json \
             used-clips-3.json \
