@@ -180,10 +180,15 @@ export function countdownFloorReachable(floorSeconds = TARGET_MIN_SECONDS) {
 export const SCENE_OVERHEAD_SECONDS = 2.4;
 export const ENTRY_FIT_HEADROOM = 0.1;
 
+// THE DEFAULTS ARE THE FITTED MODEL, NOT THE OLD FALLBACKS (main, 2026-12-27). Called with no
+// arguments this used to size a countdown at 2.4s a scene and the fallback rate, which derived a
+// shape the pipeline has not produced since the fitted voice model landed - a test path that models
+// production differently is worse than no test, because it passes and teaches the next reader the
+// wrong shape. Every caller that omits these now gets af_heart's measured hold and rate.
 export function deriveEntryCount({
-  wordsPerSecond = NARRATION_WORDS_PER_SECOND,
+  wordsPerSecond = fittedVoiceFor("af_heart")?.wps ?? NARRATION_WORDS_PER_SECOND,
   budgetSeconds = MASTER_BUDGET_SECONDS,
-  overheadSeconds = SCENE_OVERHEAD_SECONDS,
+  overheadSeconds = fittedVoiceFor("af_heart")?.countdownHoldSeconds ?? SCENE_OVERHEAD_SECONDS,
   perShow = requiredScenesPerShow(),
   headroom = ENTRY_FIT_HEADROOM,
   maxEntries = COUNTDOWN_SHOWS,
