@@ -1,0 +1,28 @@
+name: Workers AI account spend (diagnostic)
+
+# Reads the account's own AI inference dataset, so the preflight can stop trusting our ledger
+# (main, 2026-12-27). workflow_dispatch only: this is the instrument, not a schedule.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "introspect (print the schema) or spend (print the day's hourly neurons)"
+        required: false
+        default: "spend"
+        type: choice
+        options: ["spend", "introspect"]
+
+permissions:
+  contents: read
+
+jobs:
+  spend:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout latest repository state
+        uses: actions/checkout@v4
+      - name: Read the account's AI inference usage
+        run: node scripts/ai-account-spend.js "${{ inputs.mode }}"
+        env:
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
