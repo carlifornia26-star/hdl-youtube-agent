@@ -1,6 +1,22 @@
 {
   "videos": [
     {
+      "video_id": "dwrQ8dbW8EI",
+      "short_video_id": "EpiLPbbmZ7s",
+      "book_slug": "series-countdown",
+      "repaired": false,
+      "repair_reason": null,
+      "page_url": null,
+      "title": "Top 10 Series You Need to Watch in 2026",
+      "description": "Top 10 Series You Need to Watch in 2026 - a faceless countdown built from current public data.\n\n#10 War - HBO (rating 6.5)\n#9 Treasure Island - MGM+ (rating 6.5)\n#8 Iyanu - Cartoon Network (rating 6.2)\n#7 A Tale Of Two Cities - MGM+ (rating 6)\n#6 Fightland - STARZ (rating 4)\n#5 Paramount - Tencent QQ\n#4 Big Brother: The Group Chat - ITV2\n#3 Undercover Miss Hong - tvN\n#2 Belle Collective: Birmingham - Oprah Winfrey Network\n#1 Our Happy Days - KBS1\n\nRankings and metadata verified against Wikipedia",
+      "thumbnail_url": null,
+      "duration_seconds": 545,
+      "published_at": "2026-12-28T16:00:00Z",
+      "script_repair_failed": null,
+      "music_track": "Healing",
+      "music_attribution": "Music: \"Healing\" by Kevin MacLeod (incompetech.com) — licensed under Creative Commons: By Attribution 4.0 (creativecommons.org/licenses/by/4.0/)"
+    },
+    {
       "video_id": "oVPdhHwxwQ4",
       "short_video_id": null,
       "book_slug": "series-countdown",
@@ -1233,5 +1249,5 @@
       "published_at": "2026-08-30T06:33:49.681Z"
     }
   ],
-  "updated_at": "2026-12-23T23:15:14.273Z"
+  "updated_at": "2026-12-27T15:58:53.201Z"
 }

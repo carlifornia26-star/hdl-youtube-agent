@@ -29,14 +29,43 @@
     "Love in Sync",
     "Line of Fire",
     "Fightland",
-    "Paramount"
+    "Paramount",
+    "War",
+    "Treasure Island",
+    "Iyanu",
+    "A Tale Of Two Cities",
+    "Fightland",
+    "Paramount",
+    "Big Brother: The Group Chat",
+    "Undercover Miss Hong",
+    "Belle Collective: Birmingham",
+    "Our Happy Days"
   ],
   "lastFormatIds": [
     "top10-year",
     "top10-year",
-    "top10-year"
+    "top10-year",
+    "genre-spotlight"
   ],
   "videos": [
+    {
+      "videoId": "dwrQ8dbW8EI",
+      "title": "Top 10 Series You Need to Watch in 2026",
+      "format": "genre-spotlight",
+      "publishAt": "2026-12-28T16:00:00Z",
+      "shows": [
+        "War",
+        "Treasure Island",
+        "Iyanu",
+        "A Tale Of Two Cities",
+        "Fightland",
+        "Paramount",
+        "Big Brother: The Group Chat",
+        "Undercover Miss Hong",
+        "Belle Collective: Birmingham",
+        "Our Happy Days"
+      ]
+    },
     {
       "videoId": "oVPdhHwxwQ4",
       "title": "Top 10 Best Series of 2026 So Far (December Update)",
