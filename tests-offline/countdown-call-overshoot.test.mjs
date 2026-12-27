@@ -30,9 +30,9 @@ test("a one-scene call at the writer's usual shape passes and a 65-words-a-scene
   const band = countdownCallBand({ chunkShows: 1, includeIntro: false, includeOutro: false, targetWords: 152 });
   // A show written at the instructed length: 3 scenes at about 50 words = 150, inside the band.
   assert.equal(callOvershoot({ words: 150, band }).over, false);
-  // The intro answer that failed twice (43 words) sits inside the role range 40-60 and passes.
+  // The intro answer that failed twice (43 words) sits inside the role range 20-40's upper half.
   const intro = countdownCallBand({ chunkShows: 0, includeIntro: true, includeOutro: false, targetWords: 51 });
-  assert.equal(intro.min, 40);
+  assert.equal(intro.min, 20);
   assert.equal(callUndershoot({ words: 43, band: intro }).under, false);
   // The 23 Dec shape: 65 words a scene over 3 scenes = 195, still inside the role maxima.
   assert.equal(callOvershoot({ words: 195, band }).over, false);

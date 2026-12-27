@@ -29,7 +29,10 @@ test("69 words against a 90-110 band passes, 48 fails, and both are visible", ()
   assert.match(src, /short entry kept - \$\{callWords\} words/);
 });
 
-test("the writer is handed the whole verified summary, not its first 240 characters", () => {
-  assert.match(src, /const SUMMARY_CHARS = 600;/);
-  assert.equal(src.includes("const SUMMARY_CHARS = 240;"), false);
+test("the summary window is back to 240 characters after the revert", () => {
+  // Run 52063468365 tested the 600-character window and the first draws did not move (21 to 98,
+  // with the two shortest draws carrying the shortest summaries), so the change was removed rather
+  // than kept because it was harmless.
+  assert.match(src, /const SUMMARY_CHARS = 240;/);
+  assert.equal(src.includes("const SUMMARY_CHARS = 600;"), false);
 });

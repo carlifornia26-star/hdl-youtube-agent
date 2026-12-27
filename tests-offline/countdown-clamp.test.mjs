@@ -54,9 +54,12 @@ test("over budget trims the longest eligible scene first and stops exactly at th
 });
 
 test("any residual global overage is left for the existing refusal, not taken from compliant lines", () => {
-  const scenes = [sceneOf(65), sceneOf(35)];
-  const out = clampScenesToRoleMax(scenes, 90);
-  assert.equal(out.after, 95);
+  // Two scenes are an intro and an outro, whose maxima are 40 and 30 (main, 2026-12-27). The intro
+  // is cut back to its own maximum and the outro, already inside its, is untouched - even though the
+  // script is still over the ceiling afterwards, which is the refusal's business, not the clamp's.
+  const scenes = [sceneOf(80), sceneOf(30)];
+  const out = clampScenesToRoleMax(scenes, 60);
+  assert.equal(out.after, 70);
   assert.equal(out.changed, 1);
   assert.strictEqual(out.scenes[1], scenes[1]);
 });

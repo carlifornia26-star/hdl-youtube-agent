@@ -1,7 +1,7 @@
 // Countdown word floor + subject stock queries (pure functions, no network).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sceneRole, findShortScenes, countdownNeedsExpansion, genreStockQueries, COUNTDOWN_MIN_TOTAL_WORDS, COUNTDOWN_SCRIPT_TARGET_WORDS, buildCountdownScriptPrompt, generateCountdownScript, countdownWordBand } from "../scripts/countdown-video.js";
+import { sceneRole, findShortScenes, countdownNeedsExpansion, genreStockQueries, COUNTDOWN_MIN_TOTAL_WORDS, COUNTDOWN_SCRIPT_TARGET_WORDS, COUNTDOWN_ROLE_WORDS, buildCountdownScriptPrompt, generateCountdownScript, countdownWordBand } from "../scripts/countdown-video.js";
 
 const words = (n) => Array.from({ length: n }, (_, i) => `w${i}`).join(" ");
 const script = (counts) => counts.map((n) => ({ line: words(n), visual: "v" }));
@@ -61,7 +61,8 @@ test("expansion asks only for the short scenes and merges them back into the scr
   server.close();
   assert.equal(n, 1, "one expansion call, never a retry ladder");
   assert.equal(maxTokens, 4500, "the full-script form truncated at 3200; the delta form has headroom at 4500");
-  assert.match(prompt, /Scene 1 \(intro\): currently 21 words, must be 40-60 words/);
+  // The intro's role minimum is 20 now, so a 21-word intro is no longer the first short scene.
+  assert.match(prompt, /Scene 2 \(reveal\): currently 21 words, must be 25-45 words/);
   assert.match(prompt, /Return ONLY the scenes listed below/);
   assert.match(prompt, /"updates"/);
   assert.ok(!/"visual"/.test(prompt.split("CURRENT SCRIPT")[0]), "no visual field is asked for");
@@ -97,14 +98,14 @@ test("generator prompt states sentence counts, hard per-scene minimums and a tot
   // Ten shows at three scenes each: the band runs from the call's role minima to its role maxima,
   // both scaled by the same factor (main, 2026-12-26 - the ceiling is no longer a 5% window over the
   // minimum, which at one scene per call was a three-word window no writer could hit).
-  const callMin = 40 + 10 * (25 + 55 + 40) + 30;
-  const callMax = 60 + 10 * (45 + 75 + 80) + 50;
+  const callMin = COUNTDOWN_ROLE_WORDS.intro.min + 10 * (25 + 55 + 40) + COUNTDOWN_ROLE_WORDS.outro.min;
+  const callMax = COUNTDOWN_ROLE_WORDS.intro.max + 10 * (45 + 75 + 80) + COUNTDOWN_ROLE_WORDS.outro.max;
   assert.ok(p.includes(`between ${callMin} and ${callMax} words`), `prompt states the band ${callMin}-${callMax}`);
   assert.match(p, /Count each scene's words before you write the next one/);
   assert.match(p, /4-5 full sentences, 55-75 words, never under 55/);
   assert.match(p, /2 full sentences, 25-45 words, never under 25/);
-  assert.match(p, /2-3 full sentences, 40-60 words, never under 40/);
-  assert.match(p, /2 sentences, 30-50 words, never under 30/);
+  assert.match(p, /2-3 full sentences, 20-40 words, never under 20/);
+  assert.match(p, /2 sentences, 15-30 words, never under 15/);
   assert.ok(!/one punchy hook line/.test(p), "the brevity framing that undershot on both scheduled runs is gone");
   assert.equal(p.match(/Output exactly 32 scenes/)[0], "Output exactly 32 scenes");
 });
@@ -167,8 +168,8 @@ test("the per-call prompt is bounded: summaries are trimmed and the payload stay
   assert.ok(p.length < 8200, `prompt must stay small, got ${p.length} chars`);
   // The band the prompt states is the one countdownCallBand computes: role minima to role maxima,
   // scaled by the same factor (main, 2026-12-26 - a 5% window over the minimum is not a band).
-  const callMin = 40 + 5 * (25 + 55 + 40);
-  const callMax = 60 + 5 * (45 + 75 + 80);
+  const callMin = 20 + 5 * (25 + 55 + 40);
+  const callMax = 40 + 5 * (45 + 75 + 80);
   assert.ok(p.includes(`between ${callMin} and ${callMax} words`), `prompt states the band ${callMin}-${callMax}`);
   assert.equal(p.match(/Output exactly 16 scenes/)[0], "Output exactly 16 scenes");
 });
