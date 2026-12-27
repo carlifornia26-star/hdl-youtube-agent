@@ -1048,8 +1048,13 @@ export function clampLineToWords(line, maxWords) {
     used += w;
   }
   if (kept.length) return kept.join(" ").trim();
-  // No whole sentence fits (a single monster sentence): fall back to a hard word cut.
-  return text.split(/\s+/).slice(0, maxWords).join(" ").replace(/[,;:]$/, "") + ".";
+  // NEVER CUT MID-SENTENCE (main, 2026-12-27). The old fallback here sliced at a word count and glued a
+  // full stop on the end, which is how "with its intricate plot and memorable." and "forcing her to
+  // navigate." reached the narration of run 52128768046: a narrator reading that sounds broken, and a
+  // viewer who hears one broken sentence stops trusting the rest. An empty return means "this line
+  // cannot be trimmed without becoming a fragment" and the clamp leaves the scene alone, so the call
+  // stays over its ceiling, the repair is refused and the call retries.
+  return "";
 }
 
 // The total ceiling decides whether trimming is warranted (main, 2026-12-13, reshaped 2026-12-27). A
@@ -1085,15 +1090,13 @@ export function clampScenesToRoleMax(scenes, maxTotalWords = COUNTDOWN_MAX_TOTAL
     if (remaining === 0) break;
     const trim = Math.min(remaining, count - max);
     const keep = count - trim;
-    let line = clampLineToWords(scenes[index].line, keep);
-    // A sentence cut may discard more than the precise remaining overage.
-    // Keep exactly the required prefix instead in that case.
-    if (wordCount(line) !== keep) {
-      line = scenes[index].line.trim().split(/\s+/).slice(0, keep).join(" ").replace(/[,;:]$/, "");
-      if (!/[.!?]["')\]]?$/.test(line)) line += ".";
-    }
+    const line = clampLineToWords(scenes[index].line, keep);
+    // A trim that cannot stop at a sentence boundary leaves this scene alone: a fragment is worse than
+    // an over-long entry, and leaving it keeps the call over its ceiling so the caller refuses and
+    // retries (main, 2026-12-27).
+    if (!line) continue;
     clamped[index] = { ...scenes[index], line };
-    remaining -= trim;
+    remaining -= count - wordCount(line);
     changed++;
   }
   // Nothing above a role maximum means nothing to clamp - and a call that is a few words over its
@@ -1119,13 +1122,10 @@ export function clampScenesToRoleMax(scenes, maxTotalWords = COUNTDOWN_MAX_TOTAL
       if (room === 0) continue;
       const trim = Math.min(remaining, room);
       const keep = current - trim;
-      let line = clampLineToWords(clamped[index].line, keep);
-      if (wordCount(line) !== keep) {
-        line = clamped[index].line.trim().split(/\s+/).slice(0, keep).join(" ").replace(/[,;:]$/, "");
-        if (!/[.!?]["')\]]?$/.test(line)) line += ".";
-      }
+      const line = clampLineToWords(clamped[index].line, keep);
+      if (!line) continue;
       clamped[index] = { ...clamped[index], line };
-      remaining -= trim;
+      remaining -= current - wordCount(line);
       changed++;
     }
   }
