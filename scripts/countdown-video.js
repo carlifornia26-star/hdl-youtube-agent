@@ -882,10 +882,15 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
         const repairedWords = repaired.scenes.reduce((a, sc) => a + wordCount(sc.line), 0);
         // Entry integrity by rank, not by punctuation: the model writes "#10.", "#10" and "10." on
         // different days, and a check that only accepts one of them refuses good scripts.
-        const joined = repaired.scenes.map((sc) => String(sc.line)).join(" ");
-        const ranksPresent = chunk.shows.filter((_, i) => new RegExp(`(^|[^0-9])#?${chunk.rankStart - i}([^0-9]|$)`).test(joined)).length;
+        // The clamp's own acceptance reads the strict test too (main, 2026-12-27): the old regex made
+        // the hash optional and accepted a bare number anywhere in the call, so a repair that dropped a
+        // reveal still passed here. This is a draft check - the score that counts is taken on the final
+        // script after every transformation - but a repair that loses a reveal should be refused now
+        // rather than discovered later.
+        const missingAfterRepair = missingRankReveals(repaired.scenes, chunk.shows, chunk.rankStart);
+        const ranksPresent = chunk.shows.length - missingAfterRepair.length;
         const scenesIntact = repaired.scenes.length === parsed.length;
-        const entriesIntact = ranksPresent >= chunk.shows.length;
+        const entriesIntact = missingAfterRepair.length === 0;
         const inside = repairedWords <= overshoot.ceiling && repairedWords >= callBand.min;
         if (scenesIntact && entriesIntact && inside) {
           console.log(
