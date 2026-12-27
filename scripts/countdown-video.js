@@ -190,7 +190,7 @@ export function deriveEntryCount({
   budgetSeconds = MASTER_BUDGET_SECONDS,
   overheadSeconds = fittedVoiceFor("af_heart")?.countdownHoldSeconds ?? SCENE_OVERHEAD_SECONDS,
   perShow = requiredScenesPerShow(),
-  headroom = ENTRY_FIT_HEADROOM,
+  ceilingSeconds = COUNTDOWN_CEILING_SECONDS,
   maxEntries = COUNTDOWN_SHOWS,
 } = {}) {
   const fixedMin = COUNTDOWN_ROLE_WORDS.intro.min + COUNTDOWN_ROLE_WORDS.outro.min;
@@ -201,12 +201,21 @@ export function deriveEntryCount({
     if (speechSeconds <= 0) continue;
     const speechWords = Math.floor(speechSeconds * wordsPerSecond);
     const minimumWords = fixedMin + entries * scenesPerShowMinimum(perShow);
-    last = { entries, scenes, speechSeconds, speechWords, minimumWords };
-    if (minimumWords <= speechWords * (1 - headroom)) {
-      return { ...last, fitted: true, headroomWords: speechWords - minimumWords, wordsPerSecond, budgetSeconds, overheadSeconds, headroom };
+    // Projected at the rate being asked about, so a voice that cannot carry the format is refused
+    // for its own rate rather than judged against af_heart's.
+    const projectedSeconds = minimumWords / wordsPerSecond + scenes * overheadSeconds;
+    last = { entries, scenes, speechSeconds, speechWords, minimumWords, projectedSeconds };
+    // MEASURED AGAINST THE OPERATIVE BOUND, NOT THE PLANNING TARGET (main, 2026-12-27). The 500s
+    // target is a budget, not a limit: a format whose role minima project 564s is a format that fits
+    // the 620s gate and overshoots the budget, which is what a budget is for. Comparing the minima to
+    // the speech left inside 500s answered eight while the format is ten, and the 10% headroom made
+    // it worse - it was margin against a number that is not the limit. The ceiling is the limit, and
+    // the margin is the distance the minima already sit below it.
+    if (projectedSeconds <= ceilingSeconds) {
+      return { ...last, fitted: true, headroomSeconds: ceilingSeconds - projectedSeconds, wordsPerSecond, budgetSeconds, overheadSeconds, ceilingSeconds };
     }
   }
-  return { entries: 0, scenes: 0, speechSeconds: 0, speechWords: 0, minimumWords: 0, fitted: false, last, wordsPerSecond, budgetSeconds, overheadSeconds, headroom };
+  return { entries: 0, scenes: 0, speechSeconds: 0, speechWords: 0, minimumWords: 0, fitted: false, last, wordsPerSecond, budgetSeconds, overheadSeconds, ceilingSeconds };
 }
 
 // The floor in words for a script that carries its own scene overhead: 480s of master is 480s minus
@@ -313,6 +322,64 @@ export function formatFitsVoice({ runtimeBudget, maxTotalWords, showsCount = COU
     wordsPerSecond,
     floorSeconds: band.min / wordsPerSecond,
     ceilingSeconds: maxTotalWords / wordsPerSecond,
+  };
+}
+
+// ONE MODEL, AND EVERY NUMBER READS OFF IT (main, 2026-12-27). Three tables had been disagreeing:
+// the planning target (1,068 words for 500s), the role minima (1,235 words, which project 564s), and
+// the per-call bands (which sum to 1,053 by midpoint). Only the first is a budget; the second was a
+// second budget 16% larger, and it is the one the prompt stated per scene, so the writer was told to
+// write 120 words a show inside a band of 90-110 and split the difference by undershooting the
+// instruction. This function is the single source: the budget comes from the seconds and the fitted
+// voice, a declared per-call distribution normalises onto that budget, and every band and floor is
+// read off the distribution. The role words stay what main said they are - guidance for what a scene
+// contains, read by the prompt, never summed into a ceiling.
+export const COUNTDOWN_CALL_WEIGHTS = { intro: 30, show: 100, outro: 20 };
+
+export function countdownBudgetModel({
+  budgetSeconds = MASTER_BUDGET_SECONDS,
+  shows = COUNTDOWN_SHOWS,
+  perShow = requiredScenesPerShow(),
+  fit = fittedVoiceFor("af_heart"),
+  weights = COUNTDOWN_CALL_WEIGHTS,
+} = {}) {
+  const scenes = shows * perShow + 2;
+  const speechSeconds = Math.max(0, budgetSeconds - scenes * fit.countdownHoldSeconds);
+  const words = Math.floor(speechSeconds * fit.wps);
+  const declared = weights.intro + shows * weights.show + weights.outro;
+  const scale = declared > 0 ? words / declared : 1;
+  const bandFor = (share) => ({ min: Math.round(share * 0.9), max: Math.round(share * 1.1) });
+  const make = (key, label, shareWords, callScenes) => {
+    const band = bandFor(shareWords);
+    return {
+      key,
+      label,
+      scenes: callScenes,
+      share: Math.round(shareWords * 10) / 10,
+      band,
+      floor: Math.round(band.min * (1 - COUNTDOWN_CALL_UNDERSHOOT_LIMIT)),
+    };
+  };
+  const calls = [
+    make("intro", "intro", weights.intro * scale, 1),
+    ...Array.from({ length: shows }, (_, i) => make(`show${shows - i}`, `#${shows - i}`, weights.show * scale, perShow)),
+    make("outro", "outro", weights.outro * scale, 1),
+  ];
+  return {
+    budgetSeconds,
+    shows,
+    perShow,
+    scenes,
+    speechSeconds,
+    words,
+    scale,
+    calls,
+    // The operative bound: the gate, measured on the projection at this scene count.
+    gate: {
+      minWords: wordsForMasterSeconds(TARGET_MIN_SECONDS, scenes, fit),
+      maxWords: wordsForMasterSeconds(COUNTDOWN_CEILING_SECONDS, scenes, fit),
+    },
+    projectedSeconds: masterSecondsForWords(words, scenes, fit),
   };
 }
 
@@ -626,19 +693,25 @@ export function buildCountdownScriptPrompt({
     `VERIFIED SHOW DATA (this is the entire factual basis - never invent facts, dates, ratings, networks or plot claims beyond it):\n${showList}\n\n` +
     `RULES:\n` +
     `- Output exactly ${sceneCount} scene${sceneCount === 1 ? "" : "s"}: ${shape}.\n` +
-    `- WORD BUDGET RULE, and it has two ends: every scene has a hard MAXIMUM as well as a minimum, and going over the maximum fails exactly like going under the minimum. Anything past a scene's maximum is cut off and thrown away, so a scene written at 100 words loses more than half of itself and the finished video comes out short. Count each scene's words before you write the next one.\n` +
-    `- THIS CALL'S SIZE, and it is enforced after you answer: exactly ${sceneCount} scenes, between ${band.min} and ${band.max} words in total, which is about ${wordsPerScene} words per scene - write every scene to that length. ` +
-    `A SINGLE scene over its own maximum fails the whole call: the rank reveal must stay at or under 45 words, the why at or under 75, the detail at or under 80. Ten times the ask is not a longer video, it is a rejected answer. ` +
-    `A response outside that total is rejected whole and the day's video is lost, so count the words as you write and stop a scene when it reaches its role maximum. ` +
-    `Divide the total across the scenes, counting only words that will be spoken. Do not pad, repeat an earlier point, or drop a scene.\n` +
+    // ONE NUMBER, AND IT IS THE CALL'S OWN BAND (main, 2026-12-27). The per-scene word counts that
+    // used to sit here were a third statement of the same budget: a why scene was described as 55-75
+    // words inside a call that had about 100 words for three scenes, so the writer was told to write
+    // 120 words a show where the band allowed 90-110 and it resolved the contradiction by
+    // undershooting the instruction. Three tables of numbers in this pipeline had drifted apart
+    // before; content guidance cannot drift from a budget it does not restate. The scenes are told
+    // what they must contain, and the only number the writer sees is the band it must land inside.
+    `- WORD BUDGET RULE: this call has ONE number, below, and it is the total for all its scenes. Anything outside it is rejected whole and the day's video is lost.\n` +
+    `- THIS CALL'S SIZE, enforced after you answer: exactly ${sceneCount} scenes, between ${band.min} and ${band.max} words in total. ` +
+    `Divide that total across the scenes, counting only words that will be spoken, and keep the scenes in proportion to each other - a scene that runs long is eating the words another scene needs. ` +
+    `Do not pad, repeat an earlier point, or drop a scene.\n` +
     (includeIntro
-      ? `- Scene 1 (intro): 2-3 full sentences, ${COUNTDOWN_ROLE_WORDS.intro.min}-${COUNTDOWN_ROLE_WORDS.intro.max} words, never under ${COUNTDOWN_ROLE_WORDS.intro.min}, never over ${COUNTDOWN_ROLE_WORDS.intro.max}. A sharp hook about this countdown and exactly what the viewer gets. No greeting, no channel name.\n`
+      ? `- Scene 1 (intro): a sharp hook about this countdown and exactly what the viewer gets. No greeting, no channel name.\n`
       : "") +
-    `- For each show, scene A (the rank reveal): 2 full sentences, 25-45 words, never under 25, never over 45 - "#N. Show Name." and then one sentence on why it is worth watching.\n` +
-    `- For each show, scene B (why it earns the rank): 4-5 full sentences, 55-75 words, never under 55, never over 75 - grounded ONLY in the verified summary/network/rating above, in your own words.\n` +
-    `- For each show, scene C (the detail that makes it concrete): 3 full sentences, 40-80 words, never under 40, never over 80 - one specific thing from the verified data, such as the network, the premiere, the rating or the status, plus what kind of evening it is. No new facts, no plot invention.\n` +
+    `- For each show, scene A (the rank reveal): "#N. Show Name." and then one sentence on why it is worth watching.\n` +
+    `- For each show, scene B (why it earns the rank): what the show is about and what is at stake for the people in it - grounded ONLY in the verified summary above, in your own words.\n` +
+    `- For each show, scene C (the detail that makes it concrete): one specific thing from the verified data - the network, the premiere date, the rating or the status - plus what kind of evening it is. No new facts, no plot invention.\n` +
     (includeOutro
-      ? `- Final scene (outro): 2 sentences, ${COUNTDOWN_ROLE_WORDS.outro.min}-${COUNTDOWN_ROLE_WORDS.outro.max} words, never under ${COUNTDOWN_ROLE_WORDS.outro.min}, never over ${COUNTDOWN_ROLE_WORDS.outro.max}. Which of the ${shows.length} to start with tonight, then a natural subscribe-for-the-next-countdown line. This is the ONLY scene that may ask for anything.\n`
+      ? `- Final scene (outro): which of the ${shows.length} to start with tonight, then a natural subscribe-for-the-next-countdown line. This is the ONLY scene that may ask for anything.\n`
       : "") +
     `- Never repeat a sentence or a 6+ word phrase across scenes. Never start two scenes the same way. Never mention any rank except in its own reveal scene.\n` +
     `- Each scene's "visual": 2-4 words only, a literally-filmable stock-footage subject matching the show's genre and mood (for example "neon city night", "foggy forest path") - never the show's name, actors, or anything that would require copyrighted footage.\n` +
@@ -694,7 +767,7 @@ export function buildCountdownOutroPrompt(opts) {
 // cut off at the 2200-token cap with "Unterminated string in JSON at position 10306". The cap has
 // to fit the chunk's words, not the other way round.
 export const COUNTDOWN_SCRIPT_CALL_MAX_TOKENS = 3200;
-export async function generateCountdownScript({ format, shows, genre, monthName, year, callModel = runWorkersAi, runtimeBudget = null }) {
+export async function generateCountdownScript({ format, shows, genre, monthName, year, callModel = runWorkersAi, runtimeBudget = null, fit = null }) {
   // ONE CALL PER SHOW, with the intro and the outro as calls of their own (main, 2026-12-26).
   //
   // Three shows a call was the shape that failed four nights running, and the failure was never the
@@ -728,41 +801,31 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
   }
   chunks.push({ shows: [], includeIntro: true, includeOutro: false, label: "intro" });
   chunks.push({ shows: [], includeIntro: false, includeOutro: true, rankStart: 1, label: "outro" });
-  // Per-call target from this chunk's own role minimums, so it moves with the show count instead of
-  // being a flat number that has to be kept in agreement with it by hand.
-  const perCallTarget = (chunkShows, hasIntro, hasOutro) =>
-    (hasIntro ? COUNTDOWN_ROLE_WORDS.intro.min : 0) +
-    chunkShows * scenesPerShowMinimum(requiredScenesPerShow()) +
-    (hasOutro ? COUNTDOWN_ROLE_WORDS.outro.min : 0);
-  // EACH CALL'S BAND IS ITS SHARE OF THE FITTED BUDGET (main, 2026-12-26). The band used to be the
-  // call's role minima, which assume 120 words a show; the writer produces 100-102 (runs 51949340920
-  // and 51950371460), and the plan's own budget is 100.9 a show. So the band demanded more than the
-  // budget asked for, and every show call failed a band it was meeting the plan for. The share is
-  // apportioned by role minima - which keeps the SHAPE the roles describe - and the tolerance is a
-  // tenth either way. The role table stays as the prompt's guidance for what a scene contains; it is
-  // no longer the band floor. The 480s encoded gate and the total projection are untouched.
-  const totalMinimums = perCallTarget(shows.length, true, true);
-  // THE INTRO AND THE OUTRO GET THEIR ROLE RANGE, NOT A SHARE OF THE BUDGET (main, 2026-12-26).
-  // A share of the 1,068-word budget put the intro's band at 30-37 words while the role table says an
-  // intro is 40-60, so the call was asked for less than its own role holds and its floor (27) was a
-  // number the role table does not recognise. Run 51957683518 passed all ten show calls and then died
-  // on the intro at 26 words against that floor - one word under a floor that should not have been
-  // there. Their role minima come out of the budget first and the shows split what is left, so the
-  // floor of every call is its role minimum, which is the rule main set.
-  const introOutroWords = COUNTDOWN_ROLE_WORDS.intro.min + COUNTDOWN_ROLE_WORDS.outro.min;
-  const shareBand = (chunkShows, hasIntro, hasOutro) => {
-    if (chunkShows === 0 && hasIntro) {
-      return { min: COUNTDOWN_ROLE_WORDS.intro.min, max: COUNTDOWN_ROLE_WORDS.intro.max };
-    }
-    if (chunkShows === 0 && hasOutro) {
-      return { min: COUNTDOWN_ROLE_WORDS.outro.min, max: COUNTDOWN_ROLE_WORDS.outro.max };
-    }
-    const showPool = Math.max(0, (runtimeBudget?.targetWords || 0) - introOutroWords);
-    const showMinimums = Math.max(1, totalMinimums - introOutroWords);
-    const share = showPool > 0
-      ? (showPool * perCallTarget(chunkShows, false, false)) / showMinimums
-      : perCallTarget(chunkShows, hasIntro, hasOutro);
-    return { min: Math.round(share * 0.9), max: Math.round(share * 1.1) };
+  // EVERY CALL'S BAND COMES FROM THE ONE MODEL (main, 2026-12-27). It used to be a share of the
+  // budget apportioned by the role minima, with the intro and the outro taking their role ranges -
+  // three tables of numbers that had drifted apart, so a show was told 120 words of role minimums
+  // inside a band of 90-110. countdownBudgetModel() derives the budget from the seconds and the
+  // fitted voice, normalises a declared per-call distribution onto it, and hands back each call's
+  // share, band and floor. Nothing here recomputes a number.
+  const budgetModel = countdownBudgetModel({
+    budgetSeconds: runtimeBudget?.targetSeconds ?? MASTER_BUDGET_SECONDS,
+    shows: shows.length,
+    perShow: requiredScenesPerShow(),
+    // The voice this run actually narrates with, so a changed pin does not size the calls from
+    // af_heart's numbers.
+    fit: fit || fittedVoiceFor("af_heart"),
+  });
+  const callPlan = new Map(budgetModel.calls.map((c) => [c.key, c]));
+  const planFor = (chunk, includeIntro, includeOutro) => {
+    if (includeIntro) return callPlan.get("intro");
+    if (includeOutro) return callPlan.get("outro");
+    // One show a call, so a show chunk is a single entry of the distribution; its rank is the key.
+    const rank = chunk.rankStart ?? shows.length;
+    return callPlan.get(`show${rank}`) ?? budgetModel.calls[1];
+  };
+  const shareBand = (chunk, includeIntro, includeOutro) => {
+    const plan = planFor(chunk, includeIntro, includeOutro);
+    return plan ? plan.band : { min: 0, max: 0 };
   };
   const showScenes = [];
   const introScenes = [];
@@ -773,13 +836,12 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
   for (const [index, chunk] of chunks.entries()) {
     const includeIntro = chunk.includeIntro === true;
     const includeOutro = chunk.includeOutro === true;
-    const callTargetWords = Math.ceil(perCallTarget(chunk.shows.length, includeIntro, includeOutro) *
-      Math.max(1, (runtimeBudget?.targetWords || 0) / countdownWordBand(shows.length).min));
+    const callTargetWords = Math.round(planFor(chunk, includeIntro, includeOutro)?.share ?? 0);
     // The intro and the outro get their own prompts. Reusing the multi-show prompt with an EMPTY show
     // list gave them a block of per-show scene rules that did not apply and a single "1 intro" scene,
     // and the model answered with a hook line: 21, 43 and 20 words against bands of 51-54, 51-77 and
     // 40-77 (runs 51934668658, 51941414316, 51942344031). The band was never the fault.
-    const callShareBand = shareBand(chunk.shows.length, includeIntro, includeOutro);
+    const callShareBand = shareBand(chunk, includeIntro, includeOutro);
     let prompt = includeIntro
       ? buildCountdownIntroPrompt({ format, shows, genre, monthName, year, titleText, targetWords: callTargetWords, bandOverride: callShareBand })
       : includeOutro
@@ -1621,28 +1683,29 @@ async function main() {
   console.log(
     `Format: ${fit.entries} shows, ${fit.scenes} scenes, ${fit.speechWords} words at ${voiceFit.wps} words/s ` +
       `+ ${voiceFit.countdownHoldSeconds}s a scene = ${masterSecondsForWords(fit.speechWords, fit.scenes, voiceFit).toFixed(1)}s of master ` +
-      `(planning target ${runtimeBudget.targetSeconds}s); role minimums ${fit.minimumWords} ` +
-      `(${masterSecondsForWords(fit.minimumWords, fit.scenes, voiceFit).toFixed(1)}s, still inside the ${COUNTDOWN_CEILING_SECONDS}s ceiling); ` +
+      `(planning target ${runtimeBudget.targetSeconds}s); role minimums ${fit.minimumWords} are guidance for what a scene contains ` +
+      `(${masterSecondsForWords(fit.minimumWords, fit.scenes, voiceFit).toFixed(1)}s, inside the ${COUNTDOWN_CEILING_SECONDS}s ceiling, not the budget); ` +
       `word bounds ${wordFloorForGate()}-${wordCeilingForGate()} from the ${TARGET_MIN_SECONDS}-${COUNTDOWN_CEILING_SECONDS}s gate.`
   );
   const { shows, genre } = selectShows(format, pool, state, fit.entries);
   gateShowCount = shows.length;
   console.log(`Selected shows: ${shows.map((s) => s.name).join(" | ")}`);
-  const band = countdownWordBand(shows.length);
-  // The role maxima are the real ceiling on what the writer can produce: a budget above them asks for
-  // words the format cannot hold, and the clamp then cuts the script instead (main, 2026-12-25).
-  if (scriptBudget.targetWords > band.max) {
-    console.log(
-      `Master model asked for ${scriptBudget.targetWords} words; the ${shows.length}-show role maxima cap this ` +
-        `script at ${band.max}, so the budget follows the format.`
-    );
-    scriptBudget.targetWords = band.max;
-    maxTotalWords = wordCeilingForGate();
-  }
+  // THE BUDGET AND EVERY BAND COME FROM THE ONE MODEL (main, 2026-12-27). The role minima are no
+  // longer summed into a second budget here - that sum (1,235 words, 564s) is guidance for what a
+  // scene contains and is not the number the writer is given. What this prints is the model: the
+  // budget, each call's share and band, and the gate the finished script has to land inside.
+  const budgetModel = countdownBudgetModel({
+    budgetSeconds: runtimeBudget.targetSeconds,
+    shows: shows.length,
+    perShow: requiredScenesPerShow(),
+    fit: voiceFit,
+  });
   console.log(
-    `Scene budget: ${scriptBudget.targetWords} words at ${runtimeBudget.wordsPerSecond} words/s, ` +
-      `${shows.length} shows x ${requiredScenesPerShow()} scenes per show = ${countdownScenesForShows(shows.length)} scenes, ` +
-      `minimums summing to ${band.min} words against the ${maxTotalWords}-word ceiling.`
+    `Scene budget: ${budgetModel.words} words over ${budgetModel.scenes} scenes at ${voiceFit.wps} words/s ` +
+      `+ ${voiceFit.countdownHoldSeconds}s a scene = ${budgetModel.projectedSeconds.toFixed(1)}s of master ` +
+      `(planning target ${runtimeBudget.targetSeconds}s); shares ${budgetModel.calls.map((c) => `${c.label} ${c.share}`).slice(0, 3).join(", ")} ... ` +
+      `${budgetModel.calls.at(-1).label} ${budgetModel.calls.at(-1).share}; ` +
+      `gate ${budgetModel.gate.minWords}-${budgetModel.gate.maxWords} words (${TARGET_MIN_SECONDS}-${COUNTDOWN_CEILING_SECONDS}s).`
   );
   const floorWordsHere = wordFloorForGate();
   if (scriptBudget.targetWords < floorWordsHere) {
@@ -1653,7 +1716,7 @@ async function main() {
   }
 
   // 2) Script (Workers AI, JSON schema, quota fallback to the 8B model).
-  let scenes = await generateCountdownScript({ format, shows, genre, monthName, year, runtimeBudget: scriptBudget });
+  let scenes = await generateCountdownScript({ format, shows, genre, monthName, year, runtimeBudget: scriptBudget, fit: voiceFit });
   // 2026-12-21 (main): the expansion call is NO LONGER gated on the run being public. Evidence:
   // four of the six runs that produced no video were localized runs whose masters came in short
   // (es 340.8s, ar 342.1s and 393.3s, fr 470.1s), and every one of them skipped this expansion
