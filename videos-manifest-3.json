@@ -11,10 +11,13 @@
       "description": "Top 10 Series You Need to Watch in 2026 - a faceless countdown built from current public data.\n\n#10 War - HBO (rating 6.5)\n#9 Treasure Island - MGM+ (rating 6.5)\n#8 Iyanu - Cartoon Network (rating 6.2)\n#7 A Tale Of Two Cities - MGM+ (rating 6)\n#6 Fightland - STARZ (rating 4)\n#5 Paramount - Tencent QQ\n#4 Big Brother: The Group Chat - ITV2\n#3 Undercover Miss Hong - tvN\n#2 Belle Collective: Birmingham - Oprah Winfrey Network\n#1 Our Happy Days - KBS1\n\nRankings and metadata verified against Wikipedia",
       "thumbnail_url": null,
       "duration_seconds": 545,
-      "published_at": "2026-12-28T16:00:00Z",
+      "published_at": null,
       "script_repair_failed": null,
       "music_track": "Healing",
-      "music_attribution": "Music: \"Healing\" by Kevin MacLeod (incompetech.com) — licensed under Creative Commons: By Attribution 4.0 (creativecommons.org/licenses/by/4.0/)"
+      "music_attribution": "Music: \"Healing\" by Kevin MacLeod (incompetech.com) — licensed under Creative Commons: By Attribution 4.0 (creativecommons.org/licenses/by/4.0/)",
+      "held_at": "2026-12-27T18:06:03.665Z",
+      "held_reason": "Held before its 16:00Z publish (main, 2026-12-27): six of ten rank reveals are missing from the narration and clamped entries end mid-sentence. publishAt would not clear, so it is pushed to 2027-12-31 as the documented fallback. Reversible.",
+      "held_by_run": "https://github.com/carlifornia26-star/hdl-youtube-agent/actions/runs/52149659447"
     },
     {
       "video_id": "oVPdhHwxwQ4",
@@ -1249,5 +1252,5 @@
       "published_at": "2026-08-30T06:33:49.681Z"
     }
   ],
-  "updated_at": "2026-12-27T15:58:53.201Z"
+  "updated_at": "2026-12-27T18:06:03.665Z"
 }
