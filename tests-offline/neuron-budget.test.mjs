@@ -11,7 +11,8 @@ import os from "node:os";
 import path from "node:path";
 import {
   DAILY_FREE_NEURONS, IMAGE_LANE_RESERVE_NEURONS, VIDEO_RUN_ESTIMATE_NEURONS,
-  preflight, readLedger, recordRun, remainingForVideo,
+  START_CEILING_NEURONS, OTHER_DAILY_SPENDERS, otherDailySpend,
+  addCallSpend, preflight, readLedger, recordRun, remainingForVideo,
 } from "../scripts/neuron-budget.js";
 
 async function tmpLedger() {
@@ -43,11 +44,12 @@ test("a run is allowed when the pool can afford it and refused when it cannot", 
   assert.equal(afterTwo.ok, true, "two runs still leave room for a third");
   assert.equal(afterTwo.spent, 5850);
 
+  // THE START CEILING IS 7,000 NOW (main, 2026-12-27), so the third run is refused before the pool
+  // arithmetic even matters: 8,775 committed against a 7,000 start ceiling.
   await recordRun({ runId: "3", neurons: 2925, ledgerPath });
   const afterThree = await preflight({ ledgerPath });
   assert.equal(afterThree.ok, false);
-  assert.match(afterThree.reason, /cannot afford this run/);
-  assert.equal(afterThree.remaining, DAILY_FREE_NEURONS - IMAGE_LANE_RESERVE_NEURONS - 8775);
+  assert.match(afterThree.reason, /start ceiling/);
 });
 
 test("a corrupt ledger is refused, not treated as empty", async () => {
@@ -86,4 +88,54 @@ test("recording accumulates and keeps the run ids", async () => {
 
 test("the guard's own estimate is the figure the workflow comments use", () => {
   assert.equal(VIDEO_RUN_ESTIMATE_NEURONS, 2925);
+});
+
+test("the start ceiling is 7,000 of the 10,000 pool, and the only other spender is named", () => {
+  assert.equal(START_CEILING_NEURONS, 7000);
+  assert.equal(DAILY_FREE_NEURONS - START_CEILING_NEURONS, 3000, "3,000 of headroom for a miscalculation");
+  // Cloud Palat's embeddings: 76 a day, hard-capped by design. Everything else on the account is ours.
+  assert.deepEqual(OTHER_DAILY_SPENDERS, { cloudPalatEmbeddings: 76 });
+  assert.equal(otherDailySpend(), 76);
+});
+
+test("a day at the ceiling is refused even though the pool would still serve it", async () => {
+  const ledgerPath = await tmpLedger();
+  await recordRun({ runId: "1", neurons: 7000 - otherDailySpend(), ledgerPath });
+  const at = await preflight({ ledgerPath });
+  assert.equal(at.ok, false, "7,000 committed is the ceiling, not a budget to spend up to");
+  assert.match(at.reason, /Cloud Palat/);
+  const below = await tmpLedger();
+  await recordRun({ runId: "1", neurons: 5500, ledgerPath: below });
+  assert.equal((await preflight({ ledgerPath: below })).ok, true);
+});
+
+test("spend is written per call, so a run that dies mid-way still has books", async () => {
+  const ledgerPath = await tmpLedger();
+  await addCallSpend({ model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", neurons: 12.5, ledgerPath });
+  await addCallSpend({ model: "@cf/meta/llama-3.1-8b-instruct-fast", neurons: 3.25, ledgerPath });
+  const l = await readLedger(ledgerPath);
+  // The ledger stores one decimal place, so 12.5 + 3.25 lands at 15.8; the calls keep the exact figures.
+  assert.equal(l.neurons, 15.8);
+  assert.equal(l.calls.length, 2);
+  assert.equal(l.calls[1].model, "@cf/meta/llama-3.1-8b-instruct-fast");
+  const bad = await addCallSpend({ neurons: NaN, ledgerPath });
+  assert.equal(bad.recorded, false);
+});
+
+test("every AI call adds its own neurons when the lane names a ledger", async () => {
+  const ledgerPath = await tmpLedger();
+  const before = process.env.AI_SPEND_LEDGER;
+  process.env.AI_SPEND_LEDGER = ledgerPath;
+  try {
+    const { recordAiCall, flushSpendWrites } = await import("../scripts/cf-ai.js");
+    recordAiCall("@cf/meta/llama-3.3-70b-instruct-fp8-fast", { usage: { prompt_tokens: 1000, completion_tokens: 500, total_tokens: 1500 } });
+    await flushSpendWrites();
+    const l = await readLedger(ledgerPath);
+    // 1,000 prompt + 500 completion at the published 70B rates: 0.026668 + 0.1024025 per 1k tokens.
+    assert.ok(l.neurons > 0, `recorded ${l.neurons}`);
+    assert.equal(l.calls.length, 1);
+  } finally {
+    if (before === undefined) delete process.env.AI_SPEND_LEDGER;
+    else process.env.AI_SPEND_LEDGER = before;
+  }
 });
