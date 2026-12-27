@@ -103,12 +103,21 @@ export const NARRATION_WORDS_PER_SECOND = KOKORO_BASELINE_WPS; // measured: teas
 
 export const COUNTDOWN_SHOWS = 10;
 
+// THE SINGLE-SCENE ROLES ARE SET FROM WHAT THE WRITER ACTUALLY PRODUCES (main, 2026-12-27). A range
+// the writer has never once approached in four runs is a wish, not a specification. The outro drew
+// 15, 16, 17 and 17 words across runs 51957683518, 51958919140, 52010444052 and 52063468365 against
+// a role minimum of 30; the intro drew 20, 21, 25 and 43 against a minimum of 40. Both are one-scene
+// calls with a fixed job - a hook and a sign-off - and both were landing on their floors instead of
+// inside their ranges, which is a badly rigged net rather than a safe one. The floors that follow
+// from these ranges are 12 and 9, and a call that cannot reach those is still a call that wrote
+// nothing. The show roles are untouched: they are the range the ten entries are measured against and
+// they move on the encoded evidence after a run, not on this argument.
 export const COUNTDOWN_ROLE_WORDS = {
-  intro: { min: 40, max: 60 },
+  intro: { min: 20, max: 40 },
   reveal: { min: 25, max: 45 },
   why: { min: 55, max: 75 },
   detail: { min: 40, max: 80 },
-  outro: { min: 30, max: 50 },
+  outro: { min: 15, max: 30 },
 };
 
 // The scenes a single show carries, in order. Two is the old shape (reveal, why); the third is what
@@ -141,10 +150,18 @@ export function requiredScenesPerShow(floorSeconds = TARGET_MIN_SECONDS) {
 // Whether the roles available can cover a given floor at the fixed show count. At ten shows and the
 // three roles above, the minimums reach 1,270 words, about 481s: a substantially longer floor needs a
 // fourth role with its own range, and the run says so instead of quietly publishing short.
+// MEASURED WITH THE SCENE OVERHEAD, NOT AS IF EVERY SECOND WERE SPEECH (main, 2026-12-27). The old
+// form compared the format's role minima to 480 x the words-per-second rate, which asks for words
+// that also have to carry 2.73s of scene transitions each: at 32 scenes that is 87s of master, so
+// the naive number demanded 1,268 words where the fitted model needs 1,016. It only passed before
+// because the role minima cleared it by two words; lowering the single-scene roles by 35 words made
+// a correct format look unreachable. The gate is the projection, so this measures the projection.
 export function countdownFloorReachable(floorSeconds = TARGET_MIN_SECONDS) {
   const fixedMin = COUNTDOWN_ROLE_WORDS.intro.min + COUNTDOWN_ROLE_WORDS.outro.min;
   const best = COUNTDOWN_SHOWS * scenesPerShowMinimum(COUNTDOWN_SHOW_SCENE_ROLES.length) + fixedMin;
-  return best >= countdownFloorWords(floorSeconds);
+  const scenes = countdownScenesForShows(COUNTDOWN_SHOWS);
+  const needed = wordsForMasterSeconds(floorSeconds, scenes, fittedVoiceFor("af_heart"));
+  return best >= needed;
 }
 
 // --- Deriving the entry count from the budget (main, 2026-12-24) -------------------------------
@@ -558,13 +575,13 @@ export function buildCountdownScriptPrompt({
   // ten of them pushed the request past the model's response timeout (two runs died on three
   // consecutive 408s on 2026-12-12 and 2026-12-13). The facts the script needs are the name,
   // network, premiere, rating, genres, status and the gist of the summary.
-  // THE WRITER GETS THE WHOLE VERIFIED SUMMARY (main, 2026-12-27). The prompt used to hand over the
-  // first 240 characters while research keeps 600. For most shows that is the setup and the hook; for
-  // #3 On Your Ground the opening 240 characters are pure backstory (a pitcher, a friend's death) and
-  // the plot turns - the lawyer, the agency, the first love, the rival - all sit past the cut, which
-  // is where that show's 69-word first draws come from. Nothing is invented by showing more: these
-  // are the verified facts the run already holds.
-  const SUMMARY_CHARS = 600;
+  // REVERTED (main, 2026-12-27): the writer was briefly handed the whole 600-character summary on the
+  // theory that the 240-character cut hid the plot turns. Run 52063468365 tested it and the first
+  // draws did not move - they still spanned 21 to 98, the two shortest had the shortest summaries
+  // (295 and 309 characters) and the 48 and 50 came with full ones, so there was no correlation to
+  // build on. A change that did not do what it claimed is removed rather than kept because it is
+  // harmless; the floor is what carries a short draw.
+  const SUMMARY_CHARS = 240;
   const showList = shows
     .map((s, i) => {
       const rank = rankStart - i;
@@ -610,13 +627,13 @@ export function buildCountdownScriptPrompt({
     `A response outside that total is rejected whole and the day's video is lost, so count the words as you write and stop a scene when it reaches its role maximum. ` +
     `Divide the total across the scenes, counting only words that will be spoken. Do not pad, repeat an earlier point, or drop a scene.\n` +
     (includeIntro
-      ? `- Scene 1 (intro): 2-3 full sentences, 40-60 words, never under 40, never over 60. A sharp hook about this countdown and exactly what the viewer gets. No greeting, no channel name.\n`
+      ? `- Scene 1 (intro): 2-3 full sentences, ${COUNTDOWN_ROLE_WORDS.intro.min}-${COUNTDOWN_ROLE_WORDS.intro.max} words, never under ${COUNTDOWN_ROLE_WORDS.intro.min}, never over ${COUNTDOWN_ROLE_WORDS.intro.max}. A sharp hook about this countdown and exactly what the viewer gets. No greeting, no channel name.\n`
       : "") +
     `- For each show, scene A (the rank reveal): 2 full sentences, 25-45 words, never under 25, never over 45 - "#N. Show Name." and then one sentence on why it is worth watching.\n` +
     `- For each show, scene B (why it earns the rank): 4-5 full sentences, 55-75 words, never under 55, never over 75 - grounded ONLY in the verified summary/network/rating above, in your own words.\n` +
     `- For each show, scene C (the detail that makes it concrete): 3 full sentences, 40-80 words, never under 40, never over 80 - one specific thing from the verified data, such as the network, the premiere, the rating or the status, plus what kind of evening it is. No new facts, no plot invention.\n` +
     (includeOutro
-      ? `- Final scene (outro): 2 sentences, 30-50 words, never under 30, never over 50. Which of the ${shows.length} to start with tonight, then a natural subscribe-for-the-next-countdown line. This is the ONLY scene that may ask for anything.\n`
+      ? `- Final scene (outro): 2 sentences, ${COUNTDOWN_ROLE_WORDS.outro.min}-${COUNTDOWN_ROLE_WORDS.outro.max} words, never under ${COUNTDOWN_ROLE_WORDS.outro.min}, never over ${COUNTDOWN_ROLE_WORDS.outro.max}. Which of the ${shows.length} to start with tonight, then a natural subscribe-for-the-next-countdown line. This is the ONLY scene that may ask for anything.\n`
       : "") +
     `- Never repeat a sentence or a 6+ word phrase across scenes. Never start two scenes the same way. Never mention any rank except in its own reveal scene.\n` +
     `- Each scene's "visual": 2-4 words only, a literally-filmable stock-footage subject matching the show's genre and mood (for example "neon city night", "foggy forest path") - never the show's name, actors, or anything that would require copyrighted footage.\n` +
