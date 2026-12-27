@@ -103,50 +103,59 @@ export const NARRATION_WORDS_PER_SECOND = KOKORO_BASELINE_WPS; // measured: teas
 
 export const COUNTDOWN_SHOWS = 10;
 
-// THE SINGLE-SCENE ROLES ARE SET FROM WHAT THE WRITER ACTUALLY PRODUCES (main, 2026-12-27). A range
-// the writer has never once approached in four runs is a wish, not a specification. The outro drew
-// 15, 16, 17 and 17 words across runs 51957683518, 51958919140, 52010444052 and 52063468365 against
-// a role minimum of 30; the intro drew 20, 21, 25 and 43 against a minimum of 40. Both are one-scene
-// calls with a fixed job - a hook and a sign-off - and both were landing on their floors instead of
-// inside their ranges, which is a badly rigged net rather than a safe one. The floors that follow
-// from these ranges are 12 and 9, and a call that cannot reach those is still a call that wrote
-// nothing. The show roles are untouched: they are the range the ten entries are measured against and
-// they move on the encoded evidence after a run, not on this argument.
-export const COUNTDOWN_ROLE_WORDS = {
-  intro: { min: 20, max: 40 },
-  reveal: { min: 25, max: 45 },
-  why: { min: 55, max: 75 },
-  detail: { min: 40, max: 80 },
-  outro: { min: 15, max: 30 },
-};
+// THE ROLE TABLE IS GONE (main, 2026-12-27). It was a second budget: 1,235 words of "minima" against
+// a 1,068-word budget, and it drifted three times - once as a ceiling, once as a floor check, once as
+// a per-scene instruction the writer was told to satisfy inside a band that could not hold it. The
+// budget model decides the words now, and a scene's room is its call's share divided by the scenes
+// in it. What is left here is the SHAPE: which scene plays which part, so the clamp and the expansion
+// can still tell a rank reveal from a why scene without carrying a number nobody follows.
+export function sceneBounds(scenes) {
+  const total = scenes.reduce((a, sc) => a + wordCount(sc.line), 0);
+  const avg = scenes.length ? total / scenes.length : 0;
+  return { avg, min: Math.round(avg * 0.5), max: Math.round(avg * 1.6) };
+}
 
 // The scenes a single show carries, in order. Two is the old shape (reveal, why); the third is what
 // the floor needs at ten shows. A fourth role would only be reached if the floor grew by half again,
 // and the loop below would then pick it up.
 export const COUNTDOWN_SHOW_SCENE_ROLES = ["reveal", "why", "detail"];
 
+// THREE SCENES A SHOW, and the number is the shape, not a derivation (main, 2026-12-27). It used to
+// be derived from the role minima against the floor; with the role table gone there are no minima to
+// sum, and a scene count cannot be derived from a budget that is itself derived from the scene count.
+// Three is the shape the format needs - a rank reveal, a why and a detail.
+export const COUNTDOWN_SCENES_PER_SHOW = 3;
+
+export function requiredScenesPerShow() {
+  return COUNTDOWN_SCENES_PER_SHOW;
+}
+
+// CAN THIS VOICE CARRY THE FORMAT (main, 2026-12-27)? With the budget deriving the words, any scene
+// count fits any budget by construction, so feasibility is arithmetic and not worth checking. What
+// is worth guarding is quality: a slower voice shrinks the budget, the shows shrink with it, and at
+// some point an entry stops being an entry. The test is whether a show's band still reaches 80 words
+// - about the room a three-scene entry needs for a rank, a why and a detail. Eighty is a judgement,
+// not a measurement: if a run shows entries at 85 reading thin it goes up, and that is a content call
+// made in the open rather than a number absorbed by a quiet writer.
+export const COUNTDOWN_MIN_SHOW_BAND_WORDS = 80;
+
+export function showBandGuard(model) {
+  const show = model.calls.find((c) => c.key === "show10") || model.calls[1];
+  const reaches = show.band.min >= COUNTDOWN_MIN_SHOW_BAND_WORDS;
+  return {
+    ok: reaches,
+    showShare: show.share,
+    showBand: show.band,
+    minimum: COUNTDOWN_MIN_SHOW_BAND_WORDS,
+    shortfall: reaches ? 0 : COUNTDOWN_MIN_SHOW_BAND_WORDS - show.band.min,
+  };
+}
+
 export function countdownFloorWords(floorSeconds = TARGET_MIN_SECONDS) {
   return Math.ceil(floorSeconds * NARRATION_WORDS_PER_SECOND);
 }
 
-export function scenesPerShowMinimum(k) {
-  return COUNTDOWN_SHOW_SCENE_ROLES.slice(0, k).reduce((a, role) => a + COUNTDOWN_ROLE_WORDS[role].min, 0);
-}
-
-export function scenesPerShowMaximum(k) {
-  return COUNTDOWN_SHOW_SCENE_ROLES.slice(0, k).reduce((a, role) => a + COUNTDOWN_ROLE_WORDS[role].max, 0);
-}
-
 // Smallest scenes-per-show whose minimums still cover the floor at the fixed show count.
-export function requiredScenesPerShow(floorSeconds = TARGET_MIN_SECONDS) {
-  const words = countdownFloorWords(floorSeconds);
-  const fixedMin = COUNTDOWN_ROLE_WORDS.intro.min + COUNTDOWN_ROLE_WORDS.outro.min;
-  for (let k = 1; k <= COUNTDOWN_SHOW_SCENE_ROLES.length; k++) {
-    if (COUNTDOWN_SHOWS * scenesPerShowMinimum(k) + fixedMin >= words) return k;
-  }
-  return COUNTDOWN_SHOW_SCENE_ROLES.length;
-}
-
 // Whether the roles available can cover a given floor at the fixed show count. At ten shows and the
 // three roles above, the minimums reach 1,270 words, about 481s: a substantially longer floor needs a
 // fourth role with its own range, and the run says so instead of quietly publishing short.
@@ -156,14 +165,6 @@ export function requiredScenesPerShow(floorSeconds = TARGET_MIN_SECONDS) {
 // the naive number demanded 1,268 words where the fitted model needs 1,016. It only passed before
 // because the role minima cleared it by two words; lowering the single-scene roles by 35 words made
 // a correct format look unreachable. The gate is the projection, so this measures the projection.
-export function countdownFloorReachable(floorSeconds = TARGET_MIN_SECONDS) {
-  const fixedMin = COUNTDOWN_ROLE_WORDS.intro.min + COUNTDOWN_ROLE_WORDS.outro.min;
-  const best = COUNTDOWN_SHOWS * scenesPerShowMinimum(COUNTDOWN_SHOW_SCENE_ROLES.length) + fixedMin;
-  const scenes = countdownScenesForShows(COUNTDOWN_SHOWS);
-  const needed = wordsForMasterSeconds(floorSeconds, scenes, fittedVoiceFor("af_heart"));
-  return best >= needed;
-}
-
 // --- Deriving the entry count from the budget (main, 2026-12-24) -------------------------------
 // The countdown used to fix ten shows and then ask whether the format fitted the voice. It does not
 // fit: run 51454108112 encoded 1,308 words to 556.0s, which is 2.35 words per second of encoded
@@ -185,39 +186,6 @@ export const ENTRY_FIT_HEADROOM = 0.1;
 // shape the pipeline has not produced since the fitted voice model landed - a test path that models
 // production differently is worse than no test, because it passes and teaches the next reader the
 // wrong shape. Every caller that omits these now gets af_heart's measured hold and rate.
-export function deriveEntryCount({
-  wordsPerSecond = fittedVoiceFor("af_heart")?.wps ?? NARRATION_WORDS_PER_SECOND,
-  budgetSeconds = MASTER_BUDGET_SECONDS,
-  overheadSeconds = fittedVoiceFor("af_heart")?.countdownHoldSeconds ?? SCENE_OVERHEAD_SECONDS,
-  perShow = requiredScenesPerShow(),
-  ceilingSeconds = COUNTDOWN_CEILING_SECONDS,
-  maxEntries = COUNTDOWN_SHOWS,
-} = {}) {
-  const fixedMin = COUNTDOWN_ROLE_WORDS.intro.min + COUNTDOWN_ROLE_WORDS.outro.min;
-  let last = null;
-  for (let entries = maxEntries; entries >= 1; entries--) {
-    const scenes = entries * perShow + 2;
-    const speechSeconds = budgetSeconds - scenes * overheadSeconds;
-    if (speechSeconds <= 0) continue;
-    const speechWords = Math.floor(speechSeconds * wordsPerSecond);
-    const minimumWords = fixedMin + entries * scenesPerShowMinimum(perShow);
-    // Projected at the rate being asked about, so a voice that cannot carry the format is refused
-    // for its own rate rather than judged against af_heart's.
-    const projectedSeconds = minimumWords / wordsPerSecond + scenes * overheadSeconds;
-    last = { entries, scenes, speechSeconds, speechWords, minimumWords, projectedSeconds };
-    // MEASURED AGAINST THE OPERATIVE BOUND, NOT THE PLANNING TARGET (main, 2026-12-27). The 500s
-    // target is a budget, not a limit: a format whose role minima project 564s is a format that fits
-    // the 620s gate and overshoots the budget, which is what a budget is for. Comparing the minima to
-    // the speech left inside 500s answered eight while the format is ten, and the 10% headroom made
-    // it worse - it was margin against a number that is not the limit. The ceiling is the limit, and
-    // the margin is the distance the minima already sit below it.
-    if (projectedSeconds <= ceilingSeconds) {
-      return { ...last, fitted: true, headroomSeconds: ceilingSeconds - projectedSeconds, wordsPerSecond, budgetSeconds, overheadSeconds, ceilingSeconds };
-    }
-  }
-  return { entries: 0, scenes: 0, speechSeconds: 0, speechWords: 0, minimumWords: 0, fitted: false, last, wordsPerSecond, budgetSeconds, overheadSeconds, ceilingSeconds };
-}
-
 // The floor in words for a script that carries its own scene overhead: 480s of master is 480s minus
 // the overhead of the scenes it is made of, not 480 x the speech rate.
 export function countdownFloorWordsWithOverhead(scenes, { wordsPerSecond = NARRATION_WORDS_PER_SECOND, overheadSeconds = SCENE_OVERHEAD_SECONDS, floorSeconds = TARGET_MIN_SECONDS } = {}) {
@@ -296,35 +264,6 @@ export function countdownScenesForShows(showsCount = COUNTDOWN_SHOWS, perShow = 
   return showsCount * perShow + 2; // one intro, perShow scenes per show, one outro
 }
 
-export function countdownWordBand(showsCount = COUNTDOWN_SHOWS, perShow = requiredScenesPerShow()) {
-  return {
-    min: COUNTDOWN_ROLE_WORDS.intro.min + showsCount * scenesPerShowMinimum(perShow) + COUNTDOWN_ROLE_WORDS.outro.min,
-    max: COUNTDOWN_ROLE_WORDS.intro.max + showsCount * scenesPerShowMaximum(perShow) + COUNTDOWN_ROLE_WORDS.outro.max,
-  };
-}
-
-// Can this voice carry a fixed-show-count countdown inside its own seconds budget? (main, 2026-12-22)
-// The format's per-role minimums sum to a word floor it cannot go below; the voice's measured rate
-// turns the seconds budget into a word ceiling it must not go above. When the floor is above the
-// ceiling the format cannot be satisfied in that voice at all - af_nicole at 1.67 words/s gets 856
-// words for 500s against a 1,270-word format minimum. Nothing here lowers the floor to fit a voice:
-// it reports the contradiction so the caller refuses the run, and the fix is to derive the entry
-// count from the budget (main, 2026-12-22) rather than to keep forcing ten shows.
-export function formatFitsVoice({ runtimeBudget, maxTotalWords, showsCount = COUNTDOWN_SHOWS }) {
-  const band = countdownWordBand(showsCount);
-  const wordsPerSecond = runtimeBudget?.wordsPerSecond || NARRATION_WORDS_PER_SECOND;
-  return {
-    fits: band.min <= maxTotalWords,
-    showsCount,
-    minWords: band.min,
-    maxWords: band.max,
-    ceilingWords: maxTotalWords,
-    wordsPerSecond,
-    floorSeconds: band.min / wordsPerSecond,
-    ceilingSeconds: maxTotalWords / wordsPerSecond,
-  };
-}
-
 // ONE MODEL, AND EVERY NUMBER READS OFF IT (main, 2026-12-27). Three tables had been disagreeing:
 // the planning target (1,068 words for 500s), the role minima (1,235 words, which project 564s), and
 // the per-call bands (which sum to 1,053 by midpoint). Only the first is a budget; the second was a
@@ -334,6 +273,18 @@ export function formatFitsVoice({ runtimeBudget, maxTotalWords, showsCount = COU
 // voice, a declared per-call distribution normalises onto that budget, and every band and floor is
 // read off the distribution. The role words stay what main said they are - guidance for what a scene
 // contains, read by the prompt, never summed into a ceiling.
+// THE FLOOR IS 60% OF THE BAND'S LOWER VALUE (main, 2026-12-26), not a margin under it. Between the
+// floor and the band a call PASSES and logs a warning with its number, because a ten-entry video
+// where one entry is 55 words is a lesser version of the same disappointment this re-cut exists to
+// fix, and it should be visible in the run rather than discovered on screen. Under the floor the
+// call is a call that did not write a scene, and that still fails: letting it in because other calls
+// overshot would trade one silent failure for another. The numbers this produces: show 54 (band
+// 90-110), intro 24 (40-60), outro 18 (30-50). The total bounds and the encoded master stay hard.
+export const COUNTDOWN_CALL_UNDERSHOOT_LIMIT = 0.4;
+
+// The ceiling the encoded master is refused above, and the bound the word ceiling is derived from.
+export const COUNTDOWN_CEILING_SECONDS = 620;
+
 export const COUNTDOWN_CALL_WEIGHTS = { intro: 30, show: 100, outro: 20 };
 
 export function countdownBudgetModel({
@@ -384,12 +335,6 @@ export function countdownBudgetModel({
 }
 
 // The expansion trigger, derived for the scene count actually in hand rather than a flat 900.
-export function countdownMinWordsForScenes(sceneCount) {
-  if (!Number.isFinite(sceneCount) || sceneCount < 2) return 900;
-  const perShow = Math.max(1, Math.round((sceneCount - 2) / COUNTDOWN_SHOWS));
-  return countdownWordBand(COUNTDOWN_SHOWS, perShow).min;
-}
-
 const MIN_SCENE_SECONDS = 4;
 const MAX_SCENE_SECONDS = 45;
 const PADDING_SECONDS = 0.3;
@@ -547,7 +492,7 @@ export function selectShows(format, pool, state, wanted = COUNTDOWN_SHOWS) {
 // targets the intended runtime rather than lengthening the video.
 // Derived, not chosen: the minimum words a full countdown at the required show count needs. Kept
 // exported because the prompt tests use it; the live path computes its own per-call band.
-export const COUNTDOWN_SCRIPT_TARGET_WORDS = countdownWordBand().min;
+export const COUNTDOWN_SCRIPT_TARGET_WORDS = countdownBudgetModel().words;
 // Three shows per call, not five. At five (11 scenes) the model's output varied between about
 // 10k and 16k characters for the same ask and truncated at whatever cap was set - the cap was never
 // what bounded it. Seven scenes is roughly half of the one response that did come back clean.
@@ -556,32 +501,6 @@ export const COUNTDOWN_SCRIPT_CHUNK_SHOWS = 3;
 // The word band for one generation call, in one place (main, 2026-12-24). The prompt states it and
 // the generation check enforces it; two copies of this arithmetic is exactly the seam that let the
 // sizing gate and the prompt disagree about the scene count.
-export function countdownCallBand({ chunkShows, includeIntro = true, includeOutro = true, targetWords = 0 }) {
-  const perShow = requiredScenesPerShow();
-  const callMin =
-    (includeIntro ? COUNTDOWN_ROLE_WORDS.intro.min : 0) +
-    chunkShows * scenesPerShowMinimum(perShow) +
-    (includeOutro ? COUNTDOWN_ROLE_WORDS.outro.min : 0);
-  // The call's CEILING is its own role maxima, not a 5% window over its minimum (main, 2026-12-26).
-  // The 5% window was written for a three-show chunk, where a call's minimum was a share of the
-  // floor and a tight window made sense. At one scene per call it produced a THREE-word window -
-  // run 51934668658 asked a one-scene intro for 51-54 words, the model wrote 21, and the run died
-  // on a band no writer could hit. The role ranges already say what a scene may contain, so the
-  // ceiling is those maxima scaled by the same factor as the minimum.
-  const callMax =
-    (includeIntro ? COUNTDOWN_ROLE_WORDS.intro.max : 0) +
-    chunkShows * scenesPerShowMaximum(perShow) +
-    (includeOutro ? COUNTDOWN_ROLE_WORDS.outro.max : 0);
-  // The FLOOR is the role minimum, unscaled (main, 2026-12-26). Scaling it up asked a one-scene
-  // intro for 51 words when its role says 40-60: run 51941414316 wrote 43 - inside the role's own
-  // range - and died under a floor of 46. Asking a scene for more words than its role holds is the
-  // padding the prompt forbids, so the floor stays where the role puts it and the CEILING carries
-  // the scaling that aims the whole script at its budget. The aggregate is still checked: the total
-  // goes through assertCountdownScriptSizing and the floor projection before a clip is fetched.
-  const factor = callMin > 0 && targetWords > 0 ? Math.max(1, targetWords / callMin) : 1;
-  return { min: callMin, max: Math.round(callMax * factor) };
-}
-
 // THE CEILING IS GENEROUS AND THE FLOOR IS NOT (main, 2026-12-26). The two ends are not the same
 // kind of fault, so they do not get the same limit. A call that comes back UNDER its band is a show
 // that cannot fill its scenes - #3 On Your Ground wrote 48 words in run 51951545147 - and that must
@@ -604,14 +523,7 @@ export function callOvershoot({ words, band, limit = COUNTDOWN_CALL_OVERSHOOT_LI
 // words against a 1,152-word budget, then an expansion to 1,007, then a render and a refusal at
 // 451.6s. A call meaningfully under its band is the same kind of failed generation as one over, and
 // gets the same one-retry-then-fail treatment.
-// THE FLOOR IS 60% OF THE BAND'S LOWER VALUE (main, 2026-12-26), not a margin under it. Between the
-// floor and the band a call PASSES and logs a warning with its number, because a ten-entry video
-// where one entry is 55 words is a lesser version of the same disappointment this re-cut exists to
-// fix, and it should be visible in the run rather than discovered on screen. Under the floor the
-// call is a call that did not write a scene, and that still fails: letting it in because other calls
-// overshot would trade one silent failure for another. The numbers this produces: show 54 (band
-// 90-110), intro 24 (40-60), outro 18 (30-50). The total bounds and the encoded master stay hard.
-export const COUNTDOWN_CALL_UNDERSHOOT_LIMIT = 0.4;
+
 
 export function callUndershoot({ words, band, limit = COUNTDOWN_CALL_UNDERSHOOT_LIMIT }) {
   const floor = Math.round(band.min * (1 - limit));
@@ -671,7 +583,7 @@ export function buildCountdownScriptPrompt({
   // to far more than the 1,300-word ceiling, so aiming at them is what made the clamp throw away 63
   // per cent of a script. Five per cent over the minimums is the room a scene needs to read naturally.
   const perShow = requiredScenesPerShow();
-  const band = bandOverride || countdownCallBand({ chunkShows: shows.length, includeIntro, includeOutro, targetWords });
+  const band = bandOverride || countdownBudgetModel({ shows: shows.length }).calls[1].band;
   // The share each scene gets, stated as ONE number (main, 2026-12-24). The prompt already carried a
   // total and a per-role range, and run 51454108112 still came back at 2,095 words over 26 scenes
   // against a 1,295-word budget - about 80 words a scene where the roles said 25-75. A range the
@@ -725,12 +637,8 @@ export function buildCountdownScriptPrompt({
 // and 20 words against bands of 51-54, 51-77 and 40-77. These builders carry only what a single
 // scene needs: the title, the angle, the names in rank order, one scene, its range, and the visual.
 function buildCountdownSingleScenePrompt({ kind, format, shows, genre, monthName, year, titleText = null, targetWords = 0, bandOverride = null }) {
-  const band = bandOverride || countdownCallBand({
-    chunkShows: 0,
-    includeIntro: kind === "intro",
-    includeOutro: kind === "outro",
-    targetWords,
-  });
+  const model = countdownBudgetModel({ shows: shows.length || COUNTDOWN_SHOWS });
+  const band = bandOverride || (kind === "intro" ? model.calls[0].band : model.calls.at(-1).band);
   const names = shows.map((s, i) => `#${shows.length - i}: "${s.name}"`).join("\n");
   const isIntro = kind === "intro";
   return (
@@ -1055,7 +963,6 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
 // is the gate. The budget and both ceilings live here so the floor and the ceiling cannot drift apart.
 export const COUNTDOWN_BUDGET_SECONDS = 500;
 export const COUNTDOWN_CEILING_WARN_SECONDS = 540;
-export const COUNTDOWN_CEILING_SECONDS = 620;
 
 // Words per second of encoded master, measured over seven countdown runs (14-22 Dec 2026): 2.67,
 // 2.76, 2.70, 2.09, 2.44, 1.65 -> median 2.56. The old constant was the 2.64 Kokoro baseline, which
@@ -1115,17 +1022,20 @@ export function clampLineToWords(line, maxWords) {
   return text.split(/\s+/).slice(0, maxWords).join(" ").replace(/[,;:]$/, "") + ".";
 }
 
-// The total ceiling decides whether trimming is warranted. A locally long line
-// is left alone unless the full script is over budget. Only overage above a
-// role maximum is eligible; the caller refuses a script if that cannot absorb
-// the deficit without cutting in-range narration.
+// The total ceiling decides whether trimming is warranted (main, 2026-12-13, reshaped 2026-12-27). A
+// locally long line is left alone unless the full script is over budget. With the role table gone the
+// per-scene target is the ceiling divided by the scene count: the longest scenes are trimmed toward
+// it, in order, until the total fits. Nothing is dropped here - a missing entry is the fault this
+// countdown exists to fix - and a script already inside its ceiling is returned untouched.
 export function clampScenesToRoleMax(scenes, maxTotalWords = COUNTDOWN_MAX_TOTAL_WORDS) {
   const lengths = scenes.map((scene) => wordCount(scene.line));
   const before = lengths.reduce((total, count) => total + count, 0);
   if (before <= maxTotalWords) return { scenes, before, after: before, changed: 0 };
 
-  const derivedRoles = assignSceneRoles(scenes).roles;
-  const candidates = lengths.map((count, index) => ({ count, index, max: derivedRoles[index].max }))
+  // Each scene's room is the ceiling divided by the scene count. The longest scenes are trimmed toward
+  // that room, in order, until the total fits (main, 2026-12-27).
+  const room = Math.max(1, Math.floor(maxTotalWords / Math.max(1, scenes.length)));
+  const candidates = lengths.map((count, index) => ({ count, index, max: room }))
     .filter(({ count, max }) => count > max)
     .sort((a, b) => b.count - a.count || a.index - b.index);
   const clamped = [...scenes];
@@ -1273,14 +1183,14 @@ export function dropScenesToCeiling(
 export const COUNTDOWN_MIN_TOTAL_WORDS = 900;
 // Per-scene minimum words by role: 0 intro, last outro, then reveal (odd) / "why" (even) per show.
 export function sceneRole(index, count) {
-  if (index === 0) return { role: "intro", ...COUNTDOWN_ROLE_WORDS.intro };
-  if (index === count - 1) return { role: "outro", ...COUNTDOWN_ROLE_WORDS.outro };
+  if (index === 0) return { role: "intro" };
+  if (index === count - 1) return { role: "outro" };
   // Which scene of its show this is. For a whole script the show count is fixed, so the scenes per
   // show fall out of the length; a per-call chunk is judged the same way.
   const perShow = Math.max(1, Math.round((count - 2) / COUNTDOWN_SHOWS));
   const within = (index - 1) % perShow;
   const role = COUNTDOWN_SHOW_SCENE_ROLES[Math.min(within, COUNTDOWN_SHOW_SCENE_ROLES.length - 1)];
-  return { role, ...COUNTDOWN_ROLE_WORDS[role] };
+  return { role };
 }
 // --- Roles from the scenes actually present (main, 2026-12-24) --------------------------------
 // sceneRole() below assigns roles by position against a requested count, and that is what produced
@@ -1306,12 +1216,12 @@ export function assignSceneRoles(scenes) {
     return { roles: scenes.map((_, i) => sceneRole(i, scenes.length)), derived: false, entries: 0 };
   }
   const roles = new Array(scenes.length).fill(null);
-  for (let i = 0; i < starts[0]; i++) roles[i] = { role: "intro", ...COUNTDOWN_ROLE_WORDS.intro };
+  for (let i = 0; i < starts[0]; i++) roles[i] = { role: "intro" };
   starts.forEach((start, k) => {
     const end = k + 1 < starts.length ? starts[k + 1] : scenes.length;
     for (let i = start; i < end; i++) {
       const role = COUNTDOWN_SHOW_SCENE_ROLES[Math.min(i - start, COUNTDOWN_SHOW_SCENE_ROLES.length - 1)];
-      roles[i] = { role, ...COUNTDOWN_ROLE_WORDS[role] };
+      roles[i] = { role };
     }
   });
   return { roles, derived: true, entries: starts.length };
@@ -1320,10 +1230,10 @@ export function assignSceneRoles(scenes) {
 export function findShortScenes(scenes) {
   const short = [];
   const { roles } = assignSceneRoles(scenes);
+  const bounds = sceneBounds(scenes);
   scenes.forEach((s, i) => {
-    const { role, min, max } = roles[i];
     const words = wordCount(s.line);
-    if (words < min) short.push({ index: i, role, words, min, max });
+    if (words < bounds.min) short.push({ index: i, role: roles[i].role, words, min: bounds.min, max: bounds.max });
   });
   return short;
 }
@@ -1336,7 +1246,9 @@ export function countdownNeedsExpansion(scenes, targetWords = 0) {
   // A short scene only matters when the whole script sits under the number it is aiming at and
   // something has to grow to reach it. Threshold derived from this script's own scene count, so a
   // longer countdown is not judged against the old 22-scene number.
-  const target = Number(targetWords) > 0 ? Number(targetWords) : countdownMinWordsForScenes(scenes.length);
+  const target = Number(targetWords) > 0
+    ? Number(targetWords)
+    : wordsForMasterSeconds(TARGET_MIN_SECONDS, scenes.length, fittedVoiceFor("af_heart"));
   return total < target;
 }
 export async function expandShortCountdownScenes({ scenes, shows, format, genre, monthName, year, maxTotalWords = 0 }) {
@@ -1543,7 +1455,9 @@ async function main() {
   // to 507.6s on the fitted model - inside the 1,080-to-1,443 band - and 24 Dec did not fail because
   // this number was wrong, it failed because the writer delivered 1,007 against it. Sizing stays here;
   // what changes is the writer, one call per show with its own band.
-  let fit = deriveEntryCount({ wordsPerSecond: runtimeBudget.wordsPerSecond, budgetSeconds: runtimeBudget.targetSeconds });
+  // No entry-count derivation (main, 2026-12-27): ten shows is the format, the budget comes from the
+  // seconds and the fitted voice, and the guard below asks the only question left - can a show band
+  // still reach 80 words at this voice's rate.
   // A stored row is a measurement of a real run, so it wins outright; deriving over it would replace
   // am_liam's production 2.71 with an estimate and size the script long (main, 2026-12-25). Only a
   // voice with no row is derived, and the scene count and the rate are solved together over up to
@@ -1551,42 +1465,6 @@ async function main() {
   // The derived rate already carries the measured per-call overhead, so the fit is asked not to
   // subtract its own per-scene overhead as well - doing both counted the same cost twice and sized
   // every derived voice under the floor (am_fenrir came out at 423s against a 480s floor).
-  if (!runtimeBudget.measured && fit.entries) {
-    for (let pass = 0; pass < 3; pass++) {
-      const derived = effectiveVoiceWps(rotationRun.voice, fit.scenes, fit.speechWords);
-      if (!derived) break;
-      const refit = deriveEntryCount({ wordsPerSecond: derived.wps, budgetSeconds: runtimeBudget.targetSeconds, overheadSeconds: 0 });
-      if (!refit.entries) break;
-      const rateSource = `derived ${derived.wps.toFixed(3)} words/s at ${fit.scenes} scenes from ${derived.oneCallWps} words/s one call + ${derived.overheadPerCallS}s per extra call (run ${derived.runId}, ${derived.validated ? "cross-checked against a production run" : "NOT yet cross-checked against a production run"})`;
-      const previousScenes = fit.scenes;
-      fit = refit;
-      // One rate for the entry count, the word budget, the floor check and the projection. Leaving
-      // wordsPerSecond at the fallback while the entry count used the derived rate produced a script
-      // sized to 1.67 and a projection to match while the voice actually spoke at 3.2 (main, 2026-12-25).
-      runtimeBudget = {
-        ...runtimeBudget,
-        measured: true,
-        wordsPerSecond: derived.wps,
-        targetWords: Math.ceil(runtimeBudget.targetSeconds * derived.wps),
-        rateSource,
-      };
-      console.log(`Voice rate ${rateSource}, replacing the ${KOKORO_BASELINE_WPS} words/s fallback for this run (pass ${pass + 1}).`);
-      if (fit.scenes === previousScenes) break;
-    }
-  }
-  if (!fit.entries) {
-    throw new Error(
-      `No entry count fits the ${runtimeBudget.targetSeconds}s budget at ${runtimeBudget.wordsPerSecond} words/s with ` +
-        `${SCENE_OVERHEAD_SECONDS}s a scene of overhead and ${requiredScenesPerShow()} scenes a show - this voice cannot carry the format. ` +
-        `Refusing before research, clips or any AI call.`
-    );
-  }
-  // The word budget's own target ignores per-scene overhead; the fit already subtracted it, so the
-  // script is sized to the fit's speech words and the ceiling follows it. Without this the count
-  // would change and the length would not: 1,295 words over 23 scenes still encodes at about 555s.
-  // A voice with no fitted encode may not size a script (main, 2026-12-26): the probe rows are refuted
-  // by this pipeline's own encodes, so an unchecked number is worse than a refusal. The countdown is
-  // pinned to af_heart by KOKORO_VOICE, so this only fires if that pin changes.
   const voiceFit = fittedVoiceFor(rotationRun.voice);
   // SAY IT AT THE START, NOT AT THE END (main, 2026-12-27). A dry run used to prove itself only after
   // every generation call, so watching a dry run meant watching six minutes of model calls to learn
@@ -1617,16 +1495,28 @@ async function main() {
   // decides the words.
   const formatScenes = COUNTDOWN_SHOWS * requiredScenesPerShow() + 2;
   const fittedWords = wordsForMasterSeconds(runtimeBudget.targetSeconds, formatScenes, voiceFit);
-  const formatMinimums =
-    COUNTDOWN_ROLE_WORDS.intro.min + COUNTDOWN_SHOWS * scenesPerShowMinimum(requiredScenesPerShow()) + COUNTDOWN_ROLE_WORDS.outro.min;
-  fit = {
-    ...fit,
+  // THE GUARD, AND IT IS ABOUT QUALITY (main, 2026-12-27). Feasibility is arithmetic now - the budget
+  // derives the words, so any scene count fits any budget. What still matters is whether an entry is
+  // still an entry at this voice's rate, and the test is whether a show's band reaches 80 words.
+  let budgetModel = countdownBudgetModel({
+    budgetSeconds: runtimeBudget.targetSeconds,
+    shows: COUNTDOWN_SHOWS,
+    perShow: requiredScenesPerShow(),
+    fit: voiceFit,
+  });
+  const guard = showBandGuard(budgetModel);
+  if (!guard.ok) {
+    throw new Error(
+      `Narrator ${rotationRun.voice} cannot carry the format: its ${voiceFit.wps} words/s gives a show a ` +
+        `${guard.showBand.min}-${guard.showBand.max} word band (share ${guard.showShare}), ${guard.shortfall} words short of the ` +
+        `${guard.minimum}-word floor for a three-scene entry. Refusing before research, clips or any AI call.`
+    );
+  }
+  const fit = {
     entries: COUNTDOWN_SHOWS,
     scenes: formatScenes,
     speechWords: fittedWords,
     speechSeconds: runtimeBudget.targetSeconds - formatScenes * voiceFit.countdownHoldSeconds,
-    minimumWords: formatMinimums,
-    headroomWords: fittedWords - formatMinimums,
     fitted: true,
   };
   const scriptBudget = { ...runtimeBudget, targetWords: fit.speechWords };
@@ -1683,8 +1573,7 @@ async function main() {
   console.log(
     `Format: ${fit.entries} shows, ${fit.scenes} scenes, ${fit.speechWords} words at ${voiceFit.wps} words/s ` +
       `+ ${voiceFit.countdownHoldSeconds}s a scene = ${masterSecondsForWords(fit.speechWords, fit.scenes, voiceFit).toFixed(1)}s of master ` +
-      `(planning target ${runtimeBudget.targetSeconds}s); role minimums ${fit.minimumWords} are guidance for what a scene contains ` +
-      `(${masterSecondsForWords(fit.minimumWords, fit.scenes, voiceFit).toFixed(1)}s, inside the ${COUNTDOWN_CEILING_SECONDS}s ceiling, not the budget); ` +
+      `(planning target ${runtimeBudget.targetSeconds}s); show band ${guard.showBand.min}-${guard.showBand.max} (share ${guard.showShare}); ` +
       `word bounds ${wordFloorForGate()}-${wordCeilingForGate()} from the ${TARGET_MIN_SECONDS}-${COUNTDOWN_CEILING_SECONDS}s gate.`
   );
   const { shows, genre } = selectShows(format, pool, state, fit.entries);
@@ -1694,7 +1583,7 @@ async function main() {
   // longer summed into a second budget here - that sum (1,235 words, 564s) is guidance for what a
   // scene contains and is not the number the writer is given. What this prints is the model: the
   // budget, each call's share and band, and the gate the finished script has to land inside.
-  const budgetModel = countdownBudgetModel({
+  budgetModel = countdownBudgetModel({
     budgetSeconds: runtimeBudget.targetSeconds,
     shows: shows.length,
     perShow: requiredScenesPerShow(),
@@ -1742,11 +1631,12 @@ async function main() {
       `Countdown expansion: ${before} -> ${after} words against a ${scriptBudget.targetWords}-word target ` +
         `(allowance ${headroom}); scenes still under minimum: ${findShortScenes(scenes).length}.`
     );
-    if (after < countdownMinWordsForScenes(scenes.length)) {
+    const floorWordsHere = wordsForMasterSeconds(TARGET_MIN_SECONDS, scenes.length, fittedVoiceFor("af_heart"));
+    if (after < floorWordsHere) {
       // Not fatal (main, 2026-12-14): a short script builds and publishes with the shortfall
       // logged, rather than failing before a single clip is fetched.
       console.warn(
-        `Countdown script still short after one expansion: ${after} words against ~${countdownMinWordsForScenes(scenes.length)} needed for ` +
+        `Countdown script still short after one expansion: ${after} words against ~${floorWordsHere} needed for ` +
           `${TARGET_MIN_SECONDS}s at the measured rate (about ${Math.round(after / NARRATION_WORDS_PER_SECOND)}s of narration). Continuing to build.`
       );
     }
