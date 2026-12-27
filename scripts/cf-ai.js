@@ -631,6 +631,16 @@ export async function repairScriptQuality(scenes, { minWords = MIN_SCENE_WORDS, 
       const got = await ask(batchPrompt, batch.length);
       if (!Array.isArray(got)) throw new Error(`batch ${b + 1} returned no scene array`);
       replacements.push(...got);
+      // STOP AFTER A BATCH THAT CHANGED NOTHING (main, 2026-12-27). Run 52069353030 paid for two
+      // batches of eight scenes to rewrite 3 of 16 offenders and move the total by four words; the
+      // second batch was writing scenes the first had already rewritten. A batch whose every line
+      // comes back identical to the original is a paid call that bought nothing, so it is the last
+      // one this run makes. A batch that changed anything is worth following with the next.
+      const changed = got.some((sc, i) => String(sc?.line ?? "").trim() && String(sc.line).trim() !== String(batch[i]?.line ?? "").trim());
+      if (!changed) {
+        console.warn(`Script quality repair: batch ${b + 1} changed nothing - stopping rather than paying for batch ${b + 2}.`);
+        break;
+      }
     }
     if (batches.length > REPAIR_MAX_CALLS) {
       console.warn(`Script quality repair: ${batches.length - REPAIR_MAX_CALLS} batch(es) left unrepaired this run (cap ${REPAIR_MAX_CALLS} calls).`);

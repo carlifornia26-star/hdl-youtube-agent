@@ -583,11 +583,15 @@ export function buildCountdownScriptPrompt({
   // per cent of a script. Five per cent over the minimums is the room a scene needs to read naturally.
   const perShow = requiredScenesPerShow();
   const band = bandOverride || countdownBudgetModel({ shows: shows.length }).calls[1].band;
-  // The share each scene gets, stated as ONE number (main, 2026-12-24). The prompt already carried a
-  // total and a per-role range, and run 51454108112 still came back at 2,095 words over 26 scenes
-  // against a 1,295-word budget - about 80 words a scene where the roles said 25-75. A range the
-  // model can satisfy by writing long is not a budget; the total divided by the scene count is.
+  // THE SHARE EACH SCENE GETS, DERIVED, NEVER STORED (main, 2026-12-27). The per-scene counts were
+  // removed this morning because they were a second copy of the budget that could drift from it; the
+  // right answer to a stored copy is a derived one. These two numbers are computed from this call's
+  // own band and scene count at the moment the prompt is built, so there is still exactly one budget.
+  // The writer needs them: with no length per scene, run 52069353030 drew 24, 46, 36, 54, 26, 29, 63,
+  // 45, 33 and 39 against a 92-112 band - a model told what to say and not how long, defaulting to a
+  // paragraph. With per-scene numbers the earlier run drew 28 to 98 on the same model and prompt.
   const wordsPerScene = Math.max(1, Math.round(band.min / sceneCount));
+  const wordsPerSceneMax = Math.max(wordsPerScene, Math.round(band.max / sceneCount));
   const perShowWord = ["one", "two", "three", "four"][requiredScenesPerShow() - 1] || String(requiredScenesPerShow());
   const shape = [
     includeIntro ? "1 intro" : null,
@@ -612,8 +616,9 @@ export function buildCountdownScriptPrompt({
     // before; content guidance cannot drift from a budget it does not restate. The scenes are told
     // what they must contain, and the only number the writer sees is the band it must land inside.
     `- WORD BUDGET RULE: this call has ONE number, below, and it is the total for all its scenes. Anything outside it is rejected whole and the day's video is lost.\n` +
-    `- THIS CALL'S SIZE, enforced after you answer: exactly ${sceneCount} scenes, between ${band.min} and ${band.max} words in total. ` +
-    `Divide that total across the scenes, counting only words that will be spoken, and keep the scenes in proportion to each other - a scene that runs long is eating the words another scene needs. ` +
+    `- THIS CALL'S SIZE, enforced after you answer: exactly ${sceneCount} scenes, between ${band.min} and ${band.max} words in total, ` +
+    `which is ${wordsPerScene} to ${wordsPerSceneMax} words a scene. ` +
+    `Count only words that will be spoken, and keep the scenes in proportion to each other - a scene that runs long is eating the words another scene needs. ` +
     `Do not pad, repeat an earlier point, or drop a scene.\n` +
     (includeIntro
       ? `- Scene 1 (intro): a sharp hook about this countdown and exactly what the viewer gets. No greeting, no channel name.\n`
