@@ -1504,6 +1504,16 @@ async function main() {
   // by this pipeline's own encodes, so an unchecked number is worse than a refusal. The countdown is
   // pinned to af_heart by KOKORO_VOICE, so this only fires if that pin changes.
   const voiceFit = fittedVoiceFor(rotationRun.voice);
+  // SAY IT AT THE START, NOT AT THE END (main, 2026-12-27). A dry run used to prove itself only after
+  // every generation call, so watching a dry run meant watching six minutes of model calls to learn
+  // whether the flag had been read at all. The gate is now visible in the first seconds of the log,
+  // and a run that was asked to be dry and does not print this is a run to cancel on the spot.
+  if (scriptOnlyRequested()) {
+    console.log(
+      "SCRIPT_ONLY: dry run - generation only. This run stops after the script, before any clip fetch, voice call, render or upload."
+    );
+  }
+
   if (!voiceFit) {
     throw new Error(
       `No fitted encode for narrator ${rotationRun.voice}: its rate and per-scene hold have never been ` +
