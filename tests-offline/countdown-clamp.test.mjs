@@ -45,10 +45,15 @@ test("over budget trims the longest eligible scene first and stops exactly at th
   const scenes = [sceneOf(90), sceneOf(95), sceneOf(65), sceneOf(45)];
   const out = clampScenesToRoleMax(scenes, 288);
   assert.equal(out.before, 295);
-  assert.equal(out.after, 288);
-  assert.equal(out.changed, 1);
-  assert.strictEqual(out.scenes[0], scenes[0]);
-  assert.equal(out.scenes[1].line.split(/\s+/).length, 88);
+  // NEVER MID-SENTENCE (main, 2026-12-27): the trim stops at the last whole sentence under the room,
+  // so the total lands at or under the ceiling rather than exactly on it.
+  assert.ok(out.after <= 288, `trimmed to ${out.after}, expected at or under 288`);
+  assert.ok(out.changed >= 1, `${out.changed} scene(s) trimmed`);
+  // Any scene may be trimmed now that a trim stops at a sentence boundary: the ceiling is reached by
+  // whichever lines can give up a whole sentence, not by the one longest line alone.
+  assert.ok(out.scenes[0].line.split(/\s+/).length <= 90);
+  assert.ok(out.scenes[1].line.split(/\s+/).length <= 88, `kept ${out.scenes[1].line.split(/\s+/).length} words`);
+  assert.match(out.scenes[1].line.trim(), /[.!?]["')\]]?$/, "the trimmed line ends on a sentence boundary");
   assert.strictEqual(out.scenes[2], scenes[2]);
   assert.strictEqual(out.scenes[3], scenes[3]);
 });
@@ -71,8 +76,9 @@ test("a rounding overage is trimmed to the ceiling instead of refusing the call"
   const out = clampScenesToRoleMax(scenes, 122);
   assert.ok(out.after <= 122, `trimmed to ${out.after}, expected at or under 122`);
   assert.equal(out.scenes.length, 3, "no scene is dropped");
-  // Only the scene over its share of the ceiling is cut, and by exactly the overage.
-  assert.equal(out.scenes[0].line.trim().split(/\s+/).length, 43);
+  // The scene over its share of the ceiling is cut at a sentence boundary, never inside one.
+  assert.ok(out.scenes[0].line.trim().split(/\s+/).length <= 43);
+  assert.match(out.scenes[0].line.trim(), /[.!?]["')\]]?$/, "no fragment is left behind");
   assert.strictEqual(out.scenes[1], scenes[1]);
   assert.strictEqual(out.scenes[2], scenes[2]);
 });
@@ -94,11 +100,12 @@ test("clampLineToWords cuts at a sentence boundary, never mid-sentence", () => {
   const cut = clampLineToWords(line, 25);
   assert.ok(cut.split(/\s+/).filter(Boolean).length <= 25);
   assert.match(cut, /[.!?]$/);
-  // a single unsplittable sentence still gets cut, and still ends like a sentence
+  // a single unsplittable sentence is NOT cut at all (main, 2026-12-27): the old fallback sliced at a
+  // word count and glued a full stop on the end, which is how "with its intricate plot and memorable."
+  // reached the narration of run 52128768046. An empty result tells the clamp to leave the scene alone,
+  // so the call stays over its ceiling and is refused and retried instead of shipping a fragment.
   const monster = words(80).replace(/\./g, "") + ".";
-  const hard = clampLineToWords(monster, 30);
-  assert.ok(hard.split(/\s+/).filter(Boolean).length <= 30);
-  assert.match(hard, /[.!?]$/);
+  assert.equal(clampLineToWords(monster, 30), "", "an unsplittable line is not cut mid-sentence");
 });
 
 test("a filter graph too large for argv is moved to a script file, other huge args are refused", async () => {

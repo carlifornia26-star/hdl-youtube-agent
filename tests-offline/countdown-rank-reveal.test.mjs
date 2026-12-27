@@ -33,11 +33,13 @@ test("the reveal has to open the entry, with the hash, the number, a full stop a
 test("the clamp never trims away a leading reveal sentence", () => {
   // A 1,729-word draft clamped to 112 over three scenes: the reveal line keeps "#3. War." even though
   // its room is 37 words, and the other scenes absorb the trim.
-  const reveal = "#3. War. " + Array(120).fill("word").join(" ") + ".";
+  const sentence = (n) => Array(n).fill("word").join(" ") + ".";
+  const filler = (sentences) => Array(sentences).fill(sentence(10)).join(" ");
+  const reveal = "#3. War. " + filler(12);
   const scenes = [
     { line: reveal },
-    { line: Array(200).fill("w").join(" ") + "." },
-    { line: Array(200).fill("w").join(" ") + "." },
+    { line: filler(20) },
+    { line: filler(20) },
   ];
   const out = clampScenesToRoleMax(scenes, 112);
   assert.ok(out.scenes[0].line.startsWith("#3. War."), `reveal kept: ${out.scenes[0].line.slice(0, 40)}`);

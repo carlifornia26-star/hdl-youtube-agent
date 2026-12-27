@@ -42,11 +42,11 @@ test("a show written at the band passes, and anything over it is trimmed back to
 test("a 220-word call is clamped into the show band with every scene kept", () => {
   const band = countdownBudgetModel().calls[1].band;
   const overshoot = callOvershoot({ words: 220, band });
-  const scenes = [
-    { line: Array(80).fill("word").join(" ") + "." },
-    { line: Array(75).fill("word").join(" ") + "." },
-    { line: Array(65).fill("word").join(" ") + "." },
-  ];
+  // Sentence-structured filler: the clamp stops at sentence boundaries now, so a single 80-word
+  // sentence could not be trimmed at all and the repair would be refused (main, 2026-12-27).
+  const sentence = (n) => Array(n).fill("word").join(" ") + ".";
+  const filler = (sentences) => Array(sentences).fill(sentence(10)).join(" ");
+  const scenes = [{ line: filler(8) }, { line: filler(8) }, { line: filler(7) }];
   const out = clampScenesToRoleMax(scenes, overshoot.ceiling);
   const words = out.scenes.reduce((a, sc) => a + sc.line.trim().split(/\s+/).length, 0);
   assert.equal(out.scenes.length, 3, "no scene is dropped");
