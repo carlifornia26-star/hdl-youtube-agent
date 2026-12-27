@@ -101,11 +101,16 @@ test("generator prompt states sentence counts, hard per-scene minimums and a tot
   const callMin = COUNTDOWN_ROLE_WORDS.intro.min + 10 * (25 + 55 + 40) + COUNTDOWN_ROLE_WORDS.outro.min;
   const callMax = COUNTDOWN_ROLE_WORDS.intro.max + 10 * (45 + 75 + 80) + COUNTDOWN_ROLE_WORDS.outro.max;
   assert.ok(p.includes(`between ${callMin} and ${callMax} words`), `prompt states the band ${callMin}-${callMax}`);
-  assert.match(p, /Count each scene's words before you write the next one/);
-  assert.match(p, /4-5 full sentences, 55-75 words, never under 55/);
-  assert.match(p, /2 full sentences, 25-45 words, never under 25/);
-  assert.match(p, /2-3 full sentences, 20-40 words, never under 20/);
-  assert.match(p, /2 sentences, 15-30 words, never under 15/);
+  // The prompt states one number - the call's band - and asks the writer to divide it, rather than
+  // restating a per-scene count (main, 2026-12-27).
+  assert.match(p, /ONE number, below, and it is the total for all its scenes/);
+  assert.match(p, /Divide that total across the scenes/);
+  // Content guidance instead of per-scene word counts (main, 2026-12-27): a word count per scene is a
+  // third statement of the budget, and this pipeline has watched three tables drift apart already.
+  assert.equal(/never under \d+/.test(p), false, "no per-scene word minimums are stated");
+  assert.match(p, /scene B \(why it earns the rank\): what the show is about and what is at stake/);
+  assert.match(p, /scene A \(the rank reveal\): "#N\. Show Name\." and then one sentence/);
+  assert.match(p, /scene C \(the detail that makes it concrete\): one specific thing from the verified data/);
   assert.ok(!/one punchy hook line/.test(p), "the brevity framing that undershot on both scheduled runs is gone");
   assert.equal(p.match(/Output exactly 32 scenes/)[0], "Output exactly 32 scenes");
 });

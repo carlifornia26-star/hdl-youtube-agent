@@ -98,11 +98,14 @@ test("the prompt states the scene count, three scenes per show, both ends of eve
   });
   assert.ok(prompt.includes("Output exactly 10 scenes"), "scene count is stated");
   assert.ok(/then THREE scenes per show/.test(prompt), "scenes per show is stated");
-  assert.ok(/never under 20, never over 40/.test(prompt), "intro range is stated");
-  assert.ok(/never under 25, never over 45/.test(prompt), "reveal maximum is stated");
-  assert.ok(/never under 55, never over 75/.test(prompt), "why maximum is stated");
-  assert.ok(/never under 40, never over 80/.test(prompt), "detail maximum is stated");
-  assert.ok(/hard MAXIMUM/.test(prompt), "the budget rule names the maximum as a hard limit");
+  // NO PER-SCENE WORD COUNTS (main, 2026-12-27): a per-scene count is a third statement of the same
+  // budget and it drifts. The scenes are described by what they must contain; the only number the
+  // writer sees is the call's band.
+  assert.equal(/never under \d+/.test(prompt), false, "no per-scene word minimums are stated");
+  assert.ok(/scene A \(the rank reveal\): "#N\. Show Name\." and then one sentence on why it is worth watching/.test(prompt), "the reveal is described by content");
+  assert.ok(/scene B \(why it earns the rank\): what the show is about and what is at stake/.test(prompt), "the why is described by content");
+  assert.ok(/scene C \(the detail that makes it concrete\): one specific thing from the verified data/.test(prompt), "the detail is described by content");
+  assert.ok(/ONE number, below/.test(prompt), "the band is named as the only number");
   // The band runs from the call's role minima to its role maxima (main, 2026-12-26), not from the
   // minimum to 5% over it: that window was three words wide at one scene per call.
   const callMin = COUNTDOWN_ROLE_WORDS.intro.min + 3 * (25 + 55 + 40);
@@ -111,7 +114,7 @@ test("the prompt states the scene count, three scenes per show, both ends of eve
 
 });
 
-test("the outro line carries its maximum too", () => {
+test("the outro is described by content, with no word count of its own", () => {
   const withOutro = buildCountdownScriptPrompt({
     format: FORMAT,
     shows: SHOWS.slice(0, 1),
@@ -122,6 +125,8 @@ test("the outro line carries its maximum too", () => {
     includeIntro: false,
     includeOutro: true,
   });
-  assert.ok(/never under 15, never over 30/.test(withOutro), "outro range is stated");
-  assert.ok(/Which of the 1 to start with tonight/.test(withOutro), "the outro does not hard-code the show count");
+  assert.equal(/never under \d+/.test(withOutro), false, "no per-scene word minimums are stated");
+  assert.ok(/Final scene \(outro\): which of the 1 to start with tonight/.test(withOutro), "the outro is described by content");
+  assert.ok(/which of the 1 to start with tonight/.test(withOutro), "the outro does not hard-code the show count");
+
 });

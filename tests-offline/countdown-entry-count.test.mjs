@@ -56,5 +56,8 @@ test("the derivation refuses a voice that cannot carry the format", () => {
   // With af_heart's fitted numbers passed in it still answers - it is a feasibility check, not the
   // format's source of truth.
   const fitted = deriveEntryCount({ wordsPerSecond: fit.wps, overheadSeconds: fit.countdownHoldSeconds, budgetSeconds: MASTER_BUDGET_SECONDS });
-  assert.ok(fitted.entries > 0, "the fitted voice can carry a countdown");
+  assert.equal(fitted.entries, 10, "af_heart carries the ten-show format: its minima project 564s inside the 620s ceiling");
+  assert.ok(fitted.projectedSeconds <= COUNTDOWN_CEILING_SECONDS);
+  const slow = deriveEntryCount({ wordsPerSecond: 1.67, overheadSeconds: fit.countdownHoldSeconds });
+  assert.ok(slow.entries > 0 && slow.entries < 10, `a slow voice carries fewer entries, got ${slow.entries}`);
 });

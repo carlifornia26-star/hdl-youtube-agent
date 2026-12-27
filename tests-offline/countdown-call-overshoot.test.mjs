@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { countdownCallBand, callOvershoot, callUndershoot, COUNTDOWN_CALL_OVERSHOOT_LIMIT, COUNTDOWN_CALL_UNDERSHOOT_LIMIT } from "../scripts/countdown-video.js";
+import { countdownCallBand, countdownBudgetModel, callOvershoot, callUndershoot, COUNTDOWN_CALL_OVERSHOOT_LIMIT, COUNTDOWN_CALL_UNDERSHOOT_LIMIT } from "../scripts/countdown-video.js";
 
 const src = readFileSync(new URL("../scripts/countdown-video.js", import.meta.url), "utf8");
 
@@ -95,11 +95,27 @@ test("the gate bounds read a show count that exists before the pool is drawn", (
   assert.equal(src.includes("const gateScenes = () => countdownScenesForShows(shows.length);"), false);
 });
 
-// The intro and the outro are not shares of the budget (main, 2026-12-26). A share put the intro's
-// band at 30-37 words while its role says 40-60, and run 51957683518 died on the intro at 26 words
-// against a floor of 27 - one word under a floor the role table does not recognise.
-test("the intro and the outro keep their role range instead of a share of the budget", () => {
-  assert.match(src, /if \(chunkShows === 0 && hasIntro\) \{[\s\S]{0,200}?COUNTDOWN_ROLE_WORDS\.intro\.min/);
-  assert.match(src, /if \(chunkShows === 0 && hasOutro\) \{[\s\S]{0,200}?COUNTDOWN_ROLE_WORDS\.outro\.min/);
-  assert.match(src, /const showPool = Math\.max\(0, \(runtimeBudget\?\.targetWords \|\| 0\) - introOutroWords\);/);
+// ONE MODEL, AND EVERY BAND READS OFF IT (main, 2026-12-27). The budget comes from the seconds and
+// the fitted voice, a declared distribution normalises onto it, and each call's band and floor are
+// read from that distribution - so the intro and the outro are shares like everything else, and no
+// call is told a number from a second table.
+test("every call's band and floor come from the one budget model", () => {
+  const model = countdownBudgetModel();
+  assert.equal(model.words, 1068);
+  assert.equal(model.projectedSeconds.toFixed(1), "499.7");
+  assert.deepEqual(model.gate, { minWords: 1016, maxWords: 1379 });
+  const byKey = Object.fromEntries(model.calls.map((c) => [c.key, c]));
+  assert.deepEqual(byKey.intro.band, { min: 27, max: 34 });
+  assert.equal(byKey.intro.floor, 16);
+  assert.deepEqual(byKey.outro.band, { min: 18, max: 22 });
+  assert.equal(byKey.outro.floor, 11);
+  assert.deepEqual(byKey["show10"].band, { min: 92, max: 112 });
+  assert.equal(byKey["show10"].floor, 55);
+  // The shares add up to the budget they were normalised onto.
+  const sum = model.calls.reduce((a, c) => a + c.share, 0);
+  assert.ok(Math.abs(sum - model.words) < 2, `shares sum to ${sum.toFixed(1)} against ${model.words}`);
+  // And the call loop reads them rather than recomputing a band.
+  assert.match(src, /const budgetModel = countdownBudgetModel\(/);
+  assert.match(src, /const callPlan = new Map\(budgetModel\.calls\.map/);
+  assert.equal(src.includes("const totalMinimums = perCallTarget("), false);
 });
