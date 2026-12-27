@@ -140,3 +140,14 @@ test("repair reports the repeat count it started with and what is left", async (
   assert.ok(result.repeatsBefore > 0);
   assert.ok(result.repeatsAfter < result.repeatsBefore);
 });
+
+// A BATCH THAT CHANGED NOTHING IS THE LAST ONE PAID FOR (main, 2026-12-27). Run 52069353030 spent two
+// batches of eight scenes to rewrite 3 of 16 offenders and move the total by four words. The stop is
+// in the loop, so it is asserted in the source rather than through a network stub.
+test("the repair stops after a batch that changed nothing", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../scripts/cf-ai.js", import.meta.url), "utf8");
+  assert.match(src, /const changed = got\.some\(/);
+  assert.match(src, /if \(!changed\) \{[\s\S]{0,200}?break;/);
+  assert.match(src, /changed nothing - stopping rather than paying for batch/);
+});

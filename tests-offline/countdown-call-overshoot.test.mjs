@@ -126,3 +126,39 @@ test("every call's band and floor come from the one budget model", () => {
   assert.match(src, /const callPlan = new Map\(budgetModel\.calls\.map/);
   assert.equal(src.includes("const totalMinimums = perCallTarget("), false);
 });
+
+// THE WRITER IS TOLD ITS LENGTH, DERIVED FROM THE BAND IT MUST LAND IN (main, 2026-12-27). Removing
+// the per-scene counts removed a second stored copy of the budget, which was right, and left the
+// writer with a total and no sense of how long a scene is, which was not: run 52069353030 drew 24 to
+// 63 words against a 92-112 band on nine of ten shows. The number is computed at prompt-build time
+// from that call's own band and scene count, so there is still exactly one budget in the pipeline.
+test("the prompt states a per-scene length derived from the call's own band", async () => {
+  const { buildCountdownScriptPrompt } = await import("../scripts/countdown-video.js");
+  const shows = [1, 2, 3].map((i) => ({ name: `Show${i}`, network: "N", premiered: "2026-01-01", rating: 7, genres: ["drama"], status: "Running", summary: "s" }));
+  const prompt = buildCountdownScriptPrompt({
+    format: { title: () => "T", brief: "b" },
+    shows,
+    genre: null,
+    monthName: "December",
+    year: 2026,
+    rankStart: 10,
+    includeIntro: false,
+    includeOutro: false,
+    bandOverride: { min: 92, max: 112 },
+  });
+  // 92-112 over nine scenes is 10 to 12 a scene, and both come from the band rather than a table.
+  assert.match(prompt, /92 and 112 words in total, which is 10 to 12 words a scene/);
+  const narrow = buildCountdownScriptPrompt({
+    format: { title: () => "T", brief: "b" },
+    shows,
+    genre: null,
+    monthName: "December",
+    year: 2026,
+    rankStart: 10,
+    includeIntro: false,
+    includeOutro: false,
+    bandOverride: { min: 60, max: 90 },
+  });
+  assert.match(narrow, /which is 7 to 10 words a scene/, "a different band gives a different per-scene length");
+  assert.equal(src.includes("COUNTDOWN_SCENE_WORDS"), false, "no stored per-scene table came back with it");
+});

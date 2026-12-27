@@ -106,13 +106,12 @@ test("generator prompt states sentence counts, hard per-scene minimums and a tot
   const callMin = model.calls[1].band.min;
   const callMax = model.calls[1].band.max;
   assert.ok(p.includes(`between ${callMin} and ${callMax} words`), `prompt states the band ${callMin}-${callMax}`);
-  // The prompt states one number - the call's band - and asks the writer to divide it, rather than
-  // restating a per-scene count (main, 2026-12-27).
+  // The prompt states one budget - the call's band - and derives the per-scene length from it at
+  // prompt-build time (main, 2026-12-27): the writer needs to know how long a scene is, and a derived
+  // number cannot drift from the budget the way a stored table did.
   assert.match(p, /ONE number, below, and it is the total for all its scenes/);
-  assert.match(p, /Divide that total across the scenes/);
-  // Content guidance instead of per-scene word counts (main, 2026-12-27): a word count per scene is a
-  // third statement of the budget, and this pipeline has watched three tables drift apart already.
-  assert.equal(/never under \d+/.test(p), false, "no per-scene word minimums are stated");
+  assert.match(p, /which is \d+ to \d+ words a scene/);
+  assert.equal(/never under \d+/.test(p), false, "no stored per-scene minimums are stated");
   assert.match(p, /scene B \(why it earns the rank\): what the show is about and what is at stake/);
   assert.match(p, /scene A \(the rank reveal\): "#N\. Show Name\." and then one sentence/);
   assert.match(p, /scene C \(the detail that makes it concrete\): one specific thing from the verified data/);
