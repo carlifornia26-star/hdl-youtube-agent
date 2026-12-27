@@ -1,7 +1,7 @@
 import { applyHookCheck } from "./hook-check.js";
 import { MASTER_TARGET_SECONDS as TARGET_MIN_SECONDS, masterWordBudget, logUsableWordBudget, applySpeechCeiling, TEASER_CEILING_SECONDS } from "./runtime-budget.js";
 import { assertPublishStuck, assertVideoExistsForRecord } from "./publish-assertion.js";
-import { recordRun } from "./neuron-budget.js";
+import { readLedger } from "./neuron-budget.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { pickTodaysBook, pickTodaysBookForChannel } from "./catalog.js";
@@ -10,19 +10,22 @@ import { runWorkersAi, generateScript, generateBonusScenes, topupScenesForRound,
   assertScenePlanFits,
   deriveSceneCount,
   estimateRunNeurons,
+  flushSpendWrites,
 } from "./cf-ai.js";
 import { fetchStockClip, fetchUnsplashPhoto, unsplashAttributionLine } from "./assets.js";
 
 // Record what this run actually spent, so the next run's allowance guard is not guessing
 // (main, 2026-12-24). Best effort: a ledger failure must never fail a run that already published.
 async function recordNeuronSpend() {
+  // The ledger is written call by call now (main, 2026-12-27): this only flushes the queue and says
+  // what the books hold, so a run never adds its total a second time on top of the per-call writes.
   try {
+    await flushSpendWrites();
+    const ledger = await readLedger();
     const spent = estimateRunNeurons();
-    if (!(spent > 0)) return;
-    const r = await recordRun({ runId: process.env.GITHUB_RUN_ID, neurons: spent });
-    console.log(`Workers AI spend recorded: ${spent.toFixed(0)} neurons${r.total ? ` (ledger total ${r.total.toFixed(0)})` : ""}`);
+    console.log(`Workers AI spend this run: ${spent.toFixed(0)} neurons recorded call by call (ledger total ${Number(ledger.neurons || 0).toFixed(0)})`);
   } catch (e) {
-    console.warn(`Could not record this run's neuron spend: ${e.message}`);
+    console.warn(`Could not finish recording this run's neuron spend: ${e.message}`);
   }
 }
 

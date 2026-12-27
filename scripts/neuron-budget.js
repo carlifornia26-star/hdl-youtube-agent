@@ -21,6 +21,21 @@ import path from "node:path";
 export const DAILY_FREE_NEURONS = 10_000;
 export const IMAGE_LANE_RESERVE_NEURONS = 1_000;
 export const VIDEO_RUN_ESTIMATE_NEURONS = 2_925;
+
+// THE START CEILING IS 7,000, NOT THE POOL (main, 2026-12-27). A guard that lets a run start at
+// 9,000 committed neurons is a guard that has already spent the day's margin: one wrong estimate and
+// the account is over the line, and once over it everything stops for about a day - error 4006 does
+// not lift at midnight. Refusing to start above 7,000 of the 10,000 leaves 3,000 of headroom for the
+// day something is miscalculated.
+export const START_CEILING_NEURONS = 7_000;
+
+// THE ONLY OTHER SPENDER WE KNOW OF (main, 2026-12-27): Cloud Palat's embeddings, 76 neurons a day,
+// hard-capped by design. Everything else on this account is ours. It is a named constant rather than
+// a number folded into the threshold so the next spender is added here, in one place, with a comment.
+export const OTHER_DAILY_SPENDERS = { cloudPalatEmbeddings: 76 };
+export function otherDailySpend() {
+  return Object.values(OTHER_DAILY_SPENDERS).reduce((a, b) => a + b, 0);
+}
 export const DEFAULT_LEDGER_PATH = "automation-health/video-neuron-usage.json";
 
 function todayUtc(now = new Date()) {
@@ -44,12 +59,15 @@ export async function readLedger(ledgerPath = DEFAULT_LEDGER_PATH, now = new Dat
   if (data.date !== date) return { date, neurons: 0, runs: [], corrupt: false, missing: false };
   const neurons = Number(data.neurons);
   if (!Number.isFinite(neurons) || neurons < 0) return { date, neurons: 0, runs: [], corrupt: true, missing: false };
-  return { date, neurons, runs: Array.isArray(data.runs) ? data.runs : [], corrupt: false, missing: false };
+  return { date, neurons, runs: Array.isArray(data.runs) ? data.runs : [], calls: Array.isArray(data.calls) ? data.calls : [], corrupt: false, missing: false };
 }
 
-export async function writeLedger({ date, neurons, runs }, ledgerPath = DEFAULT_LEDGER_PATH) {
+export async function writeLedger({ date, neurons, runs, calls }, ledgerPath = DEFAULT_LEDGER_PATH) {
   await fs.mkdir(path.dirname(ledgerPath), { recursive: true });
-  await fs.writeFile(ledgerPath, JSON.stringify({ date, neurons: Number(neurons.toFixed(1)), runs }, null, 2) + "\n");
+  const body = { date, neurons: Number(neurons.toFixed(1)), runs };
+  // The per-call audit trail rides along when the caller keeps one (main, 2026-12-27).
+  if (Array.isArray(calls)) body.calls = calls;
+  await fs.writeFile(ledgerPath, JSON.stringify(body, null, 2) + "\n");
 }
 
 // What the pool has left for video today, after the image lane's reserve.
@@ -59,7 +77,8 @@ export function remainingForVideo(spentToday) {
 
 export async function preflight({ required = VIDEO_RUN_ESTIMATE_NEURONS, ledgerPath = DEFAULT_LEDGER_PATH, now = new Date() } = {}) {
   const ledger = await readLedger(ledgerPath, now);
-  const remaining = remainingForVideo(ledger.neurons);
+  const committed = ledger.neurons + otherDailySpend();
+  const remaining = remainingForVideo(committed);
   if (ledger.corrupt) {
     return {
       ok: false,
@@ -68,6 +87,16 @@ export async function preflight({ required = VIDEO_RUN_ESTIMATE_NEURONS, ledgerP
       spent: ledger.neurons,
       required,
       reason: `${ledgerPath} is unreadable, so today's video spend is unknown - refusing to spend rather than guess`,
+    };
+  }
+  if (committed >= START_CEILING_NEURONS) {
+    return {
+      ok: false,
+      unknown: false,
+      remaining,
+      spent: ledger.neurons,
+      required,
+      reason: `${committed.toFixed(0)} neurons committed today (${ledger.neurons.toFixed(0)} ours + ${otherDailySpend()} Cloud Palat embeddings) against a ${START_CEILING_NEURONS}-neuron start ceiling of the ${DAILY_FREE_NEURONS} pool - refusing to start`,
     };
   }
   if (remaining < required) {
@@ -89,5 +118,22 @@ export async function recordRun({ runId = null, neurons, ledgerPath = DEFAULT_LE
   const ledger = await readLedger(ledgerPath, now);
   const runs = ledger.runs.concat([{ runId: runId ? String(runId) : null, neurons: Number(value.toFixed(1)), at: new Date().toISOString() }]);
   await writeLedger({ date: todayUtc(now), neurons: ledger.neurons + value, runs }, ledgerPath);
+  return { recorded: true, total: ledger.neurons + value };
+}
+
+// PER-CALL SPEND, NOT PER-RUN (main, 2026-12-27). A total written at the end of a run is a total that
+// vanishes with the process, and the run that dies mid-way is exactly the case that matters: six
+// vendor-daily-content runs failed between 05:31 and 06:53Z on 27 December having already spent about
+// 800 neurons, and the ledger recorded none of it because it only ever counted the run that finished.
+// Every call adds its own neurons as it completes, so a crash leaves the books complete.
+export async function addCallSpend({ model = null, neurons, ledgerPath = DEFAULT_LEDGER_PATH, now = new Date() } = {}) {
+  const value = Number(neurons);
+  if (!Number.isFinite(value) || value < 0) return { recorded: false, reason: `refusing to record ${JSON.stringify(neurons)} neurons` };
+  const ledger = await readLedger(ledgerPath, now);
+  const calls = (ledger.calls || []).concat([{ model, neurons: Number(value.toFixed(4)), at: new Date().toISOString() }]);
+  // The call list is the audit trail; the total is what the guard reads. Keep the list bounded so a
+  // translation-heavy day cannot grow the file without limit, and never let the cap touch the total.
+  const kept = calls.slice(-500);
+  await writeLedger({ date: todayUtc(now), neurons: ledger.neurons + value, runs: ledger.runs || [], calls: kept }, ledgerPath);
   return { recorded: true, total: ledger.neurons + value };
 }

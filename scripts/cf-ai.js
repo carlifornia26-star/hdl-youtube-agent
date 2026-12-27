@@ -25,6 +25,7 @@ class WorkersAIError extends Error {
 // the neurons this run had spent, and every later call in the process fails instantly without
 // touching the network (main, 2026-12-09: run 484 sent ~25 refused calls into an empty pool).
 // Neuron estimate = logged tokens x Cloudflare's published per-model rates (approximation).
+import { addCallSpend } from "./neuron-budget.js";
 let POOL_EXHAUSTED_ERROR = null;
 const NEURONS_PER_M_TOKENS = { llama70b: [26668, 204805], llama8b: [4119, 34868] };
 export function estimateRunNeurons(byModel = AI_CALL_AGGREGATE.byModel) {
@@ -34,6 +35,10 @@ export function estimateRunNeurons(byModel = AI_CALL_AGGREGATE.byModel) {
     n += (a.promptTokens * r[0] + a.completionTokens * r[1]) / 1e6;
   }
   return Math.round(n);
+}
+function estimateCallNeurons(model, promptTokens, completionTokens) {
+  const r = /70b/i.test(model) ? NEURONS_PER_M_TOKENS.llama70b : NEURONS_PER_M_TOKENS.llama8b;
+  return ((promptTokens ?? 0) * r[0] + (completionTokens ?? 0) * r[1]) / 1e6;
 }
 function isQuota4006(status, text) {
   return status === 429 && (String(text).includes("4006") || String(text).includes("daily free allocation"));
@@ -88,6 +93,25 @@ export function recordAiCall(model, result) {
   console.log(
     `AI usage: ${model} prompt_tokens=${entry.promptTokens ?? "?"} completion_tokens=${entry.completionTokens ?? "?"} total_tokens=${entry.totalTokens ?? "?"}`
   );
+  queueSpendWrite(model, entry);
+}
+
+// PER-CALL SPEND (main, 2026-12-27): the ledger is written after every call, not at the end of the
+// run, so a run that dies mid-way leaves complete books. A refused call (429/4006) costs nothing and
+// is not written; a call that succeeds inside a run that later fails is, which is the case the old
+// end-of-run total missed entirely.
+let SPEND_QUEUE = Promise.resolve();
+function queueSpendWrite(model, entry) {
+  const ledgerPath = process.env.AI_SPEND_LEDGER;
+  if (!ledgerPath) return;
+  const neurons = estimateCallNeurons(model, entry.promptTokens, entry.completionTokens);
+  if (!(neurons > 0)) return;
+  SPEND_QUEUE = SPEND_QUEUE
+    .then(() => addCallSpend({ model, neurons, ledgerPath }))
+    .catch((e) => console.warn(`per-call neuron spend not recorded: ${e.message}`));
+}
+export async function flushSpendWrites() {
+  await SPEND_QUEUE;
 }
 
 // Test/diagnostic access to the in-memory per-run call log.

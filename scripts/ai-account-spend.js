@@ -1,3 +1,11 @@
+// KEPT AS DOCUMENTATION, NOT WIRED TO ANYTHING (main, 2026-12-27). The dataset query needs
+// Account Analytics:Read, which this account's token does not have: the schema query and the account
+// object both succeed with it, and aiInferenceAdaptiveGroups answers 400/9106 "Authentication failed".
+// The guard reads our own per-call accounting instead. This file stays so the next person does not
+// spend a morning rediscovering the scope gap, and it says which field names are real
+// (sum.totalNeurons, dimensions.errorCode) because the first attempt guessed sum.neurons and was
+// wrong.
+//
 // The account's own Workers AI spend, not our arithmetic (main, 2026-12-27).
 //
 // Two faults made the old preflight wrong in the same direction. It read a self-report (our ledger)
