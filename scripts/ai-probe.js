@@ -11,7 +11,10 @@
 // video per entry with its publishAt, and it dispatches at most once per UTC day.
 import fs from "node:fs/promises";
 
-export const PROBE_MODEL = "@cf/meta/llama-3.2-1b-instruct";
+// llama-3.1-8b-instruct-fast, not the 1b model: @cf/meta/llama-3.2-1b-instruct was deprecated on
+// 2026-11-20 and now answers HTTP 410/5028 (run 52072957950, 09:07Z), which the probe would have
+// reported as an error - correctly, and uselessly. This is the small model the pipeline already uses.
+export const PROBE_MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 export const PROBE_URL = (accountId) => `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${PROBE_MODEL}`;
 export const DISPATCH_RECORD = "automation-health/ai-probe.json";
 export const COUNTDOWN_STATE = "countdown-state.json";
