@@ -1,0 +1,35 @@
+name: Dump a video's English captions (read-only)
+
+# Read-only (main, 2026-12-27): the narration a run wrote is not kept anywhere else - the artifact has
+# QC stills only, the log has word counts, the state has show names - so the caption track the run
+# uploaded is the only verbatim copy. This lists the tracks and prints the serving English one.
+# It writes nothing to YouTube, generates nothing, and spends no Workers AI neurons.
+on:
+  workflow_dispatch:
+    inputs:
+      video_id:
+        description: "YouTube video id whose English caption track to print"
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: dump-captions
+  cancel-in-progress: false
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Print the English caption track
+        env:
+          VIDEO_ID: ${{ inputs.video_id }}
+          YT_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID_3 }}
+          YT_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET_3 }}
+          YT_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN_3 }}
+        run: node scripts/dump-captions.js "$VIDEO_ID"
