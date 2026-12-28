@@ -54,3 +54,24 @@ test("the score that counts is taken on the final script, after the clamp and th
   assert.match(src, /throw new Error\(\s*`the final script is missing \$\{missing\.length\} rank reveal/);
   assert.match(src, /RANK REVEALS MISSING from the final script/);
 });
+
+// THE REPAIR MAY NOT DELETE A REVEAL EITHER (main, 2026-12-27). The repair rewrote 15 of 29 scenes after
+// the clamp on run 52128768046 and seven entries came back with no rank: a rewritten scene one is a
+// why-line. A scene that opens with "#<rank>. <title>." keeps that sentence - the rewrite carries it or
+// it is pinned back on the front.
+test("a repair rewrite cannot drop the reveal it was given", async () => {
+  const { mergeRepairedScenes } = await import("../scripts/cf-ai.js");
+  const scenes = [
+    { line: "#3. War. This show is worth watching because it is tense and quick.", visual: "tv" },
+    { line: "A second scene about the same show, short and plain.", visual: "tv" },
+  ];
+  const offenders = [{ index: 0, words: 11 }];
+  // The rewrite comes back as a why-line with no rank, which is exactly what shipped seven times.
+  const merged = mergeRepairedScenes(scenes, offenders, [{ line: "You'll discover a world of intense action and gripping storylines, where the sound of pounding fists fills the air.", visual: "tv" }], { minWords: 5, maxWords: 60 });
+  assert.equal(merged.accepted, 1);
+  assert.match(merged.scenes[0].line, /^#3\. War\./, "the reveal is pinned to the front of the rewrite");
+  assert.match(merged.scenes[0].line, /You'll discover a world of intense action/, "the rewrite is kept behind it");
+  // A rewrite that already carries the reveal is left as it is, not doubled.
+  const kept = mergeRepairedScenes(scenes, offenders, [{ line: "#3. War. A tighter sentence about the same show.", visual: "tv" }], { minWords: 5, maxWords: 60 });
+  assert.equal((kept.scenes[0].line.match(/#3\. War\./g) || []).length, 1);
+});
