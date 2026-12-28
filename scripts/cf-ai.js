@@ -581,8 +581,17 @@ export function mergeRepairedScenes(scenes, offenders, replacements, { minWords 
       rejectedFor.push(`scene ${o.index}: no replacement`);
       return;
     }
+    // THE REVEAL SURVIVES THE REPAIR (main, 2026-12-27). Run 52128768046 shipped seven of ten entries
+    // with no rank in the narration, and the repair is what did it: it rewrote 15 of 29 scenes after the
+    // clamp, and a rewritten scene one comes back as a why-line. A scene that opens with "#<rank>.
+    // <title>." keeps that sentence: if the rewrite does not carry it, it is pinned back on the front.
+    // The bound and repeat checks then run on the pinned line, so a rewrite that cannot carry the reveal
+    // within its limits is rejected and the original scene stays - which still has its reveal.
+    const reveal = String(oldScene.line ?? "").trim().match(/^#\d+\.\s+[^.!?]+[.!?]/)?.[0] ?? null;
+    let repLine = String(rep.line).trim();
+    if (reveal && !repLine.startsWith(reveal)) repLine = `${reveal} ${repLine}`.trim();
     const oldWords = repairWords(oldScene.line).length;
-    const newWords = repairWords(rep.line).length;
+    const newWords = repairWords(repLine).length;
     if (newWords < minWords && newWords <= oldWords) {
       rejected++;
       rejectedFor.push(`scene ${o.index}: ${newWords} words, still under ${minWords}`);
@@ -593,7 +602,7 @@ export function mergeRepairedScenes(scenes, offenders, replacements, { minWords 
       rejectedFor.push(`scene ${o.index}: ${newWords} words, over the ${maxWords}-word ceiling`);
       return;
     }
-    const candidate = out.map((x, i) => (i === o.index ? { ...x, line: String(rep.line).trim() } : x));
+    const candidate = out.map((x, i) => (i === o.index ? { ...x, line: repLine } : x));
     const repeatsAfter = countRepetition(candidate, priorLines);
     if (repeatsAfter > repeatsNow) {
       rejected++;
@@ -601,7 +610,7 @@ export function mergeRepairedScenes(scenes, offenders, replacements, { minWords 
       return;
     }
     out[o.index] = {
-      line: String(rep.line).trim(),
+      line: repLine,
       visual: String(rep.visual || "").trim() || oldScene.visual || "",
     };
     repeatsNow = repeatsAfter;
