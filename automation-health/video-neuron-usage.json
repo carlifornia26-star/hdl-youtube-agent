@@ -1,328 +1,42 @@
 {
-  "date": "2026-12-27",
-  "neurons": 4110.9,
-  "runs": [
-    {
-      "runId": "52038280508",
-      "neurons": 1758,
-      "at": "2026-12-27T02:24:22.228Z"
-    }
-  ],
+  "date": "2026-12-28",
+  "neurons": 1686.2,
+  "runs": [],
   "calls": [
     {
       "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      "neurons": 36.5613,
-      "at": "2026-12-27T15:20:01.866Z"
+      "neurons": 47.007,
+      "at": "2026-12-28T02:12:59.094Z"
     },
     {
       "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      "neurons": 82.3055,
-      "at": "2026-12-27T15:20:10.654Z"
+      "neurons": 703.5468,
+      "at": "2026-12-28T02:14:14.726Z"
     },
     {
       "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      "neurons": 32.4033,
-      "at": "2026-12-27T15:20:13.378Z"
+      "neurons": 659.5341,
+      "at": "2026-12-28T02:15:29.551Z"
     },
     {
       "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      "neurons": 78.8152,
-      "at": "2026-12-27T15:20:21.035Z"
+      "neurons": 82.8644,
+      "at": "2026-12-28T02:15:38.659Z"
     },
     {
       "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      "neurons": 32.2604,
-      "at": "2026-12-27T15:20:23.685Z"
+      "neurons": 74.8014,
+      "at": "2026-12-28T02:15:45.267Z"
     },
     {
       "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      "neurons": 74.5047,
-      "at": "2026-12-27T15:20:31.210Z"
+      "neurons": 62.816,
+      "at": "2026-12-28T02:15:53.063Z"
     },
     {
       "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      "neurons": 34.5133,
-      "at": "2026-12-27T15:20:33.803Z"
-    },
-    {
-      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      "neurons": 57.7555,
-      "at": "2026-12-27T15:20:38.981Z"
-    },
-    {
-      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      "neurons": 30.5067,
-      "at": "2026-12-27T15:20:41.124Z"
-    },
-    {
-      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      "neurons": 112.4299,
-      "at": "2026-12-27T15:20:52.883Z"
-    },
-    {
-      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      "neurons": 32.5815,
-      "at": "2026-12-27T15:20:55.211Z"
-    },
-    {
-      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      "neurons": 65.8325,
-      "at": "2026-12-27T15:21:03.158Z"
-    },
-    {
-      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      "neurons": 36.428,
-      "at": "2026-12-27T15:21:06.279Z"
-    },
-    {
-      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      "neurons": 35.8936,
-      "at": "2026-12-27T15:21:09.392Z"
-    },
-    {
-      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      "neurons": 460.0459,
-      "at": "2026-12-27T15:22:08.996Z"
-    },
-    {
-      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      "neurons": 33.0977,
-      "at": "2026-12-27T15:22:11.664Z"
-    },
-    {
-      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      "neurons": 54.1405,
-      "at": "2026-12-27T15:22:16.445Z"
-    },
-    {
-      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      "neurons": 30.3819,
-      "at": "2026-12-27T15:22:18.612Z"
-    },
-    {
-      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      "neurons": 70.2668,
-      "at": "2026-12-27T15:22:25.140Z"
-    },
-    {
-      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      "neurons": 20.0776,
-      "at": "2026-12-27T15:22:26.613Z"
-    },
-    {
-      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      "neurons": 17.3095,
-      "at": "2026-12-27T15:22:27.879Z"
-    },
-    {
-      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      "neurons": 123.1268,
-      "at": "2026-12-27T15:22:44.344Z"
-    },
-    {
-      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      "neurons": 143.4111,
-      "at": "2026-12-27T15:23:01.525Z"
-    },
-    {
-      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      "neurons": 103.281,
-      "at": "2026-12-27T15:23:15.705Z"
-    },
-    {
-      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      "neurons": 43.9365,
-      "at": "2026-12-27T15:23:20.498Z"
-    },
-    {
-      "model": "@cf/meta/m2m100-1.2b",
-      "neurons": 0.4678,
-      "at": "2026-12-27T15:41:06.054Z"
-    },
-    {
-      "model": "@cf/meta/m2m100-1.2b",
-      "neurons": 7.8345,
-      "at": "2026-12-27T15:41:12.092Z"
-    },
-    {
-      "model": "@cf/meta/m2m100-1.2b",
-      "neurons": 0.5376,
-      "at": "2026-12-27T15:41:12.674Z"
-    },
-    {
-      "model": "@cf/meta/m2m100-1.2b",
-      "neurons": 7.1371,
-      "at": "2026-12-27T15:41:21.406Z"
-    },
-    {
-      "model": "@cf/meta/m2m100-1.2b",
-      "neurons": 0.5724,
-      "at": "2026-12-27T15:41:21.983Z"
-    },
-    {
-      "model": "@cf/meta/m2m100-1.2b",
-      "neurons": 7.0325,
-      "at": "2026-12-27T15:41:27.958Z"
-    },
-    {
-      "model": "@cf/meta/m2m100-1.2b",
-      "neurons": 0.6073,
-      "at": "2026-12-27T15:41:28.916Z"
-    },
-    {
-      "model": "@cf/meta/m2m100-1.2b",
-      "neurons": 7.8345,
-      "at": "2026-12-27T15:41:35.743Z"
-    },
-    {
-      "model": "@cf/meta/m2m100-1.2b",
-      "neurons": 0.6422,
-      "at": "2026-12-27T15:41:36.863Z"
-    },
-    {
-      "model": "@cf/meta/m2m100-1.2b",
-      "neurons": 7.7299,
-      "at": "2026-12-27T15:41:42.243Z"
-    },
-    {
-      "model": "@cf/meta/m2m100-1.2b",
-      "neurons": 0.5724,
-      "at": "2026-12-27T15:41:43.296Z"
-    },
-    {
-      "model": "@cf/meta/m2m100-1.2b",
-      "neurons": 7.8345,
-      "at": "2026-12-27T15:41:50.487Z"
-    },
-    {
-      "model": "@cf/meta/m2m100-1.2b",
-      "neurons": 0.6073,
-      "at": "2026-12-27T15:41:51.181Z"
-    },
-    {
-      "model": "@cf/meta/m2m100-1.2b",
-      "neurons": 7.8345,
-      "at": "2026-12-27T15:41:55.707Z"
-    },
-    {
-      "model": "@cf/meta/m2m100-1.2b",
-      "neurons": 0.6771,
-      "at": "2026-12-27T15:41:56.349Z"
-    },
-    {
-      "model": "@cf/meta/m2m100-1.2b",
-      "neurons": 7.2417,
-      "at": "2026-12-27T15:42:02.521Z"
-    },
-    {
-      "model": "@cf/meta/m2m100-1.2b",
-      "neurons": 0.5376,
-      "at": "2026-12-27T15:42:03.375Z"
-    },
-    {
-      "model": "@cf/meta/m2m100-1.2b",
-      "neurons": 7.8345,
-      "at": "2026-12-27T15:42:14.168Z"
-    },
-    {
-      "model": "@cf/meta/m2m100-1.2b",
-      "neurons": 0.6073,
-      "at": "2026-12-27T15:42:20.070Z"
-    },
-    {
-      "model": "@cf/meta/m2m100-1.2b",
-      "neurons": 6.8233,
-      "at": "2026-12-27T15:42:26.394Z"
-    },
-    {
-      "model": "@cf/meta/m2m100-1.2b",
-      "neurons": 0.5724,
-      "at": "2026-12-27T15:42:27.547Z"
-    },
-    {
-      "model": "@cf/meta/m2m100-1.2b",
-      "neurons": 7.8345,
-      "at": "2026-12-27T15:42:36.210Z"
-    },
-    {
-      "model": "@cf/meta/m2m100-1.2b",
-      "neurons": 0.5027,
-      "at": "2026-12-27T15:42:36.642Z"
-    },
-    {
-      "model": "@cf/meta/m2m100-1.2b",
-      "neurons": 7.4858,
-      "at": "2026-12-27T15:42:42.869Z"
-    },
-    {
-      "model": "@cf/meta/m2m100-1.2b",
-      "neurons": 0.5027,
-      "at": "2026-12-27T15:42:43.737Z"
-    },
-    {
-      "model": "@cf/meta/m2m100-1.2b",
-      "neurons": 7.8345,
-      "at": "2026-12-27T15:42:50.492Z"
-    },
-    {
-      "model": "@cf/meta/m2m100-1.2b",
-      "neurons": 0.5376,
-      "at": "2026-12-27T15:42:52.722Z"
-    },
-    {
-      "model": "@cf/meta/m2m100-1.2b",
-      "neurons": 7.695,
-      "at": "2026-12-27T15:42:57.383Z"
-    },
-    {
-      "model": "@cf/meta/m2m100-1.2b",
-      "neurons": 0.5376,
-      "at": "2026-12-27T15:42:57.983Z"
-    },
-    {
-      "model": "@cf/meta/m2m100-1.2b",
-      "neurons": 7.8345,
-      "at": "2026-12-27T15:43:05.198Z"
-    },
-    {
-      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      "neurons": 34.1751,
-      "at": "2026-12-27T22:02:59.005Z"
-    },
-    {
-      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      "neurons": 54.372,
-      "at": "2026-12-27T22:03:03.599Z"
-    },
-    {
-      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      "neurons": 35.1373,
-      "at": "2026-12-27T22:03:06.366Z"
-    },
-    {
-      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      "neurons": 74.9954,
-      "at": "2026-12-27T22:05:15.219Z"
-    },
-    {
-      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      "neurons": 32.9463,
-      "at": "2026-12-27T22:05:18.310Z"
-    },
-    {
-      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      "neurons": 57.987,
-      "at": "2026-12-27T22:05:27.210Z"
-    },
-    {
-      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      "neurons": 36.2232,
-      "at": "2026-12-27T22:05:29.885Z"
-    },
-    {
-      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      "neurons": 63.5082,
-      "at": "2026-12-27T22:05:36.701Z"
+      "neurons": 55.6541,
+      "at": "2026-12-28T02:16:00.531Z"
     }
   ]
 }
