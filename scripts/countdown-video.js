@@ -34,6 +34,9 @@ import {
   estimateRunNeurons,
   flushSpendWrites,
   classifyQuota,
+  openerRuleBreaches,
+  OPENER_RULE,
+  OPENER_LOOSE_CEILING,
 } from "./cf-ai.js";
 import { fetchStockClip, fetchUnsplashPhoto, unsplashAttributionLine } from "./assets.js";
 import { synthesizeVoice, pickTodaysVoice } from "./voice.js";
@@ -1807,6 +1810,23 @@ async function main() {
       );
     }
     console.log(`Rank reveals: ${present}/${shows.length} present in the final script (strict: "#<rank>. <title>").`);
+    // OPENER CONCENTRATION, measured on the final script (main, 2026-12-29). The exact-repeat
+    // counters cannot see the thing that makes these read as machine-made: on this lane's own
+    // published script, 31 of 32 scenes had a distinct first four words and one exact repeat, while
+    // 18 of 32 opened on "You'll", "As the" or "With its". This is a REPAIR TRIGGER, not a gate -
+    // it logs the numbers and names the scenes' shared openers; nothing here can fail the run.
+    const opener = openerRuleBreaches(scenes);
+    const openerTop = opener.topFirst.map(([w, c]) => `"${w}" ${c}`).join(", ");
+    const openerTopTwo = opener.topFirstTwo.map(([w, c]) => `"${w}" ${c}`).join(", ");
+    console.log(
+      `Opener concentration: max first word ${opener.maxFirst} (${openerTop}); max first two ${opener.maxFirstTwo} (${openerTopTwo}); ` +
+        `consecutive same-first ${opener.consecutive}; rule ${OPENER_RULE.maxFirst}/${OPENER_RULE.maxFirstTwo}/${OPENER_RULE.consecutive}, ` +
+        `loose ceiling ${OPENER_LOOSE_CEILING} -> ${opener.breaches.length ? `REPAIR WANTED (${opener.breaches.join("; ")})` : "within the rule"}.`
+    );
+    await appendStepSummary(
+      `- Opener concentration: max first ${opener.maxFirst}, max first two ${opener.maxFirstTwo}, consecutive ${opener.consecutive}` +
+        (opener.breaches.length ? ` - REPAIR WANTED (${opener.breaches.join("; ")})` : " - within the rule")
+    );
   }
   // Sizing gate, not a clamp (main, 2026-12-24). Run 51454108112 was asked for 1,295 words, wrote
   // 2,095, was expanded to 2,701, repaired to 2,737, had 44% cut off by the clamp to 1,544 and then
