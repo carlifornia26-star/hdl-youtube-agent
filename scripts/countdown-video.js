@@ -2213,38 +2213,44 @@ async function main() {
   // present means hold, absent means normal. Deleting it is the whole of turning the gate off, and
   // that is deliberate - it takes an explicit commit to send this lane back to scheduling on its own.
   const reviewHold = await firstVideoReviewHold();
-  if (rotationRequiresPrivate(rotationRun) || reviewHold) {
-    if (reviewHold) {
-      console.log(
-        `FIRST-VIDEO REVIEW HOLD: ${uploaded.id} is private with no publishAt (main, 2026-12-29). ` +
-          `This lane has never produced a video, so the first one is watched before it is scheduled. ` +
-          `Link: https://youtu.be/${uploaded.id}`
-      );
-      await appendStepSummary(`- FIRST-VIDEO REVIEW HOLD: private, no publishAt, https://youtu.be/${uploaded.id}`);
-    } else {
-      console.log(`Rotation review hold: ${uploaded.id}; private, no publishAt. Not cleared for review.`);
-    }
+  if (rotationRequiresPrivate(rotationRun)) {
+    console.log(`Rotation review hold: ${uploaded.id}; private, no publishAt. Not cleared for review.`);
     return;
   }
-  const publishResult = await publishVideo({
-    rotationRun,
-    videoPath: uploadPath,
-    videoId: uploaded.id,
-    publishAt,
-    allowImmediate: !publishAt,
-    claimedSlots: claimedPublishSlots,
-  });
-  // Record what YouTube actually confirmed, not the selector's original target: youtube.js may have
-  // moved the write to a later slot, and a state file that disagrees with YouTube makes the next
-  // run's collision check wrong.
-  const confirmedPublishAt = publishResult?.publishAt || null;
-  if (!confirmedPublishAt) {
-    throw new Error(`YouTube did not confirm a schedule for ${uploaded.id}; refusing to record an unconfirmed publish time.`);
+  // The review hold does NOT return here (main, 2026-12-29): the run carries on to the Short so both
+  // outputs can be watched, because the Short is its own output with its own failure modes. What the
+  // hold does is skip every scheduling step and every state write, so a held run cannot advance the
+  // rotation, claim a publish slot, or leave a publishAt behind for the next run to collide with.
+  if (reviewHold) {
+    console.log(
+      `FIRST-VIDEO REVIEW HOLD: ${uploaded.id} is private with no publishAt (main, 2026-12-29). ` +
+        `This lane has never produced a video, so the first one is watched before it is scheduled. ` +
+        `Link: https://youtu.be/${uploaded.id}`
+    );
+    await appendStepSummary(`- FIRST-VIDEO REVIEW HOLD: long video private, no publishAt, https://youtu.be/${uploaded.id}`);
   }
-  // Read the state back from YouTube before anything is recorded (main, 2026-12-24). On 22 December
-  // run 17 recorded published_at 16:00Z for a video that was private with no publishAt and never
-  // went public; every gate had checked our own call rather than the result.
-  await assertPublishStuck({ videoId: uploaded.id, expectPublishAt: confirmedPublishAt });
+  let confirmedPublishAt = null;
+  if (!reviewHold) {
+    const publishResult = await publishVideo({
+      rotationRun,
+      videoPath: uploadPath,
+      videoId: uploaded.id,
+      publishAt,
+      allowImmediate: !publishAt,
+      claimedSlots: claimedPublishSlots,
+    });
+    // Record what YouTube actually confirmed, not the selector's original target: youtube.js may have
+    // moved the write to a later slot, and a state file that disagrees with YouTube makes the next
+    // run's collision check wrong.
+    confirmedPublishAt = publishResult?.publishAt || null;
+    if (!confirmedPublishAt) {
+      throw new Error(`YouTube did not confirm a schedule for ${uploaded.id}; refusing to record an unconfirmed publish time.`);
+    }
+    // Read the state back from YouTube before anything is recorded (main, 2026-12-24). On 22 December
+    // run 17 recorded published_at 16:00Z for a video that was private with no publishAt and never
+    // went public; every gate had checked our own call rather than the result.
+    await assertPublishStuck({ videoId: uploaded.id, expectPublishAt: confirmedPublishAt });
+  }
 
   // 10b) The Short beside the long video (main, 2026-12-24). Channel 3 has published long videos
   // with no Short since 9 December, so this closes a product gap, not just test plumbing.
@@ -2270,19 +2276,35 @@ async function main() {
     });
     shortVideoId = shortUpload.id;
     console.log(`Short uploaded (private): https://youtube.com/watch?v=${shortVideoId}`);
-    await publishVideo({
-      rotationRun,
-      videoKind: "short",
-      videoPath: shortPath,
-      videoId: shortVideoId,
-      publishAt: confirmedPublishAt,
-      allowImmediate: false,
-      lockPublishAt: true,
-    });
-    console.log(`Short scheduled with the long video at ${confirmedPublishAt}`);
+    if (confirmedPublishAt) {
+      await publishVideo({
+        rotationRun,
+        videoKind: "short",
+        videoPath: shortPath,
+        videoId: shortVideoId,
+        publishAt: confirmedPublishAt,
+        allowImmediate: false,
+        lockPublishAt: true,
+      });
+      console.log(`Short scheduled with the long video at ${confirmedPublishAt}`);
+    } else {
+      console.log(`Short held private with the long video (review hold): https://youtube.com/watch?v=${shortVideoId}`);
+    }
   } catch (e) {
     shortVideoId = null;
     console.warn(`SHORT_SKIPPED: no Short today (${e.message}). The long video is unaffected - it is already scheduled.`);
+  }
+
+  if (reviewHold) {
+    const shortLine = shortVideoId ? `https://youtube.com/watch?v=${shortVideoId}` : "none";
+    await appendStepSummary(
+      `- FIRST-VIDEO REVIEW HOLD: long https://youtu.be/${uploaded.id}, Short ${shortLine}; both private, nothing scheduled, state untouched.`
+    );
+    console.log(
+      `FIRST-VIDEO REVIEW HOLD complete: long https://youtu.be/${uploaded.id}, Short ${shortLine}. ` +
+        `Both private and unscheduled; countdown state untouched.`
+    );
+    return;
   }
 
   // 11) State + manifest (committed/pushed by the workflow).
