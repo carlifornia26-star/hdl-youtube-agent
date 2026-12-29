@@ -1,0 +1,4 @@
+First video from the countdown lane publishes private, with no publishAt, and is watched
+before it is scheduled (main, 2026-12-29).
+
+Delete this file to send the lane back to publishing on its own. Its presence is the whole gate.
