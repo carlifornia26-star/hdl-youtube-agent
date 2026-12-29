@@ -795,6 +795,11 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
     // The same band the prompt was given (main, 2026-12-24): the call's share of the fitted budget.
     const callBand = callShareBand;
     const sceneCount = (includeIntro ? 1 : 0) + chunk.shows.length * requiredScenesPerShow() + (includeOutro ? 1 : 0);
+    // THE MIDDLE OF THE BAND IS WHAT A RETRY ASKS FOR (main, 2026-12-29). Asking for the band
+    // MINIMUM is what turned a 41-word answer into a 189-word one: the writer treats "at least N"
+    // as a fresh target and overshoots it by the same proportion it always does. A midpoint plus a
+    // stated delta is a bounded ask, and it is the only change to the retry wording here.
+    const bandTarget = Math.round((callBand.min + callBand.max) / 2);
     const schema = {
       type: "object",
       properties: {
@@ -815,6 +820,15 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
     // length varies run to run, so a cut-off response is worth one more ask at the same budget.
     // Timeouts and quota errors are not retried here - the caller's error path owns those.
     let parsed = null;
+    // THE BEST AVAILABLE ENTRY, KEPT WHEN NO ATTEMPT LANDS INSIDE THE BAND (main, 2026-12-29).
+    // A call used to end the whole run when two attempts both missed a 20-word window, and that is
+    // what cost three scheduled slots. This holds the closest parseable answer so a missed band
+    // costs words, not the night; the finished script is judged once, further down.
+    let best = null;
+    const considerBest = (scenes, words, why) => {
+      const distance = Math.abs(words - bandTarget);
+      if (!best || distance < best.distance) best = { scenes, words, distance, why };
+    };
     for (let attempt = 1; attempt <= 2 && !parsed; attempt++) {
       const startedAt = Date.now();
       // A one-scene call cannot legitimately need the multi-scene cap, and a three-scene call that
@@ -891,25 +905,34 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
         const ranksPresent = chunk.shows.length - missingAfterRepair.length;
         const scenesIntact = repaired.scenes.length === parsed.length;
         const entriesIntact = missingAfterRepair.length === 0;
-        const inside = repairedWords <= overshoot.ceiling && repairedWords >= callBand.min;
-        if (scenesIntact && entriesIntact && inside) {
+        // THE CEILING IS A TARGET, THE FLOOR IS THE GATE (main, 2026-12-29). A sentence-boundary
+        // trim that still lands above the ceiling is accepted as it is: cutting mid-sentence to hit
+        // a word count puts a fragment in front of a viewer, and failing the run over the arithmetic
+        // has cost three scheduled slots and protected nobody. A clamp result at or above the
+        // published floor is accepted whatever the ceiling says. What still refuses is a repair that
+        // loses a scene or a rank reveal - that is about what the video says, not how long it is.
+        const callFloor = Math.round(callBand.min * (1 - COUNTDOWN_CALL_UNDERSHOOT_LIMIT));
+        const atOrAboveFloor = repairedWords >= callFloor;
+        if (scenesIntact && entriesIntact && atOrAboveFloor) {
           console.log(
             `Countdown script call ${index + 1}/${chunks.length} attempt ${attempt}: repaired in place - ` +
-              `${callWords} words clamped to ${repairedWords} at the band ceiling, ${repaired.scenes.length} scenes kept, ` +
-              `${ranksPresent}/${chunk.shows.length} rank reveal(s) intact, ceiling ${overshoot.ceiling}, band floor ${callBand.min}.`
+              `${callWords} words clamped to ${repairedWords}, ${repaired.scenes.length} scenes kept, ` +
+              `${ranksPresent}/${chunk.shows.length} rank reveal(s) intact, ceiling ${overshoot.ceiling} (a target), ` +
+              `floor ${callFloor}${repairedWords > overshoot.ceiling ? " - still above the ceiling, accepted as it is" : ""}.`
           );
           parsed = repaired.scenes;
           continue;
         }
+        if (scenesIntact && entriesIntact) considerBest(repaired.scenes, repairedWords, `clamped from ${callWords} words`);
         await appendStepSummary(
           `- script call ${index + 1}/${chunks.length} attempt ${attempt}: REPAIR REFUSED - ${callWords} words, ` +
             `clamped ${repairedWords}, scenes_intact=${scenesIntact}, ranks ${ranksPresent}/${chunk.shows.length}, ` +
-            `ceiling ${overshoot.ceiling}, band floor ${callBand.min}`
+            `ceiling ${overshoot.ceiling}, floor ${callFloor}`
         );
         console.log(
           `Countdown script call ${index + 1}/${chunks.length} attempt ${attempt}: repair refused - ` +
             `scenes_intact=${scenesIntact} ranks_present=${ranksPresent}/${chunk.shows.length} ` +
-            `words_after_clamp=${repairedWords} ceiling=${overshoot.ceiling} band_floor=${callBand.min}.`
+            `words_after_clamp=${repairedWords} ceiling=${overshoot.ceiling} floor=${callFloor}.`
         );
         parsed = null;
         parseError = new Error(
@@ -917,10 +940,12 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
         );
         if (attempt === 1) {
           prompt += `\n\nHARD LIMIT: your previous answer came back at ${callWords} words over ${sceneCount} scenes, about ${perScene} a scene. ` +
-            `This call must be between ${callBand.min} and ${callBand.max} words in total. Cut, do not pad: write fewer words per scene, keep every scene.`;
+            `This call needs about ${bandTarget} words in total. Cut, do not pad: take about ${Math.max(1, callWords - bandTarget)} words out, ` +
+            `write fewer words per scene, keep every scene.`;
         }
       }
       if (undershoot && undershoot.under) {
+        considerBest(parsed, callWords, "under the floor");
         parsed = null;
         parseError = new Error(
           `undershot its band: ${callWords} words against a ${callBand.min}-${callBand.max} band (floor ${undershoot.floor})`
@@ -936,8 +961,9 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
               `genres ${(chunk.shows[0].genres || []).join("/") || "n/a"}, status ${chunk.shows[0].status || "?"}.`
             : "";
           prompt += `\n\nHARD LIMIT: your previous answer came back at ${callWords} words over ${sceneCount} scenes, about ${perScene} a scene, ` +
-            `under the ${callBand.min}-word minimum for this call. Write at least ${callBand.min} words in total and at least ` +
-            `${Math.max(1, Math.round(callBand.min / sceneCount))} words in every scene. Add substance, not filler: more of what the show is about.` +
+            `under the ${callBand.min}-word minimum for this call. This call needs about ${bandTarget} words in total, which is about ` +
+            `${Math.max(1, Math.round(bandTarget / sceneCount))} words in every scene: add roughly ${Math.max(1, bandTarget - callWords)} words to what you just wrote, ` +
+            `do not double it. Add substance, not filler: more of what the show is about.` +
             facts +
             ` Use every one of those facts in the why and detail scenes - the network, the premiere date, the rating, the status and the genre are all ` +
             `things you already know and can say in your own words. A thin answer when the facts are on the page is a rejected answer.`;
@@ -959,13 +985,29 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
         );
       }
       if (!parsed && attempt === 2) {
-        await appendStepSummary(
-          `- script call ${index + 1}/${chunks.length} (${chunk.label}): FAILED after two attempts - ${parseError.message}`
-        );
-        throw new Error(
-          `Countdown script call ${index + 1}/${chunks.length} for ${chunk.label} returned unusable JSON twice: ` +
-            `${parseError.message}. Failing the run rather than publishing a countdown with an entry missing.`
-        );
+        if (best) {
+          // KEEP WHAT WE HAVE AND JUDGE THE FINISHED SCRIPT ONCE (main, 2026-12-29). Two attempts
+          // that both miss a 20-word window used to end the night. The entry is kept at the closest
+          // parseable answer, and the rank gate, the sizing projection and the encoded master below
+          // decide whether the video is good enough - once, on the whole script, not twelve times.
+          await appendStepSummary(
+            `- script call ${index + 1}/${chunks.length} (${chunk.label}): KEPT BEST AVAILABLE - ${best.words} words ` +
+              `against a ${callBand.min}-${callBand.max} band (${best.why}); the finished script is judged as a whole.`
+          );
+          console.log(
+            `Countdown script call ${index + 1}/${chunks.length} attempt 2: kept best available - ${best.words} words against a ` +
+              `${callBand.min}-${callBand.max} band (${best.why}), ${best.scenes.length} scenes. Continuing; the finished script is judged as a whole.`
+          );
+          parsed = best.scenes;
+        } else {
+          await appendStepSummary(
+            `- script call ${index + 1}/${chunks.length} (${chunk.label}): FAILED after two attempts - ${parseError.message}`
+          );
+          throw new Error(
+            `Countdown script call ${index + 1}/${chunks.length} for ${chunk.label} returned unusable JSON twice: ` +
+              `${parseError.message}. Nothing parseable came back, so there is no entry to keep; failing rather than publishing a countdown with an entry missing.`
+          );
+        }
       }
     }
     if (includeIntro) introScenes.push(...parsed);
@@ -1105,11 +1147,15 @@ export function clampScenesToRoleMax(scenes, maxTotalWords = COUNTDOWN_MAX_TOTAL
   // overage to cut). The second pass trims the longest scenes toward their role MINIMUMS, never
   // below them, so a small overshoot is repaired in place instead of costing the night. It only ever
   // shortens, and it never drops a scene.
-  // Only a ROUNDING overage is repaired this way - at most 5% of the ceiling (main's rule that a
+  // Only a ROUNDING overage is repaired this way - at most one sentence (main's rule that a
   // residual global overage is left to the refusal still holds for a script that is genuinely long).
   // Run 51953376711 missed a 122-word ceiling by two words with every scene inside its role range;
   // that is a rounding fault, not a long script, and the alternative was losing the night over it.
-  const withinRounding = before - maxTotalWords <= Math.max(1, Math.round(maxTotalWords * 0.05));
+  // ONE SENTENCE, NOT 5% (main, 2026-12-29). At a 112-word ceiling the old window was 5.6 words,
+  // narrower than a single sentence, so a 9-word overage was unrepairable by construction while a
+  // 5-word one was repaired - an accident of arithmetic, not a rule. A sentence runs 8-15 words, so
+  // the window is now one sentence at minimum.
+  const withinRounding = before - maxTotalWords <= Math.max(12, Math.round(maxTotalWords * 0.12));
   if (remaining > 0 && withinRounding) {
     const trimmable = lengths
       .map((count, index) => ({ count, index, min: derivedRoles[index].min }))
