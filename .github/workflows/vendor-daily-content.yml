@@ -1,4 +1,14 @@
 name: Vendor hdl-daily-content source
+# DO NOT RUN THIS. DISABLED 2026-12-29.
+# This repository is PUBLIC. Running this commits the live hdl-daily-content Worker into it - its
+# source, its binding names and its dispatch endpoints - which is exactly what must not be
+# published (main's instruction, 2026-12-29 12:05 and 19:19 SAST).
+# What replaced it: a private repository holding the same Worker source and a note of which
+# deployment each file matches. That solves the diffable-copy and rollback problem without
+# publishing anything, and it makes this workflow redundant rather than useful.
+# The file is kept, fixed and unrun so the method survives: if the private copy is ever lost, reuse
+# this - in a private repository.
+#
 # hdl-daily-content has only ever existed inside Cloudflare: no source in this repo, no test, no
 # rollback but Cloudflare's own version history (main, 2026-12-25). This downloads the live script and
 # commits it, so the repository becomes the place that Worker is edited from and a re-deploy is a real
