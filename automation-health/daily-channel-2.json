@@ -1,12 +1,12 @@
 {
   "channel": "2",
   "status": "success",
-  "checkedAt": "2026-12-26T03:03:57.544Z",
-  "repositoryCommitSha": "4060eb5aa6603dcb775933d8c36d95e12d7c7a77",
+  "checkedAt": "2026-12-29T04:52:43.297Z",
+  "repositoryCommitSha": "2867e3cdf7a97c930addab092c48165e238bc8fc",
   "captionTracks": {
-    "videoId": "ohNHG4ngcw0",
+    "videoId": "u2D0GR7kvug",
     "engine": "argos-local",
-    "generatedAt": "2026-12-26T03:03:18.306Z",
+    "generatedAt": "2026-12-29T04:51:51.164Z",
     "expectedLanguages": [
       "es",
       "fr",
@@ -26,7 +26,7 @@
     ],
     "allLanguagesPresent": true,
     "englishCaptionOk": true,
-    "shortVideoId": "lWfASt3T1ts",
+    "shortVideoId": "RzynsQ4xWTQ",
     "shortCaptionStatus": {
       "en": "ok",
       "es": "ok",
@@ -52,11 +52,11 @@
     }
   },
   "keywordFile": {
-    "updatedAt": "2026-12-21T10:07:34.442Z",
+    "updatedAt": "2026-12-28T10:53:59.571Z",
     "week": null
   },
   "workflow": "HDL Daily YouTube Teaser",
-  "runId": "51883270101",
-  "runNumber": "513",
+  "runId": "52447032077",
+  "runNumber": "517",
   "eventName": "schedule"
 }

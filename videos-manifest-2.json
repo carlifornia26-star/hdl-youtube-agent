@@ -1,6 +1,41 @@
 {
   "videos": [
     {
+      "video_id": "u2D0GR7kvug",
+      "short_video_id": "RzynsQ4xWTQ",
+      "repaired": false,
+      "repair_reason": null,
+      "book_slug": "bitcoin-standard",
+      "page_url": "https://highdefinitionlearning.pages.dev/bitcoin-standard-pure-mathematics",
+      "title": "title\":\" Key Signs Fidelity Bank Peter Obi Trends Influence Bitcoin Finance Models /title - 3 Key Si",
+      "description": "Curious about Bitcoin & digital finance? Bitcoin Standard breaks it down.",
+      "thumbnail_url": "https://i.ytimg.com/vi/u2D0GR7kvug/maxresdefault.jpg",
+      "thumbnail_variant": "B",
+      "thumbnail_bw": false,
+      "trend_term": "Fidelity Bank Peter Obi",
+      "trend_in_title": true,
+      "news_headline": "Peter Obi bank account: two rival Fidelity letters",
+      "script_format": "direct-address",
+      "caption_style": "classic-pop",
+      "story_mode": "before-after",
+      "evidence": {
+        "type": "quote",
+        "source": "Milton Friedman, NTU Foundation interview, 1999",
+        "label": "VERIFIED FACT",
+        "url": null,
+        "alsoUrl": null
+      },
+      "claims_flagged": 0,
+      "duration_seconds": 539,
+      "script_repair_failed": null,
+      "music_track": "Meditation Impromptu 03",
+      "music_attribution": "Music: \"Meditation Impromptu 03\" by Kevin MacLeod (incompetech.com) — licensed under Creative Commons: By Attribution 4.0 (creativecommons.org/licenses/by/4.0/)",
+      "duration_target_met": true,
+      "published_runtime_seconds": 539,
+      "topup_enabled": false,
+      "published_at": "2026-12-29T16:00:00Z"
+    },
+    {
       "video_id": "ohNHG4ngcw0",
       "short_video_id": "lWfASt3T1ts",
       "book_slug": "bitcoin-standard",
@@ -1159,5 +1194,5 @@
       "published_at": "2026-08-30T07:07:27.919Z"
     }
   ],
-  "updated_at": "2026-12-26T03:03:21.078Z"
+  "updated_at": "2026-12-29T04:51:54.454Z"
 }

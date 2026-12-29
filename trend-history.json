@@ -1,6 +1,12 @@
 {
   "picks": [
     {
+      "date": "2026-12-29",
+      "channel": "2",
+      "term": "Fidelity Bank Peter Obi",
+      "headline": null
+    },
+    {
       "date": "2026-12-26",
       "channel": "2",
       "term": "Peso Mexicano",
@@ -473,13 +479,7 @@
       "channel": "1",
       "term": "Tax",
       "headline": null
-    },
-    {
-      "date": "2026-10-23",
-      "channel": "4",
-      "term": "Weather",
-      "headline": null
     }
   ],
-  "updated_at": "2026-12-26T02:24:19.759Z"
+  "updated_at": "2026-12-29T04:16:45.095Z"
 }
