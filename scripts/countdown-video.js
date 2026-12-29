@@ -35,6 +35,8 @@ import {
   flushSpendWrites,
   classifyQuota,
   openerRuleBreaches,
+  openerOf,
+  countScriptRepetition,
   OPENER_RULE,
   OPENER_LOOSE_CEILING,
 } from "./cf-ai.js";
@@ -1021,6 +1023,125 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
   return [...introScenes, ...showScenes, ...outroScenes];
 }
 
+// --- Opener repair (main, 2026-12-29) ------------------------------------------------------
+// The exact-repeat counters cannot see what makes these read as machine-made. On this lane's own
+// shipped script, 31 of 32 scenes had a distinct first four words and there was one exact repeat,
+// while 18 of 32 scenes opened on "You'll", "As the" or "With its". So the trigger is opener
+// concentration, and the repair is deliberately narrow: rewrite the OPENING SENTENCE of only the
+// scenes that are over the limit, leave every other word of every scene alone, and never touch a
+// rank reveal.
+//
+// It is a repair, not a gate (main, 2026-12-29): the run accepts anything under the loose ceiling,
+// and only a repair that moves the number not at all is treated as a failure, because that means the
+// writer ignored a direct instruction rather than that the arithmetic missed a window.
+export const COUNTDOWN_REPEAT_GATE = 30;
+
+function splitOpening(line) {
+  const text = String(line || "").trim();
+  const reveal = text.match(/^#?\d+[.)]?\s+[^.!?]+[.!?]\s*/);
+  const prefix = reveal ? reveal[0] : "";
+  const rest = text.slice(prefix.length);
+  const first = rest.match(/^[^.!?]+[.!?]+["')\]]?\s*/);
+  if (!first) return { prefix, opening: rest, remainder: "" };
+  return { prefix, opening: first[0].trim(), remainder: rest.slice(first[0].length) };
+}
+
+export function scenesOverOpenerLimit(scenes, rule = OPENER_RULE) {
+  const firstSeen = new Map();
+  const twoSeen = new Map();
+  const flagged = [];
+  let previousFirst = null;
+  scenes.forEach((scene, index) => {
+    const { first, firstTwo } = openerOf(scene.line);
+    if (!first) return;
+    const firstCount = (firstSeen.get(first) || 0) + 1;
+    const twoCount = (twoSeen.get(firstTwo) || 0) + 1;
+    firstSeen.set(first, firstCount);
+    twoSeen.set(firstTwo, twoCount);
+    const repeatsPrevious = previousFirst !== null && first === previousFirst;
+    if (firstCount > rule.maxFirst || twoCount > rule.maxFirstTwo || (repeatsPrevious && rule.consecutive === 0)) {
+      flagged.push({ index, first, firstTwo, reason: repeatsPrevious && first === previousFirst ? "consecutive" : firstCount > rule.maxFirst ? "first-word" : "first-two" });
+    }
+    previousFirst = first;
+  });
+  return flagged;
+}
+
+export async function repairOpenerConcentration(scenes, { callModel = runWorkersAi, rule = OPENER_RULE, looseCeiling = OPENER_LOOSE_CEILING } = {}) {
+  const before = openerRuleBreaches(scenes, rule);
+  if (!before.breaches.length) return { scenes, before, after: before, changed: 0, failed: null };
+  const flagged = scenesOverOpenerLimit(scenes, rule).slice(0, 12);
+  if (!flagged.length) return { scenes, before, after: before, changed: 0, failed: null };
+  const bannedFirst = [...new Set(flagged.map((f) => f.first))];
+  const bannedTwo = [...new Set(flagged.map((f) => f.firstTwo))];
+  const listing = flagged
+    .map((f) => {
+      const { prefix, opening } = splitOpening(scenes[f.index].line);
+      return `${f.index}: (${f.reason}) ${prefix ? `[reveal kept: ${prefix.trim()}] ` : ""}${opening}`;
+    })
+    .join("\n");
+  const prompt = `You are rewriting the OPENING SENTENCE of ${flagged.length} scenes of a YouTube series-countdown narration. Nothing else about these scenes changes.
+
+The problem: too many scenes open the same way. These first words are already over their limit and must not start any replacement: ${bannedFirst.join(", ")}. These opening pairs are over their limit too: ${bannedTwo.join(", ")}.
+
+Scenes to rewrite, one opening sentence each:
+${listing}
+
+Rules, all of them load-bearing:
+- Return ONE complete sentence per scene, the new opening, ending with a full stop.
+- Do not start with any of the banned first words or opening pairs listed above.
+- Do not start two of your answers with the same word.
+- Keep the scene's own subject and facts; you are changing the phrasing of the opening only.
+- Do not use the words "delve", "dive", "unlock", "journey" or "world of".
+- Be no longer than the sentence you are replacing.
+- Where a reveal is marked as kept, do not repeat or alter it; your sentence follows it.`;
+  const schema = {
+    type: "object",
+    properties: {
+      openings: {
+        type: "array",
+        minItems: flagged.length,
+        maxItems: flagged.length,
+        items: {
+          type: "object",
+          properties: { index: { type: "integer" }, opening: { type: "string" } },
+          required: ["index", "opening"],
+        },
+      },
+    },
+    required: ["openings"],
+  };
+  let answer = null;
+  try {
+    const result = await callModel(SCRIPT_MODEL, {
+      messages: [{ role: "user", content: prompt }],
+      max_tokens: 1600,
+      response_format: { type: "json_schema", json_schema: schema },
+    });
+    let parsed = result?.response;
+    if (typeof parsed === "string") parsed = JSON.parse(parsed);
+    answer = Array.isArray(parsed?.openings) ? parsed.openings : null;
+  } catch (err) {
+    // A repair that cannot run is a note, never a dead run (main, 2026-12-29).
+    return { scenes, before, after: before, changed: 0, failed: `opener repair call failed: ${err.message}` };
+  }
+  if (!answer) return { scenes, before, after: before, changed: 0, failed: "opener repair returned no openings" };
+  const next = [...scenes];
+  let changed = 0;
+  for (const item of answer) {
+    const index = Number(item?.index);
+    const opening = String(item?.opening || "").trim();
+    if (!Number.isInteger(index) || !next[index] || !opening) continue;
+    if (opening.split(/\s+/).length < 3) continue;
+    const { prefix, opening: oldOpening, remainder } = splitOpening(next[index].line);
+    if (opening === oldOpening) continue;
+    next[index] = { ...next[index], line: `${prefix}${opening}${remainder ? ` ${remainder.trim()}` : ""}`.trim() };
+    changed += 1;
+  }
+  const after = openerRuleBreaches(next, rule);
+  return { scenes: next, before, after, changed, failed: null };
+}
+
 // --- Clamp to the role maximum (main, 2026-12-13) -------------------------------------------
 // The model honours the minimums and ignores the maximums: run 49098375507 came back with 6494
 // words over 22 scenes, about 295 a scene against an instruction of 25-75, which is roughly 54
@@ -1827,6 +1948,45 @@ async function main() {
       `- Opener concentration: max first ${opener.maxFirst}, max first two ${opener.maxFirstTwo}, consecutive ${opener.consecutive}` +
         (opener.breaches.length ? ` - REPAIR WANTED (${opener.breaches.join("; ")})` : " - within the rule")
     );
+    // THE REPAIR RUNS ONLY WHEN THE RULE IS BREACHED (main, 2026-12-29). One bounded call, opening
+    // sentences only, rank reveals untouched. Anything under the loose ceiling is accepted as it is;
+    // the run only fails when the repair moved the number not at all.
+    if (opener.breaches.length) {
+      const repaired = await repairOpenerConcentration(scenes);
+      if (repaired.failed) {
+        console.warn(`Opener repair skipped (non-fatal, script unchanged): ${repaired.failed}`);
+        await appendStepSummary(`- Opener repair skipped: ${repaired.failed}`);
+      } else {
+        scenes = repaired.scenes;
+        console.log(
+          `Opener repair: rewrote ${repaired.changed} opening sentence(s); max first word ${repaired.before.maxFirst} -> ${repaired.after.maxFirst}, ` +
+            `max first two ${repaired.before.maxFirstTwo} -> ${repaired.after.maxFirstTwo}, consecutive ${repaired.before.consecutive} -> ${repaired.after.consecutive} ` +
+            `(loose ceiling ${OPENER_LOOSE_CEILING}).`
+        );
+        await appendStepSummary(
+          `- Opener repair: ${repaired.changed} opening(s) rewritten; max first ${repaired.before.maxFirst} -> ${repaired.after.maxFirst}, ` +
+            `max first two ${repaired.before.maxFirstTwo} -> ${repaired.after.maxFirstTwo}, consecutive ${repaired.before.consecutive} -> ${repaired.after.consecutive}`
+        );
+        if (repaired.changed === 0 || (repaired.after.maxFirst === repaired.before.maxFirst && repaired.after.maxFirstTwo === repaired.before.maxFirstTwo && repaired.after.consecutive === repaired.before.consecutive)) {
+          throw new Error(
+            `Opener concentration did not move at all: max first word ${repaired.before.maxFirst}, max first two ${repaired.before.maxFirstTwo}, ` +
+              `consecutive ${repaired.before.consecutive} before and after the repair (${repaired.changed} opening(s) rewritten). ` +
+              `The writer ignored a direct instruction, which is a different fault from a missed word count.`
+          );
+        }
+      }
+    }
+    // THE REPEAT GATE (main, 2026-12-29): 30 on the new counter, which counts repeated PASSAGES.
+    // The teaser's shipped script measures 18 and reads repetitive to the eye, so 30 is set to catch
+    // only what a viewer would flinch at. Counted on the final script, after every repair.
+    const repeatTotal = countScriptRepetition(scenes);
+    console.log(`Repeats on the final script (passages + openings, new counter): ${repeatTotal} against a gate of ${COUNTDOWN_REPEAT_GATE}.`);
+    if (repeatTotal > COUNTDOWN_REPEAT_GATE) {
+      throw new Error(
+        `The final script repeats itself ${repeatTotal} times against a gate of ${COUNTDOWN_REPEAT_GATE} ` +
+          `(repeated passages of 6+ words plus repeated 4-word openings). Failing before any clip is fetched.`
+      );
+    }
   }
   // Sizing gate, not a clamp (main, 2026-12-24). Run 51454108112 was asked for 1,295 words, wrote
   // 2,095, was expanded to 2,701, repaired to 2,737, had 44% cut off by the clamp to 1,544 and then
