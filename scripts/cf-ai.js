@@ -2264,6 +2264,13 @@ function buildTitleStyleBlock(styleIdx, recentTitles) {
 
 // Shared by both title generators: one Workers AI call in JSON-schema mode, returns the cleaned
 // title text (or "" if the model returned nothing usable).
+// The raw model answer behind the last title request, kept so every run can log it beside the
+// accepted title (a repaired title is only trustworthy if the thing it was repaired from is visible).
+let lastRawTitleResponse = null;
+export function getLastRawTitleResponse() {
+  return lastRawTitleResponse;
+}
+
 async function requestTitle(prompt, maxTokens) {
   const result = await run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
     messages: [{ role: "user", content: prompt }],
@@ -2279,13 +2286,17 @@ async function requestTitle(prompt, maxTokens) {
   });
 
   let title;
+  lastRawTitleResponse = typeof result?.response === "string" ? result.response : JSON.stringify(result?.response ?? null);
   if (result?.response && typeof result.response === "object" && typeof result.response.title === "string") {
     title = result.response.title;
   } else if (typeof result?.response === "string") {
     try {
       title = JSON.parse(result.response).title;
     } catch {
-      title = result.response;
+      // The parse failed, so the whole envelope used to become the title - which is exactly how
+      // 'title":" ... /title' reached channel 2 on 2026-12-29. Pull the value out by shape first.
+      const m = /"title"\s*:\s*"([\s\S]*?)"\s*\}?\s*$/.exec(result.response);
+      title = m ? m[1] : result.response;
     }
   }
   // Strip wrapping quotes AND stray JSON/markup residue ({ } [ ] backticks). The 8B/70b
@@ -2309,18 +2320,67 @@ function titleHasPhrase(title, phrase) {
 // characters. Strip wrappers and stray brackets here, once, for every generated title.
 export function sanitizeTitle(raw) {
   let t = String(raw ?? "").replace(/\s+/g, " ");
+  // 2026-12-29 channel 2 published 'title":" Key Signs ... Models /title - 3 Key Si'. The model
+  // answered with a JSON/markup envelope around the text, and the end-trimming below only ever
+  // removed wrapper characters at the two ENDS, so the key prefix and the closing tag survived as
+  // ordinary text in the middle. Strip the envelope by shape before anything else.
+  t = t.replace(/^[\s{\[]*"?title"?\s*:\s*"/i, ""); // {"title":" prefix that survived the edge trim
+  t = t.replace(/<\/?\s*title\s*>/gi, " "); // a literal <title>...</title> wrapper
+  t = t.replace(/\/\s*title\b/gi, " "); // the same tag with its brackets already stripped
+  t = t.replace(/"/g, ""); // a double quote is never title text: it breaks every JSON envelope
   t = t.replace(/^[\s\{\[\(<"'`]+/, "").replace(/[\}\]\)>'"`]+\s*$/, ""); // wrapper characters
   t = t.replace(/[\{\}\[\]<>]/g, ""); // any bracket left inside the title
   t = t.replace(/\s{2,}/g, " ").replace(/\s+([,.;:!?])/g, "$1").trim();
   return t;
 }
 
+// A published title is displayed verbatim, so any of these is a defect, not a style choice.
+// Wrapper-stripping above repairs the envelope shapes we have seen; this is the backstop that
+// refuses to publish anything that still carries structure. An apostrophe is deliberately NOT
+// forbidden: real titles use it ("You'll", "Don't") and it cannot break a JSON envelope.
+const TITLE_FORBIDDEN = [
+  { re: /"/, why: "double quote" },
+  { re: /[<>]/, why: "angle bracket" },
+  { re: /\/\s*title/i, why: "/title token" },
+  { re: /\btitle\s*[:>]/i, why: "title key or tag" },
+  { re: /[\r\n]/, why: "newline" },
+  { re: /^\s*[:;,]/, why: "leading punctuation" },
+];
+
+// Returns the first defect found, or null when the title is fit to publish.
+export function titleDefect(title) {
+  const t = String(title ?? "");
+  if (!t.trim()) return "empty";
+  for (const { re, why } of TITLE_FORBIDDEN) if (re.test(t)) return why;
+  if (t.length > 100) return "over 100 characters";
+  return null;
+}
+
+export function titleIsAcceptable(title) {
+  return titleDefect(title) === null;
+}
+
+// YouTube's hard cap is 100 characters. Cutting at exactly 100 chopped "3 Key Signs" to "3 Key Si"
+// on 2026-12-29, so cut on a word boundary instead and drop the partial word.
+export function capTitle(t, max = 100) {
+  const s = String(t ?? "").trim();
+  if (s.length <= max) return s;
+  const head = s.slice(0, max + 1);
+  const sp = head.lastIndexOf(" ");
+  return (sp > max * 0.6 ? head.slice(0, sp) : s.slice(0, max)).trim();
+}
+
 async function generateDistinctTitle({ label, buildPrompt, styleIdx, recentTitles, number = null, maxTokens, mustInclude = null }) {
   let title = "";
   for (let attempt = 0; attempt < 3; attempt++) {
     const idx = (styleIdx + attempt * 5) % TITLE_STYLES.length;
-    title = sanitizeTitle(await requestTitle(buildPrompt(idx), maxTokens));
-    if (!title) throw new Error(`${label}: model returned no title`);
+    title = capTitle(sanitizeTitle(await requestTitle(buildPrompt(idx), maxTokens)));
+    console.log(`${label}: raw=${JSON.stringify(getLastRawTitleResponse())} accepted=${JSON.stringify(title)}`);
+    const defect = titleDefect(title);
+    if (defect) {
+      console.warn(`${label}: rejected "${title}" (${defect}) - regenerating (attempt ${attempt + 1}/3).`);
+      continue;
+    }
     if (mustInclude && !titleHasPhrase(title, mustInclude)) {
       console.warn(`${label}: "${title}" is missing the trending term "${mustInclude}", retrying (attempt ${attempt + 1}/3).`);
       continue;
@@ -2356,7 +2416,7 @@ ${buildTitleStyleBlock(idx, recentTitles)}
 - Output ONLY the title text, nothing else — no quotes, no explanation.`;
 
   const title = await generateDistinctTitle({ label: "generateCuriosityTitle", buildPrompt, styleIdx, recentTitles, maxTokens: trendTerm ? 80 : 60, mustInclude: trendTerm });
-  return title.slice(0, 100); // YouTube's hard title cap, same as everywhere else titles are used
+  return capTitle(title); // YouTube's hard 100-char cap, cut on a word boundary
 }
 
 // Number title. formattedNumber is generated in generate-video.js (random integer between
@@ -2388,7 +2448,7 @@ ${buildTitleStyleBlock(idx, recentTitles)}${trendTitleLine(trendTerm)}
     title = `${title} — ${formattedNumber}`;
   }
 
-  return title.slice(0, 100); // YouTube's hard title cap, same as everywhere else titles are used
+  return capTitle(title); // YouTube's hard 100-char cap, cut on a word boundary
 }
 
 // --- Reverse translation (foreign -> English) for weekly trending keywords -------------------
