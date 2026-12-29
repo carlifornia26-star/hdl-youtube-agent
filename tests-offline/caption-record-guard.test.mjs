@@ -52,6 +52,27 @@ test("both writers call the guard before writing the record", () => {
   }
 });
 
-test("the stale record naming the deleted video is gone", () => {
-  assert.equal(existsSync(new URL("../captions-status.json", import.meta.url)), false);
+test("the caption record does not name a video the repo knows is gone", () => {
+  // THE ORIGINAL FAULT, TESTED PROPERLY (main, 2026-12-29). captions-status.json named oVPdhHwxwQ4
+  // for two days after that video was deleted. The assertion here used to check that the FILE was
+  // absent - but the pipeline writes and commits that file on every countdown run, so it could only
+  // ever pass in the gap between a deletion and the next run. A test that is permanently red stops
+  // being read, and this suite has been red ever since the file came back.
+  //
+  // known-misses.json is the repository's own record of videos that are gone or broken. A caption
+  // record naming one of them is exactly the stale claim this guard exists to catch, and the check
+  // is static: no clock, because an entry whose `until` date has passed is still a record of a video
+  // that is not there.
+  const recordPath = new URL("../captions-status.json", import.meta.url);
+  if (!existsSync(recordPath)) return; // no record at all is not a stale record
+  const record = JSON.parse(readFileSync(recordPath, "utf8"));
+  assert.ok(record.videoId, "captions-status.json must name the video it describes");
+  const misses = JSON.parse(readFileSync(new URL("../known-misses.json", import.meta.url), "utf8"));
+  const gone = (Array.isArray(misses) ? misses : []).map((m) => m && m.videoId).filter(Boolean);
+  assert.equal(
+    gone.includes(record.videoId),
+    false,
+    `captions-status.json names ${record.videoId}, which known-misses.json records as gone: ` +
+      JSON.stringify((Array.isArray(misses) ? misses : []).find((m) => m.videoId === record.videoId))
+  );
 });
