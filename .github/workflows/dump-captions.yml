@@ -4,12 +4,22 @@ name: Dump a video's English captions (read-only)
 # QC stills only, the log has word counts, the state has show names - so the caption track the run
 # uploaded is the only verbatim copy. This lists the tracks and prints the serving English one.
 # It writes nothing to YouTube, generates nothing, and spends no Workers AI neurons.
+#
+# CHANNEL INPUT (main, 2026-12-29): credentials are per channel and a video is only visible to the
+# channel that owns it, so the channel 3 token cannot read a channel 2 video. Run 52459710092 failed
+# on exactly that, with "the video identified by the videoId parameter could not be found", when it
+# was asked for a channel 2 id. The default stays 3, so every existing use of this workflow behaves
+# exactly as it did before.
 on:
   workflow_dispatch:
     inputs:
       video_id:
         description: "YouTube video id whose English caption track to print"
         required: true
+      channel:
+        description: "Channel whose credentials to use (1, 2, 3 or 4)"
+        required: false
+        default: "3"
 permissions:
   contents: read
 concurrency:
@@ -26,10 +36,38 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci --ignore-scripts
+      - name: Select the channel's credentials
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          ID_1: ${{ secrets.YOUTUBE_CLIENT_ID_1 }}
+          SECRET_1: ${{ secrets.YOUTUBE_CLIENT_SECRET_1 }}
+          TOKEN_1: ${{ secrets.YOUTUBE_REFRESH_TOKEN_1 }}
+          ID_2: ${{ secrets.YOUTUBE_CLIENT_ID_2 }}
+          SECRET_2: ${{ secrets.YOUTUBE_CLIENT_SECRET_2 }}
+          TOKEN_2: ${{ secrets.YOUTUBE_REFRESH_TOKEN_2 }}
+          ID_3: ${{ secrets.YOUTUBE_CLIENT_ID_3 }}
+          SECRET_3: ${{ secrets.YOUTUBE_CLIENT_SECRET_3 }}
+          TOKEN_3: ${{ secrets.YOUTUBE_REFRESH_TOKEN_3 }}
+          ID_4: ${{ secrets.YOUTUBE_CLIENT_ID_4 }}
+          SECRET_4: ${{ secrets.YOUTUBE_CLIENT_SECRET_4 }}
+          TOKEN_4: ${{ secrets.YOUTUBE_REFRESH_TOKEN_4 }}
+        run: |
+          case "$CHANNEL" in
+            1) id="$ID_1"; secret="$SECRET_1"; token="$TOKEN_1" ;;
+            2) id="$ID_2"; secret="$SECRET_2"; token="$TOKEN_2" ;;
+            3) id="$ID_3"; secret="$SECRET_3"; token="$TOKEN_3" ;;
+            4) id="$ID_4"; secret="$SECRET_4"; token="$TOKEN_4" ;;
+            *) echo "channel must be 1, 2, 3 or 4, got '$CHANNEL'"; exit 1 ;;
+          esac
+          if [ -z "$id" ] || [ -z "$secret" ] || [ -z "$token" ]; then
+            echo "No credentials are stored for channel $CHANNEL"; exit 1
+          fi
+          {
+            echo "YT_CLIENT_ID=$id"
+            echo "YT_CLIENT_SECRET=$secret"
+            echo "YT_REFRESH_TOKEN=$token"
+          } >> "$GITHUB_ENV"
       - name: Print the English caption track
         env:
           VIDEO_ID: ${{ inputs.video_id }}
-          YT_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID_3 }}
-          YT_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET_3 }}
-          YT_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN_3 }}
         run: node scripts/dump-captions.js "$VIDEO_ID"
