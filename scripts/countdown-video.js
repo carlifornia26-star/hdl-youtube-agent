@@ -1051,6 +1051,18 @@ export const COUNTDOWN_TARGET_WORDS = Math.ceil(COUNTDOWN_BUDGET_SECONDS * COUNT
 // constant that can contradict it. At the measured 2.56 words/s the 480s floor needs 480 * 2.56 =
 // 1,229 words, so a 1,312-word ceiling can always reach the floor - the old failure, where the cap
 // sat below the floor and the clamp and the gate contradicted each other, cannot come back.
+// The review hold switch (main, 2026-12-29): a file at the repo root. Present holds the first video
+// private, absent is the normal scheduled path. No environment variable and no workflow input, so the
+// gate cannot be flipped by a dispatch by accident and its removal is visible in the history.
+export async function firstVideoReviewHold(rootDir = process.cwd()) {
+  try {
+    await fs.access(path.join(rootDir, "hold-private.flag"));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export const COUNTDOWN_MAX_TOTAL_WORDS = Math.ceil(COUNTDOWN_TARGET_WORDS * 1.025); // 1,312
 
 // The sizing gate that replaced the clamp (main, 2026-12-24). Two things are checked and both are
@@ -2195,8 +2207,23 @@ async function main() {
   }
   const claimedPublishSlots = (state.videos || []).map((v) => v.publishAt).filter(Boolean);
   const publishAt = computeScheduledPublishAt(Date.now(), claimedPublishSlots);
-  if (rotationRequiresPrivate(rotationRun)) {
-    console.log(`Rotation review hold: ${uploaded.id}; private, no publishAt. Not cleared for review.`);
+  // FIRST VIDEO FROM THIS LANE IS WATCHED BEFORE IT IS SCHEDULED (main, 2026-12-29). This lane has
+  // never once produced a video end to end, so the first one that does publishes private with no
+  // publishAt and is looked at before anyone else sees it. The switch is a file at the repo root:
+  // present means hold, absent means normal. Deleting it is the whole of turning the gate off, and
+  // that is deliberate - it takes an explicit commit to send this lane back to scheduling on its own.
+  const reviewHold = await firstVideoReviewHold();
+  if (rotationRequiresPrivate(rotationRun) || reviewHold) {
+    if (reviewHold) {
+      console.log(
+        `FIRST-VIDEO REVIEW HOLD: ${uploaded.id} is private with no publishAt (main, 2026-12-29). ` +
+          `This lane has never produced a video, so the first one is watched before it is scheduled. ` +
+          `Link: https://youtu.be/${uploaded.id}`
+      );
+      await appendStepSummary(`- FIRST-VIDEO REVIEW HOLD: private, no publishAt, https://youtu.be/${uploaded.id}`);
+    } else {
+      console.log(`Rotation review hold: ${uploaded.id}; private, no publishAt. Not cleared for review.`);
+    }
     return;
   }
   const publishResult = await publishVideo({
