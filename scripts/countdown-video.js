@@ -530,6 +530,27 @@ export function callOvershoot({ words, band }) {
 // gets the same one-retry-then-fail treatment.
 
 
+// A REFUSED REPAIR HAS TO SAY WHY IT WAS REFUSED (main, 2026-12-29). Both countdown runs that died in
+// the small hours reported "overshot its band: 189 words against a 92-112 band" - and the clamp had
+// actually cut that call to 84 words, inside nothing, because the acceptance test of the day refused
+// it. The number in the message was the number BEFORE the repair, so the failure described a fault
+// the repair had already fixed and hid the one it had not. A refusal names every condition that
+// failed, in words a reader can act on.
+export function repairRefusalReason({
+  scenesIntact,
+  entriesIntact,
+  atOrAboveFloor,
+  missingReveals = 0,
+  repairedWords,
+  callFloor,
+}) {
+  const reasons = [];
+  if (!scenesIntact) reasons.push("a scene was lost in the clamp");
+  if (!entriesIntact) reasons.push(`${missingReveals} rank reveal(s) lost in the clamp`);
+  if (!atOrAboveFloor) reasons.push(`clamped to ${repairedWords} words, under the ${callFloor}-word floor`);
+  return reasons.length ? reasons.join("; ") : "the clamp could not bring it inside the band";
+}
+
 export function callUndershoot({ words, band, limit = COUNTDOWN_CALL_UNDERSHOOT_LIMIT }) {
   const floor = Math.round(band.min * (1 - limit));
   return { words, band, floor, under: words < floor };
@@ -929,10 +950,18 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
           continue;
         }
         if (scenesIntact && entriesIntact) considerBest(repaired.scenes, repairedWords, `clamped from ${callWords} words`);
+        const refusal = repairRefusalReason({
+          scenesIntact,
+          entriesIntact,
+          atOrAboveFloor,
+          missingReveals: missingAfterRepair.length,
+          repairedWords,
+          callFloor,
+        });
         await appendStepSummary(
           `- script call ${index + 1}/${chunks.length} attempt ${attempt}: REPAIR REFUSED - ${callWords} words, ` +
             `clamped ${repairedWords}, scenes_intact=${scenesIntact}, ranks ${ranksPresent}/${chunk.shows.length}, ` +
-            `ceiling ${overshoot.ceiling}, floor ${callFloor}`
+            `ceiling ${overshoot.ceiling}, floor ${callFloor}. Why: ${refusal}.`
         );
         console.log(
           `Countdown script call ${index + 1}/${chunks.length} attempt ${attempt}: repair refused - ` +
@@ -941,7 +970,8 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
         );
         parsed = null;
         parseError = new Error(
-          `overshot its band: ${callWords} words against a ${callBand.min}-${callBand.max} band (limit ${overshoot.ceiling})`
+          `overshot its band: ${callWords} words against a ${callBand.min}-${callBand.max} band ` +
+            `(limit ${overshoot.ceiling}); repair refused: ${refusal}`
         );
         if (attempt === 1) {
           prompt += `\n\nHARD LIMIT: your previous answer came back at ${callWords} words over ${sceneCount} scenes, about ${perScene} a scene. ` +
