@@ -34,14 +34,17 @@ jobs:
           git config user.email "actions@users.noreply.github.com"
           sha=$(cut -d' ' -f1 /tmp/sha.txt)
           git add workers/hdl-daily-content/index.js
-          git commit -q -m "Vendor hdl-daily-content: the repo copy is now the source of truth
-
-Downloaded from the live Worker on $(date -u +%Y-%m-%dT%H:%M:%SZ), sha256 ${sha}.
-
-Edit this Worker here from now on, not in the Cloudflare dashboard. It had no copy in the
-repository, which meant a bad deploy or an accidental delete had nothing to restore from but
-Cloudflare's own version history. A change to it is a commit plus a deploy, and the deploy is a
-rollback target."
+          {
+            echo "Vendor hdl-daily-content: the repo copy is now the source of truth"
+            echo ""
+            echo "Downloaded from the live Worker on $(date -u +%Y-%m-%dT%H:%M:%SZ), sha256 ${sha}."
+            echo ""
+            echo "Edit this Worker here from now on, not in the Cloudflare dashboard. It had no copy in the"
+            echo "repository, which meant a bad deploy or an accidental delete had nothing to restore from but"
+            echo "Cloudflare's own version history. A change to it is a commit plus a deploy, and the deploy is a"
+            echo "rollback target."
+          } > /tmp/commit-msg.txt
+          git commit -q -F /tmp/commit-msg.txt
           git push
       - name: Summary
         run: |
