@@ -643,6 +643,69 @@ export function mergeRepairedScenes(scenes, offenders, replacements, { minWords 
   return { scenes: out, accepted, rejected, rejectedFor };
 }
 
+// OPENER CONCENTRATION (main, 2026-12-29). The exact-repeat counters are blind to the thing a viewer
+// actually hears: on run 52128768046's own caption track, 31 of 32 scenes had a distinct first four
+// words and exactly one exact repeat, yet 10 scenes opened on "You"/"You'll"/"You're", 6 on "As the"
+// and 2 on "With its" - 56% of the script on three templates. No exact-match test can see that.
+// These are the measurements the rule is stated in: how many scenes share a first word, how many
+// share a first two words, and how many scenes open with the same word as the one before.
+//
+// A countdown line opens with its rank reveal ("#10. War.") and the template lives in the sentence
+// after it, so the reveal is skipped before the opening is measured. The reveal itself is never
+// touched by any repair.
+export function openerOf(line) {
+  let text = String(line || "").trim();
+  const reveal = text.match(/^#?\d+[.)]?\s+[^.!?]+[.!?]\s*/);
+  if (reveal) text = text.slice(reveal[0].length);
+  const words = text.split(/\s+/).filter(Boolean);
+  const clean = (w) => String(w || "").toLowerCase().replace(/^[^a-z0-9']+|[^a-z0-9']+$/g, "");
+  const first = clean(words[0]);
+  const second = clean(words[1]);
+  return { first, firstTwo: first && second ? `${first} ${second}` : first };
+}
+
+export function measureOpenerConcentration(scenes) {
+  const firstCounts = new Map();
+  const twoCounts = new Map();
+  let consecutive = 0;
+  let previous = null;
+  for (const scene of scenes || []) {
+    const { first, firstTwo } = openerOf(scene.line);
+    if (first) firstCounts.set(first, (firstCounts.get(first) || 0) + 1);
+    if (firstTwo) twoCounts.set(firstTwo, (twoCounts.get(firstTwo) || 0) + 1);
+    if (first && previous && first === previous) consecutive += 1;
+    previous = first || previous;
+  }
+  const top = (map, n) => [...map.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, n);
+  const maxFirst = firstCounts.size ? Math.max(...firstCounts.values()) : 0;
+  const maxFirstTwo = twoCounts.size ? Math.max(...twoCounts.values()) : 0;
+  return {
+    scenes: (scenes || []).length,
+    maxFirst,
+    maxFirstTwo,
+    consecutive,
+    topFirst: top(firstCounts, 5),
+    topFirstTwo: top(twoCounts, 5),
+  };
+}
+
+// The rule main set on 29 Dec: no more than 4 scenes sharing a first word, no more than 3 sharing a
+// first two words, no two consecutive scenes opening on the same word. It is a REPAIR TRIGGER, not a
+// run-killer - three slots have already been lost to gates - so this only reports whether the repair
+// is worth asking for, and the loose ceiling (8 sharing a first word) is what a repaired script has
+// to get under. Nothing here throws.
+export const OPENER_RULE = { maxFirst: 4, maxFirstTwo: 3, consecutive: 0 };
+export const OPENER_LOOSE_CEILING = 8;
+
+export function openerRuleBreaches(scenes, rule = OPENER_RULE) {
+  const m = measureOpenerConcentration(scenes);
+  const breaches = [];
+  if (m.maxFirst > rule.maxFirst) breaches.push(`${m.maxFirst} scenes share a first word (limit ${rule.maxFirst})`);
+  if (m.maxFirstTwo > rule.maxFirstTwo) breaches.push(`${m.maxFirstTwo} scenes share a first two words (limit ${rule.maxFirstTwo})`);
+  if (m.consecutive > rule.consecutive) breaches.push(`${m.consecutive} consecutive scenes open on the same word (limit ${rule.consecutive})`);
+  return { ...m, breaches, overLooseCeiling: m.maxFirst > OPENER_LOOSE_CEILING };
+}
+
 // The same count the generator reports as "unresolved repeat(s)", exported so the repair can log
 // what it actually changed instead of only what it attempted.
 export function countScriptRepetition(scenes, priorLines = []) {
