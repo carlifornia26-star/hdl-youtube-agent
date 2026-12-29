@@ -50,12 +50,21 @@ test("a call at its minimum passes and a call at its maximum passes", () => {
   assert.equal(callUndershoot({ words: band.max, band }).over, undefined);
 });
 
-test("an undershoot is retried once with an instruction to write enough, and a second one fails the run", () => {
+test("an undershoot is retried once with a bounded ask, and a second miss keeps the closest entry", () => {
   assert.match(src, /undershot its band: \$\{callWords\} words against a \$\{callBand\.min\}-\$\{callBand\.max\} band \(floor \$\{undershoot\.floor\}\)/);
-  assert.match(src, /Write at least \$\{callBand\.min\} words in total/);
+  // THE RETRY ASKS FOR A BOUNDED INCREASE (main, 2026-12-29). It used to say "write at least
+  // ${callBand.min} words in total", and the writer treats a minimum as a fresh target: run
+  // 52426677693 answered 41 words and then 189 on that instruction, a 4.6x swing, and run
+  // 52432203485 answered 51 and then 121. The ask now names the band's midpoint and the delta.
+  assert.match(src, /This call needs about \$\{bandTarget\} words in total/);
+  assert.match(src, /do not double it/);
   assert.match(src, /Add substance, not filler/);
-  // The retry path is the same one the overshoot uses: attempt 2 with parsed still null throws.
+  // A SECOND MISS NO LONGER ENDS THE NIGHT (main, 2026-12-29): the closest parseable entry is kept
+  // and the finished script is judged once by the rank gate and the sizing projection. What still
+  // fails the run is a call that produced nothing parseable at all, because then there is no entry.
   assert.match(src, /if \(!parsed && attempt === 2\) \{/);
+  assert.match(src, /KEPT BEST AVAILABLE/);
+  assert.match(src, /if \(best\) \{/);
 });
 
 test("every generation call logs its undershoot alongside its overshoot", () => {
