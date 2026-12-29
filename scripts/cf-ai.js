@@ -286,31 +286,55 @@ const SCRIPT_MAX_SCENES = 46;
 // opening line with nothing catching it.
 function countRepetition(scenes, priorLines = []) {
   const openings = new Map();
-  const sixGrams = new Map();
   let dupes = 0;
-  for (const line of priorLines) {
-    const words = line.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const lines = [];
+  for (const line of priorLines) lines.push(String(line || "").trim().toLowerCase().split(/\s+/).filter(Boolean));
+  for (const s of scenes) lines.push(String(s.line || "").trim().toLowerCase().split(/\s+/).filter(Boolean));
+  for (const words of lines) {
     const opening = words.slice(0, 4).join(" ");
     if (opening) openings.set(opening, (openings.get(opening) || 0) + 1);
-    for (let i = 0; i + 6 <= words.length; i++) {
-      const gram = words.slice(i, i + 6).join(" ");
-      sixGrams.set(gram, (sixGrams.get(gram) || 0) + 1);
-    }
-  }
-  for (const s of scenes) {
-    const words = s.line.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const opening = words.slice(0, 4).join(" ");
-    if (opening) {
-      openings.set(opening, (openings.get(opening) || 0) + 1);
-    }
-    for (let i = 0; i + 6 <= words.length; i++) {
-      const gram = words.slice(i, i + 6).join(" ");
-      sixGrams.set(gram, (sixGrams.get(gram) || 0) + 1);
-    }
   }
   for (const c of openings.values()) if (c > 1) dupes += c - 1;
-  for (const c of sixGrams.values()) if (c > 1) dupes += c - 1;
+  // PASSAGES, NOT WINDOWS (main, 2026-12-29). This used to add one for every distinct 6-word
+  // window that appeared more than once, and windows overlap: a repeated 12-word sentence produced
+  // seven separate 6-word windows and added seven, a 20-word passage added fifteen. So the number
+  // the generator reported as "836 repeated openings/phrases" was roughly the number of WORDS in
+  // repeated passages, not the number of passages, and a gate set against it would have blocked
+  // every video. What follows counts each maximal shared run of 6+ words once, per pair of lines,
+  // which is the thing a viewer would actually notice happening twice.
+  dupes += countRepeatedPassages(lines);
   return dupes;
+}
+
+// Every maximal run of 6+ shared words, counted once per line pair and per alignment.
+// A run ends when the words diverge, so one repeated sentence is one passage however long it is.
+function countRepeatedPassages(lines, minWords = 6) {
+  let passages = 0;
+  for (let a = 0; a < lines.length; a++) {
+    for (let b = a; b < lines.length; b++) {
+      const A = lines[a];
+      const B = lines[b];
+      if (!A.length || !B.length) continue;
+      // A line is only compared with itself at an offset, never against itself in place.
+      const firstOffset = a === b ? 1 : 0;
+      const starts = [];
+      for (let j = firstOffset; j < B.length; j++) starts.push([0, j]);
+      if (firstOffset === 0) for (let i = 1; i < A.length; i++) starts.push([i, 0]);
+      for (const [i0, j0] of starts) {
+        let i = i0;
+        let j = j0;
+        while (i < A.length && j < B.length) {
+          if (A[i] !== B[j]) { i += 1; j += 1; continue; }
+          let run = 0;
+          while (i + run < A.length && j + run < B.length && A[i + run] === B[j + run]) run += 1;
+          if (run >= minWords) passages += 1;
+          i += run;
+          j += run;
+        }
+      }
+    }
+  }
+  return passages;
 }
 
 // Normalization shared by the verbatim-repeat gate (repeatedSpokenSentences in
