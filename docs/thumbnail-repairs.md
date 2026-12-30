@@ -41,3 +41,23 @@ On 2026-12-30 every watch page in the browser session answered "Video unavailabl
 videos that were provably public - the channel's videos tab listed them. The channel tab is
 the reliable read; the watch page is not, in that session. A channel-filtered YouTube search
 by name is the way to find a channel's handle when its watch pages will not open.
+
+## The headline example for the thumbnail style question
+
+Repairing `u2D0GR7kvug` produced the clearest case for the style decision that is waiting on
+the owner, and it is worth quoting rather than describing.
+
+The video is called "Key Signs Fidelity Bank Peter Obi Trends Influence Bitcoin Finance
+Models". The repaired thumbnail, fetched back and looked at, says:
+
+    FIDELITY BANK
+    PETER
+
+No placeholder, no broken glyph - the repair worked. But the style draws stake words it
+derives from the title, not the title, so a nine-word title became two words that mean
+nothing on their own. That is the existing style working as written, and it applies to every
+thumbnail on all four channels, not to this video.
+
+So the style question is not only "which look" but "what the words on the image are": the
+full title, a deliberate short hook written for the image, or the stake words as now. This is
+the example to show when that question is put to him.
