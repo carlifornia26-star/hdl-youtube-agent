@@ -3,6 +3,7 @@ import { MASTER_TARGET_SECONDS as TARGET_MIN_SECONDS, masterWordBudget, logUsabl
 import { assertPublishStuck, assertVideoExistsForRecord } from "./publish-assertion.js";
 import { readLedger } from "./neuron-budget.js";
 import fs from "node:fs/promises";
+import { writeFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { pickTodaysBook, pickTodaysBookForChannel } from "./catalog.js";
 import { runWorkersAi, generateScript, generateBonusScenes, topupScenesForRound, generateTrendExplainer, translateMeta, translateCaptionsLocal, VIDEO_LANGS, pickTodaysFormat, sanitizeScenePauses, generateCuriosityTitle, generateNumberTitle, pickTitleStyleIndex, pickTodaysStoryMode, shiftStoryMode, getTodaysGroundingItems, getTodaysEvidenceItem, lintUnsupportedClaims, regenerateClosingLine, sceneWordStats, wordCount, logAiUsageSummary, normalizeSpokenSentence, repairRepeatedSentences, repairScriptQuality, MIN_SCENE_WORDS, SCRIPT_REPAIR_MAX_SCENES, REPAIR_TARGET_MAX_WORDS,
@@ -278,6 +279,19 @@ const VOICE_FAILURE_THRESHOLD = 0.2; // 20%
 // missing one, because the retry logic and the on-call reading both treat red as "nothing shipped".
 // Any id added here means the outcome happened; a later break is named in the log instead.
 const PUBLISHED = { videoIds: [] };
+
+// 2026-12-30 (main): a cancellation between the master getting its publishAt and the Short getting
+// its own left HeMRLSR01yE private and invisible for twelve hours. The id is written to disk the
+// moment it exists, so the workflow can schedule whatever was already uploaded when a run dies.
+function recordUploadedId(id) {
+  PUBLISHED.videoIds.push(id);
+  try {
+    mkdirSync(path.join(BUILD_DIR, "qc"), { recursive: true });
+    writeFileSync(path.join(BUILD_DIR, "qc", "uploaded-ids.json"), JSON.stringify(PUBLISHED.videoIds));
+  } catch (e) {
+    console.warn("Could not record the uploaded id:", e.message);
+  }
+}
 
 // Cloudflare's m2m100 model uses its own short codes (zh, es, fr...) for translation —
 // those must stay untouched in VIDEO_LANGS. YouTube's localizations map, however, requires
@@ -1749,7 +1763,7 @@ async function main() {
     privacyStatus: "private",
     location: VIDEO_LOCATION_DESCRIPTION ? { description: VIDEO_LOCATION_DESCRIPTION } : undefined,
   });
-  PUBLISHED.videoIds.push(uploaded.id);
+  recordUploadedId(uploaded.id);
   console.log(`Uploaded (private, not yet public): https://youtube.com/watch?v=${uploaded.id}`);
   await logTrainabilityStatus(uploaded.id, "Main video");
 
@@ -1981,7 +1995,7 @@ async function main() {
       console.log(`Uploaded Short (private, not yet public, ~${Math.round(shortTotal)}s): https://youtube.com/watch?v=${uploadedShort.id}`);
       await logTrainabilityStatus(uploadedShort.id, "Short");
       shortVideoId = uploadedShort.id;
-      PUBLISHED.videoIds.push(shortVideoId);
+      recordUploadedId(shortVideoId);
       shortSceneCount = shortScenes.length;
 
       // Same generated thumbnail (photo + A/B text/number overlay, see step 3c above) as the
