@@ -39,6 +39,7 @@ import {
   countScriptRepetition,
   OPENER_RULE,
   OPENER_LOOSE_CEILING,
+  shortTitleFrom,
 } from "./cf-ai.js";
 import { fetchStockClip, fetchUnsplashPhoto, unsplashAttributionLine } from "./assets.js";
 import { synthesizeVoice, pickTodaysVoice } from "./voice.js";
@@ -2542,7 +2543,7 @@ async function main() {
       rotationRun,
       videoKind: "short",
       videoPath: shortPath,
-      title: `${enTitle} #Shorts`,
+      title: shortTitleFrom(enTitle),
       description: `${enDescription.slice(0, 400)}\n\n#Shorts`,
       tags,
       categoryId: "24",
