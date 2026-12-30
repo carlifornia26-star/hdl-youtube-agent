@@ -153,6 +153,11 @@ jobs:
             },
           };
 
+          // Printed before the presence check so a re-run is also a reader: the two fields that say
+          // whether a video will publish at all are privacyStatus and publishAt, and neither was on
+          // the record for 7qLlF9w8E2o.
+          console.error(`channel ${ch} video ${master.id}: privacyStatus=${st.privacyStatus} publishAt=${st.publishAt ?? "(none)"} publishedAt=${s.publishedAt} durationSeconds=${secs} title=${JSON.stringify(s.title)}`);
+
           const manifestPath = ch === "1" ? "videos-manifest.json" : `videos-manifest-${ch}.json`;
           const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
           if (manifest.videos.some((v) => v.video_id === entry.video_id)) {
