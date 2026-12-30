@@ -56,6 +56,33 @@ export function slotAlreadyServed({ videos, publishAt, health } = {}) {
   };
 }
 
+/**
+ * Decide whether the CHANNEL already has a video for this publish moment.
+ *
+ * The repo can be wrong in one direction that matters: a run whose state push failed leaves a video
+ * on the channel and nothing on main. So the channel is asked directly, and when the two disagree
+ * the channel wins - it is what actually publishes.
+ *
+ * @param {object} input
+ * @param {Array}  input.videos    items from videos.list (part=status), as returned by the API
+ * @param {string} input.publishAt the publish moment to test
+ */
+export function slotOnChannel({ videos, publishAt } = {}) {
+  const wanted = normalise(publishAt);
+  if (!wanted) throw new Error("slotOnChannel needs a publishAt");
+  const list = Array.isArray(videos) ? videos : [];
+  const hit = list.find((v) => v && v.status && normalise(v.status.publishAt) === wanted);
+  if (!hit) {
+    return { served: false, videoId: null, reason: `no video on the channel has publishAt ${wanted}` };
+  }
+  const privacy = hit.status && hit.status.privacyStatus ? hit.status.privacyStatus : "unknown";
+  return {
+    served: true,
+    videoId: hit.id,
+    reason: `channel video ${hit.id} has publishAt ${wanted} (${privacy})`,
+  };
+}
+
 function normalise(value) {
   if (value === null || value === undefined) return "";
   const raw = String(value).trim();
