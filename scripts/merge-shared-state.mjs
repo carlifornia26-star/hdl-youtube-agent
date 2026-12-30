@@ -10,8 +10,10 @@
 // These files are accumulate-only, so they can be merged without guessing:
 //   - arrays are unioned by their identity key (runId, id, or the whole record)
 //   - objects are merged key by key, recursing
-//   - a scalar that differs on both sides keeps origin's value and is reported as a conflict
-//     on stderr, so nothing is silently overwritten and the log shows what was discarded
+//   - a scalar that differs on both sides keeps origin's value, and the discarded value is written
+//     to automation-health/state-merge-conflicts.json in the repo. A note in a workflow log that
+//     nobody reads is not a record: that file is committed with the state, so the next report can
+//     name it and a person can see what was dropped and why.
 //   - video-neuron-usage.json's `neurons` total is recomputed from its own `calls` after the
 //     merge, because two runs' calls are disjoint and the total is their sum
 //
@@ -146,6 +148,38 @@ function readStage(stage, path) {
   }
 }
 
+export const CONFLICT_RECORD_PATH = "automation-health/state-merge-conflicts.json";
+const CONFLICT_RECORD_LIMIT = 50;
+
+// Append this merge to the repo's conflict record. Written into the working tree so the workflow
+// can stage it with the merged file; it lands on main with the state, not only in the run log.
+export function recordConflicts(path, conflicts, runId, filePath = CONFLICT_RECORD_PATH) {
+  if (conflicts.length === 0) {
+    return null;
+  }
+  let existing = [];
+  try {
+    const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
+    if (Array.isArray(parsed)) {
+      existing = parsed;
+    }
+  } catch {
+    existing = [];
+  }
+  existing.push({
+    at: new Date().toISOString(),
+    run: runId || process.env.GITHUB_RUN_ID || null,
+    workflow: process.env.GITHUB_WORKFLOW || null,
+    file: path,
+    conflicts,
+    note: "a value on one side of a rebase was dropped. The kept value is origin's; the discarded value is recorded here rather than lost.",
+  });
+  const trimmed = existing.slice(-CONFLICT_RECORD_LIMIT);
+  fs.mkdirSync(filePath.split("/").slice(0, -1).join("/") || ".", { recursive: true });
+  fs.writeFileSync(filePath, JSON.stringify(trimmed, null, 2) + "\n");
+  return filePath;
+}
+
 function main(argv) {
   const path = argv[2];
   if (!path) {
@@ -173,8 +207,13 @@ function main(argv) {
 
   fs.writeFileSync(path, JSON.stringify(result.merged, null, 2) + "\n");
 
+  const recordPath = recordConflicts(path, result.conflicts, process.env.GITHUB_RUN_ID);
+
   for (const conflict of result.conflicts) {
     console.error(`merge conflict resolved: ${JSON.stringify(conflict)}`);
+  }
+  if (recordPath) {
+    console.error(`recorded in ${recordPath} - commit it with the merged file`);
   }
   console.log(
     `${path}: merged ${result.conflicts.length === 0 ? "cleanly" : `with ${result.conflicts.length} recorded conflict(s)`}`
