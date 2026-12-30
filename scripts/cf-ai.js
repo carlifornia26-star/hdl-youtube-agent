@@ -2429,6 +2429,18 @@ export function finaliseTitle(raw) {
   return capTitle(fixAcronyms(sanitizeTitle(raw)));
 }
 
+// THE SHORT'S TITLE COMES FROM THE SAME PLACE AS THE MAIN VIDEO'S (main, 2026-12-30). The Short was
+// built with a bare `enTitle.slice(0, 91)`, so it kept a duplicated title the main video had had
+// corrected, cut the echo mid-word ("...Applies Advance"), and never had its acronyms fixed - while
+// the main video, going through finaliseTitle, was right. One title, one shaping path: the same
+// acronym fix and the same word-boundary cap, with room reserved for the suffix so the tag is never
+// the thing that gets cut.
+export function shortTitleFrom(enTitle, { suffix = " #Shorts", max = 100 } = {}) {
+  const room = Math.max(20, max - String(suffix).length);
+  const body = capTitle(fixAcronyms(String(enTitle ?? "").trim()), room).trim();
+  return `${body}${suffix}`;
+}
+
 // The step summary is the run record that survives the log route: on 2026-12-30 the log URL for a
 // real run returned a GitHub error, so the manifest - written by the same code that made the title -
 // was the only evidence of what was sent. Record the raw answer and the accepted title there.
