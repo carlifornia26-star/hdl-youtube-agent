@@ -783,10 +783,39 @@ jobs:
             if [ "$attempt" -lt 3 ]; then
               echo "Push failed. Synchronizing with origin/main..."
               git fetch origin main || true
+              # The slot guard is per channel, and that is right: two channels are meant to be
+              # able to publish in the same hour. What they must not do is fight over the two state
+              # files every channel appends to. On 2026-12-30 runs #518 and #519 both published,
+              # then conflicted here over automation-health/video-neuron-usage.json and
+              # scene-yield-history.json, and one run's record was lost. Those two files are
+              # accumulate-only, so they are merged; any other conflict still abandons the replay.
               if ! git rebase --autostash origin/main; then
-                echo "Rebase failed; abandoning the replay rather than leaving a half-rebased tree."
-                git rebase --abort 2>/dev/null || true
-                break
+                unresolved=$(git diff --name-only --diff-filter=U || true)
+                echo "Rebase stopped. Conflicted files:"
+                echo "$unresolved"
+                resolved=1
+                for file in $unresolved; do
+                  case "$file" in
+                    automation-health/video-neuron-usage.json|scene-yield-history.json)
+                      if node scripts/merge-shared-state.mjs "$file"; then
+                        git add "$file"
+                      else
+                        resolved=0
+                      fi
+                      ;;
+                    *)
+                      echo "Refusing to resolve $file automatically: only the two shared state files are safe to merge."
+                      resolved=0
+                      ;;
+                  esac
+                done
+                if [ "$resolved" = "1" ] && GIT_EDITOR=true git rebase --continue; then
+                  echo "Rebase completed with the shared state files merged."
+                else
+                  echo "Rebase failed; abandoning the replay rather than leaving a half-rebased tree."
+                  git rebase --abort 2>/dev/null || true
+                  break
+                fi
               fi
             fi
           done
