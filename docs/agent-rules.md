@@ -42,3 +42,24 @@ is absent, `published_at` is null with a reason. A null with a reason beats a pl
 
 Never put a token in the repo, a committed file, a workflow file, a log or a message.
 Report entry names and secret names only. Never widen an existing credential.
+
+
+## Titles
+
+One shaping path for every title, Short or main. `finaliseTitle` (sanitise, acronyms, cap) for a
+model answer, `shortTitleFrom` for a Short, and never a bare `slice`.
+
+2026-12-30, channel 1: the main video's title was corrected and the Short's was not, because the
+Short was built as `` `${enTitle.slice(0, 91)} #Shorts` `` while the main video went through
+`finaliseTitle`. One line produced three faults at once - a duplicated title the model had echoed
+survived, the 91-character cut landed mid-word, and `Ai` was never corrected to `AI`. The same
+class of fault then had to be repaired by hand on seventeen published Shorts.
+
+The countdown lane's Short had no ceiling at all (`` `${enTitle} #Shorts` ``, no cap): a title
+with no limit only shows up when a title is long enough, which means it would have shipped
+eventually, on the worst possible entry. Both lanes now use `shortTitleFrom`.
+
+A published title that is wrong is repaired by hand, one video at a time, and read back from the
+watch page. Mechanical corrections - a dropped echo, a word-boundary cut, an acronym's casing -
+can be applied in one pass; anything that would change what the title says about the video is a
+question, not a correction.
