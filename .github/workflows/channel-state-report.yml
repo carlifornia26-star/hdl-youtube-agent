@@ -78,7 +78,15 @@ jobs:
             const manifestPath = ch === "1" ? "videos-manifest.json" : `videos-manifest-${ch}.json`;
             let manifest = { videos: [] };
             try { manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8")); } catch { /* missing file is a finding of its own */ }
-            const known = new Set((manifest.videos || []).map((v) => v.video_id));
+            // A Short is recorded as short_video_id inside its master's entry, not as an entry of its
+            // own. Without this the report flags every Short as a missing record, which is noise and
+            // buries the one thing it exists to find.
+            const known = new Set();
+            const shorts = new Set();
+            for (const v of manifest.videos || []) {
+              if (v.video_id) known.add(v.video_id);
+              if (v.short_video_id) { shorts.add(v.short_video_id); known.add(v.short_video_id); }
+            }
             const newestKnown = (manifest.videos || [])
               .map((v) => v.published_at)
               .filter(Boolean)
@@ -101,14 +109,17 @@ jobs:
               const ids = (items.data.items || []).map((i) => i.contentDetails.videoId);
               const vids = await yt.videos.list({ part: "status,snippet", id: ids.join(",") });
               const list = vids.data.items || [];
-              const missing = list.filter((v) => !known.has(v.id)).map((v) => `${v.id}(${v.status?.publishAt || v.snippet?.publishedAt || "?"},${v.status?.privacyStatus})`);
+              const missing = list
+                .filter((v) => !known.has(v.id))
+                .map((v) => `${v.id}(${v.status?.publishAt || v.snippet?.publishedAt || "?"},${v.status?.privacyStatus})`);
+              const shortCount = list.filter((v) => shorts.has(v.id)).length;
               const newestOnChannel = list
                 .map((v) => v.status?.publishAt || v.snippet?.publishedAt)
                 .filter(Boolean)
                 .sort()
                 .pop() || "(none)";
               if (missing.length) disagreements++;
-              lines.push(`channel ${ch}: manifest ${known.size} entries newest ${newestKnown} | channel last ${list.length} newest ${newestOnChannel} | NOT IN MANIFEST: ${missing.length ? missing.join(", ") : "none"}`);
+              lines.push(`channel ${ch}: manifest ${(manifest.videos || []).length} entries (${known.size} ids incl. ${shorts.size} Shorts) newest ${newestKnown} | channel last ${list.length} (${shortCount} Shorts) newest ${newestOnChannel} | NOT IN MANIFEST: ${missing.length ? missing.join(", ") : "none"}`);
             } catch (e) {
               lines.push(`channel ${ch}: READ FAILED - ${e.message}`);
               disagreements++;
