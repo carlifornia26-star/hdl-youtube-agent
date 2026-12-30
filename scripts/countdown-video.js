@@ -726,6 +726,27 @@ export function buildCountdownOutroPrompt(opts) {
 // cut off at the 2200-token cap with "Unterminated string in JSON at position 10306". The cap has
 // to fit the chunk's words, not the other way round.
 export const COUNTDOWN_SCRIPT_CALL_MAX_TOKENS = 3200;
+// THE REVEAL IS RESTORED, NOT JUST PROTECTED (main, 2026-12-30). Run 52808274167 got through all
+// twelve calls with the clamp holding, then lost #7 "Ransom Canyon" and #2 "Unaccustomed Earth" when
+// the quality repair rewrote 16 of 24 scenes. The pin inside mergeRepairedScenes did not save them.
+// A scene whose leading rank reveal the repair dropped goes back to its pre-repair line: a missing
+// rank is worse than an unimproved sentence, and the gate that follows refuses the whole run for it.
+const RANK_REVEAL_LINE = /^#\d+\.\s+[^.!?]+[.!?]/;
+
+export function restoreDroppedReveals(scenes, before) {
+  let restored = 0;
+  const out = (scenes || []).map((scene, i) => {
+    const originalLine = String(before?.[i]?.line ?? "").trim();
+    const currentLine = String(scene?.line ?? "").trim();
+    if (RANK_REVEAL_LINE.test(originalLine) && !RANK_REVEAL_LINE.test(currentLine)) {
+      restored++;
+      return { ...scene, line: before[i].line };
+    }
+    return scene;
+  });
+  return { scenes: out, restored };
+}
+
 export async function generateCountdownScript({ format, shows, genre, monthName, year, callModel = runWorkersAi, runtimeBudget = null, fit = null }) {
   // ONE CALL PER SHOW, with the intro and the outro as calls of their own (main, 2026-12-26).
   //
@@ -1909,6 +1930,7 @@ async function main() {
   // translated channels would get systematically thinner scripts than the English ones and nobody
   // would notice for months. Remove both conditions together, never just one.
   let scriptRepairFailure = null;
+  const scenesBeforeQualityRepair = scenes.map((scene) => ({ ...scene }));
   if (!rotationRequiresPrivate(rotationRun)) {
     try {
       const quality = await repairScriptQuality(scenes, {
@@ -1933,6 +1955,16 @@ async function main() {
       }
     } catch (err) {
       console.warn("Script quality repair failed (non-fatal, countdown script unchanged):", err.message);
+    }
+  }
+
+  {
+    const kept = restoreDroppedReveals(scenes, scenesBeforeQualityRepair);
+    if (kept.restored) {
+      console.warn(
+        `Quality repair dropped ${kept.restored} leading rank reveal(s) - those scenes restored to their pre-repair line.`
+      );
+      scenes = kept.scenes;
     }
   }
 
