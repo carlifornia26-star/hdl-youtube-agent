@@ -1,0 +1,124 @@
+name: Channel state report
+
+# 2026-12-30: the repo and the channels can disagree, and until tonight nothing compared them. A run
+# that publishes and loses its state push leaves a video on the channel and nothing on main. This
+# reads each channel's most recent uploads and reports, per channel, what the manifest holds against
+# what the channel holds - read-only, no writes, no uploads.
+#
+# The comparison is on the channel's RECENT uploads (default 15), not its whole history: the point is
+# to catch a video published in the last few slots that main does not know about.
+
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: How many recent uploads per channel to compare
+        required: false
+        default: "15"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: channel-state-report
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Compare each channel against its manifest
+        env:
+          LIMIT: ${{ inputs.limit }}
+          C1_ID: ${{ secrets.YT_CLIENT_ID }}
+          C1_SEC: ${{ secrets.YT_CLIENT_SECRET }}
+          C1_TOK: ${{ secrets.YT_REFRESH_TOKEN }}
+          C2_ID: ${{ secrets.YOUTUBE_CLIENT_ID_2 }}
+          C2_SEC: ${{ secrets.YOUTUBE_CLIENT_SECRET_2 }}
+          C2_TOK: ${{ secrets.YOUTUBE_REFRESH_TOKEN_2 }}
+          C3_ID: ${{ secrets.YOUTUBE_CLIENT_ID_3 }}
+          C3_SEC: ${{ secrets.YOUTUBE_CLIENT_SECRET_3 }}
+          C3_TOK: ${{ secrets.YOUTUBE_REFRESH_TOKEN_3 }}
+          C4_ID: ${{ secrets.YOUTUBE_CLIENT_ID_4 }}
+          C4_SEC: ${{ secrets.YOUTUBE_CLIENT_SECRET_4 }}
+          C4_TOK: ${{ secrets.YOUTUBE_REFRESH_TOKEN_4 }}
+        run: |
+          set -euo pipefail
+          node --input-type=module - <<'NODE'
+          import fs from "node:fs";
+          import { google } from "googleapis";
+
+          const limit = Number(process.env.LIMIT || 15);
+          const credsFor = {
+            "1": [process.env.C1_ID, process.env.C1_SEC, process.env.C1_TOK],
+            "2": [process.env.C2_ID, process.env.C2_SEC, process.env.C2_TOK],
+            "3": [process.env.C3_ID, process.env.C3_SEC, process.env.C3_TOK],
+            "4": [process.env.C4_ID, process.env.C4_SEC, process.env.C4_TOK],
+          };
+
+          const lines = [];
+          let disagreements = 0;
+
+          for (const ch of ["1", "2", "3", "4"]) {
+            const creds = credsFor[ch];
+            const manifestPath = ch === "1" ? "videos-manifest.json" : `videos-manifest-${ch}.json`;
+            let manifest = { videos: [] };
+            try { manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8")); } catch { /* missing file is a finding of its own */ }
+            const known = new Set((manifest.videos || []).map((v) => v.video_id));
+            const newestKnown = (manifest.videos || [])
+              .map((v) => v.published_at)
+              .filter(Boolean)
+              .sort()
+              .pop() || "(none)";
+
+            if (!creds[0]) {
+              lines.push(`channel ${ch}: NO TOKEN - manifest ${known.size} entries, newest ${newestKnown}`);
+              continue;
+            }
+
+            try {
+              const auth = new google.auth.OAuth2(creds[0], creds[1]);
+              auth.setCredentials({ refresh_token: creds[2] });
+              const yt = google.youtube({ version: "v3", auth });
+              const me = await yt.channels.list({ part: "contentDetails,snippet", mine: true });
+              const uploads = me.data.items?.[0]?.contentDetails?.relatedPlaylists?.uploads;
+              if (!uploads) throw new Error("no uploads playlist");
+              const items = await yt.playlistItems.list({ part: "contentDetails", playlistId: uploads, maxResults: limit });
+              const ids = (items.data.items || []).map((i) => i.contentDetails.videoId);
+              const vids = await yt.videos.list({ part: "status,snippet", id: ids.join(",") });
+              const list = vids.data.items || [];
+              const missing = list.filter((v) => !known.has(v.id)).map((v) => `${v.id}(${v.status?.publishAt || v.snippet?.publishedAt || "?"},${v.status?.privacyStatus})`);
+              const newestOnChannel = list
+                .map((v) => v.status?.publishAt || v.snippet?.publishedAt)
+                .filter(Boolean)
+                .sort()
+                .pop() || "(none)";
+              if (missing.length) disagreements++;
+              lines.push(`channel ${ch}: manifest ${known.size} entries newest ${newestKnown} | channel last ${list.length} newest ${newestOnChannel} | NOT IN MANIFEST: ${missing.length ? missing.join(", ") : "none"}`);
+            } catch (e) {
+              lines.push(`channel ${ch}: READ FAILED - ${e.message}`);
+              disagreements++;
+            }
+          }
+
+          console.log(lines.join("\n"));
+          console.log(disagreements === 0
+            ? "\nAll four channels agree with their manifests over their recent uploads."
+            : `\n${disagreements} channel(s) disagree with their manifest.`);
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+            "### Manifest vs channel\n\n```\n" + lines.join("\n") + "\n```\n");
+          NODE
