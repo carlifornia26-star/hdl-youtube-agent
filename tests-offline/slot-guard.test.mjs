@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { slotPublishAt, slotAlreadyServed } from "../scripts/slot-guard.js";
+import { slotPublishAt, slotAlreadyServed, slotOnChannel } from "../scripts/slot-guard.js";
 
 const SLOT = "2026-12-30T16:00:00Z";
 
@@ -70,4 +70,28 @@ test("an empty or missing manifest is an open slot, not an error", () => {
 
 test("the guard refuses to run without a publish moment", () => {
   assert.throws(() => slotAlreadyServed({ videos: [] }), /needs a publishAt/);
+});
+
+test("the channel closes a slot the repo does not know about", () => {
+  // The case that matters: a run published and lost its state push, so main has nothing.
+  const r = slotOnChannel({
+    publishAt: SLOT,
+    videos: [{ id: "7qLlF9w8E2o", status: { publishAt: SLOT, privacyStatus: "private" } }],
+  });
+  assert.equal(r.served, true);
+  assert.equal(r.videoId, "7qLlF9w8E2o");
+  assert.match(r.reason, /7qLlF9w8E2o/);
+});
+
+test("a channel video for a different moment leaves the slot open", () => {
+  const r = slotOnChannel({
+    publishAt: SLOT,
+    videos: [{ id: "x", status: { publishAt: "2026-12-29T16:00:00Z", privacyStatus: "public" } }],
+  });
+  assert.equal(r.served, false);
+});
+
+test("an already public video with no publishAt does not close today's slot", () => {
+  const r = slotOnChannel({ publishAt: SLOT, videos: [{ id: "y", status: { privacyStatus: "public" } }] });
+  assert.equal(r.served, false);
 });
