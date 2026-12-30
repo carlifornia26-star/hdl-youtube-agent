@@ -32,6 +32,10 @@ on:
         description: "Folder of generated backgrounds from the image lane (one file per book slug). Empty = stock photos only."
         required: false
         default: ""
+      only_video_id:
+        description: "Repair exactly this video id and nothing else. Empty = walk the manifest. An id that matches nothing fails the run rather than doing nothing."
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -75,6 +79,7 @@ jobs:
           if [ "${{ inputs.upload }}" = "yes" ]; then EXTRA="$EXTRA --upload"; fi
           if [ "${{ inputs.include_labels }}" = "yes" ]; then EXTRA="$EXTRA --include-labels"; fi
           if [ -n "${{ inputs.background_dir }}" ]; then EXTRA="$EXTRA --background-dir=${{ inputs.background_dir }}"; fi
+          if [ -n "${{ inputs.only_video_id }}" ]; then EXTRA="$EXTRA --only=${{ inputs.only_video_id }}"; fi
           echo "Manifest: ${{ inputs.manifest }} limit=${{ inputs.limit }} extra=$EXTRA"
           node scripts/thumb-backfill.js --manifest="${{ inputs.manifest }}" --limit="${{ inputs.limit }}" --channel="3" $EXTRA
         env:
