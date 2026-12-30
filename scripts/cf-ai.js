@@ -1,6 +1,7 @@
 import { MASTER_TARGET_SECONDS, masterWordBudget } from "./runtime-budget.js";
 import { SCENE_YIELD_SEED_WORDS } from "./scene-yield.js";
 import fetch from "node-fetch";
+import { appendFileSync } from "node:fs";
 
 const BASE = (accountId) => process.env.CF_AI_TEST_BASE_URL || `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run`; // env override is for offline tests only
 
@@ -2361,24 +2362,98 @@ export function titleIsAcceptable(title) {
 }
 
 // YouTube's hard cap is 100 characters. Cutting at exactly 100 chopped "3 Key Signs" to "3 Key Si"
-// on 2026-12-29, so cut on a word boundary instead and drop the partial word.
+// on 2026-12-29, so cut on a word boundary instead and drop the partial word. A word boundary is
+// still not a phrase boundary: on 2026-12-30 channel 1 shipped
+//   "How X Applies Advanced Ai Business Strategy - How X Applies Advanced Ai"
+// where the tail was a phrase cut in half. A segment that does not fit is dropped whole now.
+const TITLE_SEGMENT_SPLIT = /(\s+[-\u2013\u2014|]\s+)/;
+
 export function capTitle(t, max = 100) {
   const s = String(t ?? "").trim();
   if (s.length <= max) return s;
+  const parts = s.split(TITLE_SEGMENT_SPLIT);
+  let out = "";
+  for (const part of parts) {
+    const next = out + part;
+    if (next.trim().length > max) break;
+    out = next;
+  }
+  out = out.replace(/[\s\-\u2013\u2014|]+$/, "").trim();
+  if (out.length >= 20) return out;
+  // Nothing segment-shaped fits: fall back to a word-boundary cut, never mid-word.
   const head = s.slice(0, max + 1);
   const sp = head.lastIndexOf(" ");
   return (sp > max * 0.6 ? head.slice(0, sp) : s.slice(0, max)).trim();
+}
+
+// "Ai" is not how the acronym is written. A short, unambiguous list - common words are deliberately
+// absent (IT, US, OR, TV-style words that double as English) so nothing legitimate is rewritten.
+export const TITLE_ACRONYMS = ["AI", "API", "CEO", "CFO", "SEO", "USA", "UK", "TV", "PDF", "GDP", "NFT", "IQ"];
+
+export function fixAcronyms(title) {
+  let t = String(title ?? "");
+  for (const a of TITLE_ACRONYMS) t = t.replace(new RegExp(`\\b${a}\\b`, "gi"), a);
+  return t;
+}
+
+// A title that says the same thing twice is a defect, not a style: 2026-12-30 channel 1 published
+// "How X Applies Advanced Ai Business Strategy - How X Applies Advanced Ai". The model echoed its
+// own answer and the cap cut the echo short. Compare the segments, not the characters.
+export function titleRepeatsItself(title) {
+  const norm = (s) => String(s).toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+  const segs = String(title ?? "").split(/\s+[-\u2013\u2014|]\s+|:\s+/).map((x) => x.trim()).filter(Boolean);
+  if (segs.length >= 2) {
+    const first = norm(segs[0]);
+    for (const seg of segs.slice(1)) {
+      const n = norm(seg);
+      if (!n) continue;
+      if (n === first) return true;
+      if (n.length >= 12 && first.startsWith(n)) return true;
+      if (first.length >= 12 && n.startsWith(first)) return true;
+    }
+  }
+  const words = norm(title).split(" ").filter(Boolean);
+  if (words.length >= 8 && words.length % 2 === 0) {
+    const half = words.length / 2;
+    if (words.slice(0, half).join(" ") === words.slice(half).join(" ")) return true;
+  }
+  return false;
+}
+
+// The whole shaping path for a model answer, in one place: structure stripped, acronyms fixed,
+// segments dropped rather than cut. Exported so the tests can drive it directly.
+export function finaliseTitle(raw) {
+  return capTitle(fixAcronyms(sanitizeTitle(raw)));
+}
+
+// The step summary is the run record that survives the log route: on 2026-12-30 the log URL for a
+// real run returned a GitHub error, so the manifest - written by the same code that made the title -
+// was the only evidence of what was sent. Record the raw answer and the accepted title there.
+function appendTitleRecord(line) {
+  const summary = process.env.GITHUB_STEP_SUMMARY;
+  if (!summary) return;
+  try {
+    appendFileSync(summary, line + "\n");
+  } catch {
+    // the summary is evidence, not a gate: never fail a run over it
+  }
 }
 
 async function generateDistinctTitle({ label, buildPrompt, styleIdx, recentTitles, number = null, maxTokens, mustInclude = null }) {
   let title = "";
   for (let attempt = 0; attempt < 3; attempt++) {
     const idx = (styleIdx + attempt * 5) % TITLE_STYLES.length;
-    title = capTitle(sanitizeTitle(await requestTitle(buildPrompt(idx), maxTokens)));
-    console.log(`${label}: raw=${JSON.stringify(getLastRawTitleResponse())} accepted=${JSON.stringify(title)}`);
+    title = finaliseTitle(await requestTitle(buildPrompt(idx), maxTokens));
+    const rawAnswer = getLastRawTitleResponse();
+    console.log(`${label}: raw=${JSON.stringify(rawAnswer)} accepted=${JSON.stringify(title)}`);
+    appendTitleRecord(`- ${label} attempt ${attempt + 1}/3: raw=${JSON.stringify(rawAnswer)} accepted=${JSON.stringify(title)}`);
     const defect = titleDefect(title);
     if (defect) {
       console.warn(`${label}: rejected "${title}" (${defect}) - regenerating (attempt ${attempt + 1}/3).`);
+      continue;
+    }
+    if (titleRepeatsItself(title)) {
+      console.warn(`${label}: rejected "${title}" (the second half repeats the first) - regenerating (attempt ${attempt + 1}/3).`);
       continue;
     }
     if (mustInclude && !titleHasPhrase(title, mustInclude)) {
