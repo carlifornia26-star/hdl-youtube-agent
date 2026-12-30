@@ -124,6 +124,15 @@ async function main() {
       continue;
     }
     try {
+      // 2026-12-30: a recovered entry can carry book_slug null - the channel API does not know which
+      // book a video was made for. queryFor(null) falls through to DEFAULT_QUERIES, so this would
+      // fetch generic stock imagery and paint it onto a book video's thumbnail, which is worse than
+      // leaving the thumbnail alone. Skip it and say why.
+      if (!v.book_slug) {
+        report.skipped.push({ ...row, reason: "no book_slug (recovered entry)" });
+        console.log(`SKIP  ${v.video_id}  no book_slug (recovered entry) - not substituting generic imagery`);
+        continue;
+      }
       const query = queryFor(v.book_slug, i);
       const src = path.join(buildDir, `src-${v.video_id}.jpg`);
       const generated = BACKGROUND_DIR ? await findBackground(BACKGROUND_DIR, v.book_slug) : null;
