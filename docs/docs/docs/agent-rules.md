@@ -1,0 +1,44 @@
+# Repo rules for anything working on this pipeline
+
+These are the owner's rules and they are not negotiable. A change that needs one of
+them relaxed is a change that does not ship.
+
+## Hypothetical output
+
+A hypothetical output is either labelled as hypothetical on the same line, or it does
+not appear at all. It never carries real ids. A real id inside an illustration reads as
+evidence, and a reader cannot tell it from one.
+
+## Controls have to be able to fail
+
+A guard that has never fired is a claim, not a control. Prove a guard with a real refusal
+in a run log, not by reading its code.
+
+Where a quiet failure is possible, exit non-zero rather than guessing. An empty input that
+disables a step silently is worse than a loud stop: an empty `if:` and an empty channel
+both switched the slot guard off while every run looked healthy.
+
+## Floors and targets
+
+The 480s floor and the 500s target are the owner's. Never lower a floor, and never loosen
+a refusal, to make a run pass. The ceiling is a target; the floor is a gate.
+
+## Countdown masters
+
+A countdown master publishes PRIVATE. It is read before anything goes public, whatever
+the hour: being late is not a reason to skip the review.
+
+A countdown master is not a Short. A video that lands in the same hour as the countdown
+slot but is a Short (vertical, about a minute, `#Shorts` in the title) must not refuse the
+countdown. Distinguish on the video's own metadata, never on the hour alone, and keep the
+refusal loud when it does fire: name the video id, the slot, and both sources.
+
+## State
+
+An entry that records upload time as publication time is worse than a null. When publishAt
+is absent, `published_at` is null with a reason. A null with a reason beats a plausible value.
+
+## Credentials
+
+Never put a token in the repo, a committed file, a workflow file, a log or a message.
+Report entry names and secret names only. Never widen an existing credential.
