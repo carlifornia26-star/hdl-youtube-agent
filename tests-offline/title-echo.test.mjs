@@ -54,3 +54,10 @@ test("ordinary titles are untouched by the new rules", () => {
     assert.equal(titleRepeatsItself(t), false);
   }
 });
+
+test("the four brand spellings are written the way the brands write them", () => {
+  assert.equal(fixAcronyms("How Openai And Youtube Changed Github And Paypal"), "How OpenAI And YouTube Changed GitHub And PayPal");
+  assert.equal(fixAcronyms("openai, youtube, github, paypal"), "OpenAI, YouTube, GitHub, PayPal");
+  // still no collateral damage on ordinary words
+  assert.equal(fixAcronyms("The Paypal Of Openair Stories"), "The PayPal Of Openair Stories");
+});
