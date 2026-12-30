@@ -2388,7 +2388,10 @@ export function capTitle(t, max = 100) {
 
 // "Ai" is not how the acronym is written. A short, unambiguous list - common words are deliberately
 // absent (IT, US, OR, TV-style words that double as English) so nothing legitimate is rewritten.
-export const TITLE_ACRONYMS = ["AI", "API", "CEO", "CFO", "SEO", "USA", "UK", "TV", "PDF", "GDP", "NFT", "IQ"];
+// Acronyms and the handful of brand spellings that keep coming up in these titles (main, 2026-12-30:
+// "OpenAI, YouTube, GitHub and PayPal are the four brand spellings that will keep coming up"). A new
+// brand that is not obviously one of these is a question, not an entry here.
+export const TITLE_ACRONYMS = ["AI", "OpenAI", "YouTube", "GitHub", "PayPal", "API", "CEO", "CFO", "SEO", "USA", "UK", "TV", "PDF", "GDP", "NFT", "IQ"];
 
 export function fixAcronyms(title) {
   let t = String(title ?? "");
