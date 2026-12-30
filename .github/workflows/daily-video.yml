@@ -107,6 +107,20 @@ jobs:
         with:
           fetch-depth: 0
 
+      # 2026-12-30 (main): the checkout above takes the sha the run was DISPATCHED with, not the head
+      # of main. Run 519 started at 02:53:02 on 1b25682 while origin had moved to 93ef56a at 02:52:45,
+      # so it generated against stale code and then failed its state push on conflicts the newer
+      # commit had already resolved. Reset to origin/main, and say both shas out loud: a run that
+      # silently changes which commit it executes is a run whose failures cannot be reproduced.
+      - name: Move to the newest main and say which commit this is
+        run: |
+          set -euo pipefail
+          echo "Dispatched at commit: ${{ github.sha }}"
+          git fetch origin main >/dev/null 2>&1 || true
+          git reset --hard origin/main
+          echo "Running commit:      $(git rev-parse HEAD)"
+          echo "Origin main:         $(git rev-parse origin/main)"
+
       # Ordering rule (main, 2026-12-23): the countdown is the product and its Workers AI allowance
       # is account-wide and daily. The teaser does not start until the countdown for this UTC day has
       # finished, whatever the outcome. If it has not, the teaser skips the day rather than spending
