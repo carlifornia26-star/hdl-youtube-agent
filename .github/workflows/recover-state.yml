@@ -82,6 +82,14 @@ jobs:
             fi
           done
           if [ -z "$SRC" ]; then
+            echo "Diagnostics - every manifest in the artifact:"
+            for f in $(find /tmp/state -type f -name 'videos-manifest*.json'); do
+              echo "  $f: $(jq -r '.videos | length' "$f" 2>/dev/null || echo '?') entries, newest $(jq -r '[.videos[].published_at] | max' "$f" 2>/dev/null || echo '?')"
+            done
+            echo "Diagnostics - json files present:"
+            find /tmp/state -type f -name '*.json' | head -25
+            echo "Diagnostics - does state-fallback exist at all:"
+            find /tmp/state -type d -name 'state-fallback'
             echo "::error title=Artifact has no entry for $VIDEO_ID::No manifest in the artifact contains $VIDEO_ID; nothing was applied."
             exit 1
           fi
