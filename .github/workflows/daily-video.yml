@@ -164,51 +164,6 @@ jobs:
           echo "No teaser today: the countdown has not finished for this UTC day (see the gate above)."
           echo "The generate/upload step is skipped; the remaining steps are bookkeeping only."
 
-      # Slot guard (main, 2026-12-30): one publish moment, one video, per channel. Two teaser runs
-      # can reach the same channel on the same UTC day - the slot trigger dispatches a run of its
-      # own while a late cron serves the same slot - and two videos on one channel at the same
-      # 16:00Z moment is worse than a wasted render. The state is read from origin/main as it is
-      # NOW, not from this run's checkout: run 519 started from a base that predated run 518's state
-      # push, so a check against the checkout would have been blind to the video that already
-      # existed. The log names the run that served the slot - "already served" without a name
-      # sends the next person hunting.
-      - name: Refuse a slot that is already served
-        id: slot_guard
-        if: steps.resolve.outputs.proceed == 'true'
-        env:
-          CH: ${{ steps.resolve.outputs.channel }}
-        run: |
-          set -euo pipefail
-
-          MANIFEST="videos-manifest.json"
-          if [ "$CH" != "1" ]; then
-            MANIFEST="videos-manifest-$CH.json"
-          fi
-
-          git fetch --depth=1 origin main >/dev/null 2>&1 || true
-          git show "origin/main:$MANIFEST" > /tmp/slot-manifest.json 2>/dev/null \
-            || printf '{"videos":[]}' > /tmp/slot-manifest.json
-          git show "origin/main:automation-health/daily-channel-$CH.json" > /tmp/slot-health.json 2>/dev/null \
-            || printf '{}' > /tmp/slot-health.json
-
-          node --input-type=module -e '
-            import fs from "node:fs";
-            import { slotPublishAt, slotAlreadyServed } from "./scripts/slot-guard.js";
-            const read = (p, fallback) => {
-              try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return fallback; }
-            };
-            const manifest = read("/tmp/slot-manifest.json", {});
-            const health = read("/tmp/slot-health.json", {});
-            const publishAt = slotPublishAt(new Date());
-            const channel = process.env.CH;
-            const r = slotAlreadyServed({ videos: manifest.videos || [], publishAt, health });
-            console.error(`Slot ${publishAt} channel ${channel}: ${r.reason}`);
-            if (r.served) {
-              console.error(`::notice title=Slot already served::Slot ${publishAt} on channel ${channel} was already served - ${r.reason}. This run stops before any render; nothing is uploaded.`);
-            }
-            console.log(`skip=${r.served ? "true" : "false"}`);
-          ' >> "$GITHUB_OUTPUT"
-
       - name: Show repository version being used
         run: |
           set -euo pipefail
@@ -340,6 +295,59 @@ jobs:
           echo "publish_hour_utc=16" >> "$GITHUB_OUTPUT"
           echo "publish_minute_utc=0" >> "$GITHUB_OUTPUT"
           echo "Scheduled publish target: 16:00 UTC (all channels)"
+
+      # Slot guard (main, 2026-12-30): one publish moment, one video, per channel. Two teaser runs
+      # can reach the same channel on the same UTC day - the slot trigger dispatches a run of its
+      # own while a late cron serves the same slot - and two videos on one channel at the same
+      # 16:00Z moment is worse than a wasted render. The state is read from origin/main as it is
+      # NOW, not from this run's checkout: run 519 started from a base that predated run 518's state
+      # push, so a check against the checkout would have been blind to the video that already
+      # existed. The log names the run that served the slot - "already served" without a name
+      # sends the next person hunting.
+      - name: Refuse a slot that is already served
+        id: slot_guard
+        if: steps.resolve.outputs.proceed == 'true'
+        env:
+          CH: ${{ steps.resolve.outputs.channel }}
+        run: |
+          set -euo pipefail
+
+          # It runs after Resolve channel on purpose: before it, CH is empty, the manifest name is
+          # wrong, the read falls back to an empty list and the guard passes everything. A guard that
+          # cannot fire is worse than none - it was placed here to be safe and was silently inert.
+          if [ -z "$CH" ]; then
+            echo "::error title=Slot guard has no channel::Resolve channel produced no channel, so the slot guard cannot decide. Refusing to render rather than guessing."
+            exit 1
+          fi
+
+          MANIFEST="videos-manifest.json"
+          if [ "$CH" != "1" ]; then
+            MANIFEST="videos-manifest-$CH.json"
+          fi
+
+          git fetch --depth=1 origin main >/dev/null 2>&1 || true
+          git show "origin/main:$MANIFEST" > /tmp/slot-manifest.json 2>/dev/null \
+            || printf '{"videos":[]}' > /tmp/slot-manifest.json
+          git show "origin/main:automation-health/daily-channel-$CH.json" > /tmp/slot-health.json 2>/dev/null \
+            || printf '{}' > /tmp/slot-health.json
+
+          node --input-type=module -e '
+            import fs from "node:fs";
+            import { slotPublishAt, slotAlreadyServed } from "./scripts/slot-guard.js";
+            const read = (p, fallback) => {
+              try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return fallback; }
+            };
+            const manifest = read("/tmp/slot-manifest.json", {});
+            const health = read("/tmp/slot-health.json", {});
+            const publishAt = slotPublishAt(new Date());
+            const channel = process.env.CH;
+            const r = slotAlreadyServed({ videos: manifest.videos || [], publishAt, health });
+            console.error(`Slot ${publishAt} channel ${channel}: ${r.reason}`);
+            if (r.served) {
+              console.error(`::notice title=Slot already served::Slot ${publishAt} on channel ${channel} was already served - ${r.reason}. This run stops before any render; nothing is uploaded.`);
+            }
+            console.log(`skip=${r.served ? "true" : "false"}`);
+          ' >> "$GITHUB_OUTPUT"
 
       - name: Install ffmpeg
         if: steps.resolve.outputs.proceed == 'true'
