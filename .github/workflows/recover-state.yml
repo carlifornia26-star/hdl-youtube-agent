@@ -56,7 +56,10 @@ jobs:
           ls -l /tmp/state.zip
           mkdir -p /tmp/state
           unzip -o -q /tmp/state.zip -d /tmp/state
-          echo "Files in the artifact that matter here:"
+          echo "Artifact size and structure:"
+          du -sh /tmp/state
+          find /tmp/state -type f | head -80
+          echo "Manifests and recovery notes:"
           find /tmp/state -type f \( -name 'videos-manifest*.json' -o -name 'RECOVERY.txt' \) -print
 
       - name: Merge the entry the run could not push
@@ -70,11 +73,19 @@ jobs:
           MANIFEST="videos-manifest.json"
           if [ "$CH" != "1" ]; then MANIFEST="videos-manifest-$CH.json"; fi
 
-          SRC="$(find /tmp/state -type f -name "$MANIFEST" | head -1)"
+          # Any manifest in the artifact that carries the video id will do: the fallback copy is
+          # named for the channel, but the name is not the evidence - the entry is.
+          SRC=""
+          for f in $(find /tmp/state -type f -name 'videos-manifest*.json'); do
+            if jq -e --arg v "$VIDEO_ID" '[.videos[] | select(.video_id == $v)] | length > 0' "$f" >/dev/null 2>&1; then
+              SRC="$f"; break
+            fi
+          done
           if [ -z "$SRC" ]; then
-            echo "::error title=Artifact has no $MANIFEST::The artifact does not contain $MANIFEST; nothing was applied."
+            echo "::error title=Artifact has no entry for $VIDEO_ID::No manifest in the artifact contains $VIDEO_ID; nothing was applied."
             exit 1
           fi
+          echo "Entry source: $SRC"
 
           if jq -e --arg v "$VIDEO_ID" '[.videos[] | select(.video_id == $v)] | length > 0' "$MANIFEST" >/dev/null; then
             echo "Already present on main: $VIDEO_ID is in $MANIFEST. Nothing to apply."
