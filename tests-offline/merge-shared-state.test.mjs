@@ -105,3 +105,34 @@ test("identity falls back to the whole record when there is no id field", () => 
   assert.equal(identityOf({ a: 1 }), 'json:{"a":1}');
   assert.equal(identityOf({ runId: "9" }), "runId:9");
 });
+
+test("a dropped scalar is written to the repo's conflict record, not only to the log", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const nodePath = await import("node:path");
+  const { recordConflicts, CONFLICT_RECORD_PATH } = await import("../scripts/merge-shared-state.mjs");
+
+  const dir = fs.mkdtempSync(nodePath.join(os.tmpdir(), "merge-record-"));
+  const recordPath = nodePath.join(dir, "state-merge-conflicts.json");
+
+  const conflicts = [{ path: "f.date", kept: "2026-12-31", discarded: "2026-12-30" }];
+  const written = recordConflicts("scene-yield-history.json", conflicts, "519", recordPath);
+
+  assert.equal(written, recordPath);
+  const parsed = JSON.parse(fs.readFileSync(recordPath, "utf8"));
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].run, "519");
+  assert.equal(parsed[0].file, "scene-yield-history.json");
+  assert.deepEqual(parsed[0].conflicts[0].discarded, "2026-12-30", "the dropped value survives in the repo");
+
+  // a second merge appends rather than overwriting
+  recordConflicts("automation-health/video-neuron-usage.json", conflicts, "520", recordPath);
+  const after = JSON.parse(fs.readFileSync(recordPath, "utf8"));
+  assert.equal(after.length, 2);
+
+  // a clean merge writes nothing
+  assert.equal(recordConflicts("scene-yield-history.json", [], "521", recordPath), null);
+  assert.equal(JSON.parse(fs.readFileSync(recordPath, "utf8")).length, 2);
+
+  assert.equal(CONFLICT_RECORD_PATH, "automation-health/state-merge-conflicts.json");
+});
