@@ -8,8 +8,11 @@ const src = readFileSync(new URL("../scripts/generate-video.js", import.meta.url
 
 test("the main upload and the Short both record the publish", () => {
   assert.match(src, /const PUBLISHED = \{ videoIds: \[\] \};/);
-  assert.match(src, /const uploaded = await uploadVideo\(\{[\s\S]{0,800}?\}\);\s*\n\s*PUBLISHED\.videoIds\.push\(uploaded\.id\);/);
-  assert.match(src, /shortVideoId = uploadedShort\.id;\s*\n\s*PUBLISHED\.videoIds\.push\(shortVideoId\);/);
+  // 2026-12-30: the push moved into recordUploadedId, which also writes the id to disk so a
+  // cancelled run can schedule what it already uploaded. The publish is still recorded here.
+  assert.match(src, /const uploaded = await uploadVideo\(\{[\s\S]{0,800}?\}\);\s*\n\s*recordUploadedId\(uploaded\.id\);/);
+  assert.match(src, /function recordUploadedId\(id\) \{\s*\n\s*PUBLISHED\.videoIds\.push\(id\);/);
+  assert.match(src, /shortVideoId = uploadedShort\.id;[\s\S]{0,200}?recordUploadedId\(shortVideoId\);/);
 });
 
 test("a failure after the publish keeps exit status 0 and names the break", () => {
