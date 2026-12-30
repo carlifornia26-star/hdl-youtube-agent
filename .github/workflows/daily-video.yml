@@ -852,7 +852,7 @@ jobs:
       # is already uploaded when a run is cancelled gets the next fixed slot, so a cancel can never
       # strand a video again.
       - name: Schedule anything already uploaded if this run is cancelled
-        if: cancelled() && steps.resolve.outputs.proceed == "true"
+        if: cancelled() && steps.resolve.outputs.proceed == 'true'
         run: |
           set -euo pipefail
           IDS=$(node -e "try{console.log(require('./build/qc/uploaded-ids.json').join(','))}catch(e){console.log('')}")
