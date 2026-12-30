@@ -19,7 +19,7 @@ on:
         description: Channel number
         required: true
       video_id:
-        description: Master video id to recover
+        description: Master video id, or a comma-separated list of ids
         required: true
       short_id:
         description: Short video id (leave blank if none)
@@ -96,12 +96,21 @@ jobs:
             return Number(m[1] || 0) * 86400 + Number(m[2] || 0) * 3600 + Number(m[3] || 0) * 60 + Number(m[4] || 0);
           };
 
-          const ids = [process.env.VIDEO_ID, process.env.SHORT_ID].filter(Boolean);
-          const res = await yt.videos.list({ part: "snippet,status,contentDetails", id: ids.join(",") });
+          const wanted = String(process.env.VIDEO_ID || "").split(",").map((s) => s.trim()).filter(Boolean);
+          if (!wanted.length) throw new Error("no video id given");
+          const res = await yt.videos.list({ part: "snippet,status,contentDetails", id: wanted.join(",") });
           const items = res.data.items || [];
-          const master = items.find((v) => v.id === process.env.VIDEO_ID);
-          if (!master) throw new Error(`Channel ${ch} returned no video for ${process.env.VIDEO_ID}`);
+          const missing = wanted.filter((id) => !items.some((v) => v.id === id));
+          if (missing.length) throw new Error(`Channel ${ch} returned no video for ${missing.join(", ")}`);
 
+          const manifestPath = ch === "1" ? "videos-manifest.json" : `videos-manifest-${ch}.json`;
+          const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+          const known = new Set();
+          for (const v of manifest.videos || []) { if (v.video_id) known.add(v.video_id); if (v.short_video_id) known.add(v.short_video_id); }
+
+          let added = 0;
+          for (const master of items) {
+          if (known.has(master.id)) { console.log(`already present: ${master.id}`); continue; }
           const s = master.snippet || {};
           const st = master.status || {};
           const secs = isoToSeconds(master.contentDetails?.duration);
@@ -123,7 +132,7 @@ jobs:
 
           const entry = {
             video_id: master.id,
-            short_video_id: process.env.SHORT_ID || null,
+            short_video_id: wanted.length === 1 ? (process.env.SHORT_ID || null) : null,
             repaired: null,
             repair_reason: null,
             book_slug: null,
@@ -162,22 +171,17 @@ jobs:
             },
           };
 
-          // Printed before the presence check so a re-run is also a reader: the two fields that say
-          // whether a video will publish at all are privacyStatus and publishAt, and neither was on
-          // the record for 7qLlF9w8E2o.
+          // The two fields that say whether a video will publish at all, printed for every id.
           console.error(`channel ${ch} video ${master.id}: privacyStatus=${st.privacyStatus} publishAt=${st.publishAt ?? "(none)"} publishedAt=${s.publishedAt} durationSeconds=${secs} title=${JSON.stringify(s.title)}`);
 
-          const manifestPath = ch === "1" ? "videos-manifest.json" : `videos-manifest-${ch}.json`;
-          const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-          if (manifest.videos.some((v) => v.video_id === entry.video_id)) {
-            console.log(`Already present in ${manifestPath}: ${entry.video_id}. Nothing to do.`);
-            process.exit(0);
-          }
           manifest.videos.push(entry);
-          fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 1) + "\n");
-
+          added += 1;
           console.log(JSON.stringify(entry, null, 2));
           fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, "### Recovered entry (declared partial)\n\n```json\n" + JSON.stringify(entry, null, 2) + "\n```\n");
+          }
+          // 2-space indent, matching the file: a 1-space write re-indents 1,300 lines and buries the change.
+          fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
+          console.log(`entries added: ${added}`);
           NODE
 
       - name: Commit and push
