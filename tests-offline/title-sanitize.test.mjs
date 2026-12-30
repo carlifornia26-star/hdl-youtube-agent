@@ -30,8 +30,8 @@ test("a normal title is untouched, byte for byte", () => {
 
 test("every generated title goes through it", () => {
   const src = readFileSync(new URL("../scripts/cf-ai.js", import.meta.url), "utf8");
-  assert.match(src, /title = capTitle\(sanitizeTitle\(await requestTitle\(/, "the shared title path sanitises and caps before any comparison or upload");
+  assert.match(src, /title = finaliseTitle\(await requestTitle\(/, "the shared title path sanitises, fixes acronyms and caps before any comparison or upload");
   // and no title reaches the caller around it
   const gd = src.slice(src.indexOf("async function generateDistinctTitle"));
-  assert.match(gd.slice(0, 1200), /sanitizeTitle/, "generateDistinctTitle is the choke point for both generators");
+  assert.match(gd.slice(0, 1400), /finaliseTitle/, "generateDistinctTitle is the choke point for both generators");
 });
