@@ -847,6 +847,22 @@ jobs:
           echo "State written to build/qc/state-fallback/ and attached to this run's artifact."
           exit 1
 
+      # 2026-12-30 (main): a cancellation between the master getting its publishAt and the Short
+      # getting its own left HeMRLSR01yE private and invisible for twelve hours on channel 4. Whatever
+      # is already uploaded when a run is cancelled gets the next fixed slot, so a cancel can never
+      # strand a video again.
+      - name: Schedule anything already uploaded if this run is cancelled
+        if: cancelled() && steps.resolve.outputs.proceed == "true"
+        run: |
+          set -euo pipefail
+          IDS=$(node -e "try{console.log(require('./build/qc/uploaded-ids.json').join(','))}catch(e){console.log('')}")
+          if [ -z "$IDS" ]; then echo "Nothing uploaded before the cancellation."; exit 0; fi
+          echo "Scheduling already-uploaded videos: $IDS"
+          VIDEO_IDS="$IDS" node scripts/fix-private-videos.js
+        env:
+          YT_CLIENT_ID: ${{ secrets[steps.resolve.outputs.id_key] }}
+          YT_CLIENT_SECRET: ${{ secrets[steps.resolve.outputs.secret_key] }}
+          YT_REFRESH_TOKEN: ${{ secrets[steps.resolve.outputs.token_key] }}
       - name: Upload run artifacts
         if: always() && steps.resolve.outputs.proceed == 'true'
         uses: actions/upload-artifact@v4
