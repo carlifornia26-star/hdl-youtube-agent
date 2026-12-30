@@ -1,0 +1,167 @@
+name: Schedule a video
+
+# 2026-12-30: a run can upload a video and lose the schedule that makes it public. A private upload
+# with no publishAt never publishes, and nothing in the repo notices - the manifest looks complete,
+# the run is green, and the slot is empty. This sets the schedule and then READS THE VIDEO BACK: the
+# write response is not evidence, the read is.
+#
+# Optional manifest repair: if the channel's manifest already holds an entry for this video whose
+# published_at is not the scheduled moment, it is corrected and committed, because an entry that
+# records upload time as publication time looks like an answer and is not one.
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Channel number
+        required: true
+      video_id:
+        description: Video id to schedule
+        required: true
+      publish_at:
+        description: publishAt, e.g. 2026-12-30T16:00:00Z
+        required: true
+      fix_manifest_entry:
+        description: Correct the manifest entry's published_at to this moment
+        required: false
+        default: "true"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: schedule-video
+  cancel-in-progress: false
+
+jobs:
+  schedule:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Set publishAt and read the video back
+        env:
+          CH: ${{ inputs.channel }}
+          VIDEO_ID: ${{ inputs.video_id }}
+          PUBLISH_AT: ${{ inputs.publish_at }}
+          FIX_MANIFEST: ${{ inputs.fix_manifest_entry }}
+          C1_ID: ${{ secrets.YT_CLIENT_ID }}
+          C1_SEC: ${{ secrets.YT_CLIENT_SECRET }}
+          C1_TOK: ${{ secrets.YT_REFRESH_TOKEN }}
+          C2_ID: ${{ secrets.YOUTUBE_CLIENT_ID_2 }}
+          C2_SEC: ${{ secrets.YOUTUBE_CLIENT_SECRET_2 }}
+          C2_TOK: ${{ secrets.YOUTUBE_REFRESH_TOKEN_2 }}
+          C3_ID: ${{ secrets.YOUTUBE_CLIENT_ID_3 }}
+          C3_SEC: ${{ secrets.YOUTUBE_CLIENT_SECRET_3 }}
+          C3_TOK: ${{ secrets.YOUTUBE_REFRESH_TOKEN_3 }}
+          C4_ID: ${{ secrets.YOUTUBE_CLIENT_ID_4 }}
+          C4_SEC: ${{ secrets.YOUTUBE_CLIENT_SECRET_4 }}
+          C4_TOK: ${{ secrets.YOUTUBE_REFRESH_TOKEN_4 }}
+        run: |
+          set -euo pipefail
+          node --input-type=module - <<'NODE'
+          import fs from "node:fs";
+          import { google } from "googleapis";
+
+          const ch = process.env.CH;
+          const creds = {
+            "1": [process.env.C1_ID, process.env.C1_SEC, process.env.C1_TOK],
+            "2": [process.env.C2_ID, process.env.C2_SEC, process.env.C2_TOK],
+            "3": [process.env.C3_ID, process.env.C3_SEC, process.env.C3_TOK],
+            "4": [process.env.C4_ID, process.env.C4_SEC, process.env.C4_TOK],
+          }[ch];
+          if (!creds || !creds[0]) throw new Error(`No token set for channel ${ch}`);
+
+          const auth = new google.auth.OAuth2(creds[0], creds[1]);
+          auth.setCredentials({ refresh_token: creds[2] });
+          const yt = google.youtube({ version: "v3", auth });
+
+          const id = process.env.VIDEO_ID;
+          const want = new Date(process.env.PUBLISH_AT).toISOString().replace(/\.000Z$/, "Z");
+
+          const before = await yt.videos.list({ part: "status,snippet", id });
+          const b = (before.data.items || [])[0];
+          if (!b) throw new Error(`Channel ${ch} returned no video for ${id}`);
+          console.log(`before: privacyStatus=${b.status?.privacyStatus} publishAt=${b.status?.publishAt ?? "(none)"} title=${JSON.stringify(b.snippet?.title)}`);
+
+          if (b.status?.publishAt === want) {
+            console.log(`publishAt is already ${want}; no update needed.`);
+          } else {
+            await yt.videos.update({
+              part: "status",
+              requestBody: { id, status: { privacyStatus: "private", publishAt: want } },
+            });
+            console.log(`update sent: privacyStatus=private publishAt=${want}`);
+          }
+
+          // The read-back is the evidence. A write response saying it worked proves only that the
+          // request was accepted.
+          await new Promise((r) => setTimeout(r, 4000));
+          const after = await yt.videos.list({ part: "status,snippet", id });
+          const a = (after.data.items || [])[0];
+          const got = a?.status?.publishAt ?? null;
+          const priv = a?.status?.privacyStatus ?? null;
+          console.log(`after: privacyStatus=${priv} publishAt=${got ?? "(none)"}`);
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+            `### ${id}\n\n| | privacyStatus | publishAt |\n|---|---|---|\n| before | ${b.status?.privacyStatus} | ${b.status?.publishAt ?? "(none)"} |\n| after | ${priv} | ${got ?? "(none)"} |\n`);
+          if (got !== want) {
+            console.error(`::error title=Schedule did not stick::Read-back says publishAt=${got ?? "(none)"}, wanted ${want}.`);
+            process.exit(1);
+          }
+          if (priv !== "private") {
+            console.error(`::error title=Unexpected privacy::Read-back says privacyStatus=${priv}, expected private until the scheduled moment.`);
+            process.exit(1);
+          }
+          console.log("VERIFIED: private with the requested publishAt.");
+
+          if (process.env.FIX_MANIFEST === "true") {
+            const manifestPath = ch === "1" ? "videos-manifest.json" : `videos-manifest-${ch}.json`;
+            const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+            const entry = manifest.videos.find((v) => v.video_id === id);
+            if (!entry) {
+              console.log(`No manifest entry for ${id} in ${manifestPath}; nothing to correct.`);
+            } else if (entry.published_at === want) {
+              console.log(`Manifest entry already records published_at=${want}.`);
+            } else {
+              const was = entry.published_at;
+              console.log(`Correcting manifest published_at: ${was} -> ${want}`);
+              entry.published_at = want;
+              entry.published_at_corrected = {
+                from: was,
+                reason: "the entry recorded the upload time because publishAt was absent when it was recovered; the schedule was set afterwards and read back",
+                at: new Date().toISOString(),
+              };
+              fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
+            }
+          }
+          NODE
+
+      - name: Commit and push
+        run: |
+          set -euo pipefail
+          git config user.name "hdl-daily-video-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A -- . ':(exclude)build' ':(exclude)node_modules' 2>/dev/null || true
+          if git diff --cached --quiet; then echo "No change to commit."; exit 0; fi
+          git diff --cached --stat
+          git commit -m "Schedule ${{ inputs.video_id }} for ${{ inputs.publish_at }} and correct its manifest entry [skip ci]"
+          for attempt in 1 2 3; do
+            echo "Git push attempt $attempt..."
+            if git push; then echo "Pushed."; exit 0; fi
+            git fetch origin main || true
+            git rebase --autostash origin/main || { git rebase --abort || true; break; }
+          done
+          echo "::error title=Schedule commit failed::The video is scheduled but the manifest correction did not reach main."
+          exit 1
