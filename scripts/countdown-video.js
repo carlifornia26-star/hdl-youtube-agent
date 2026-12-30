@@ -1324,7 +1324,12 @@ export function clampScenesToRoleMax(scenes, maxTotalWords = COUNTDOWN_MAX_TOTAL
   const withinRounding = before - maxTotalWords <= Math.max(12, Math.round(maxTotalWords * 0.12));
   if (remaining > 0 && withinRounding) {
     const trimmable = lengths
-      .map((count, index) => ({ count, index, min: derivedRoles[index].min }))
+      // The role table this pass was written against is gone from this function (see the note at the
+      // top: the per-scene maximum is a fair share, not a role). Trimming toward a role minimum that
+      // no longer exists threw ReferenceError: derivedRoles is not defined on every run that reached
+      // this branch - runs 52635378961 and 52645727531 on 2026-12-30 both died here. The floor that
+      // does exist is a scene's own protected reveal plus the shared scene minimum.
+      .map((count, index) => ({ count, index, min: Math.max(MIN_SCENE_WORDS, protectedWords(scenes[index].line)) }))
       .filter(({ count, min }) => count > min)
       .sort((a, b) => b.count - a.count || a.index - b.index);
     for (const { count, index, min } of trimmable) {
