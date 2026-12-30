@@ -259,6 +259,15 @@ jobs:
                       ;;
                   esac
                 done
+
+                # A dropped value must not live only in this log: the merge script writes it to
+                # automation-health/state-merge-conflicts.json, which is committed here so the next
+                # report can name it and a person can see what was kept and what was dropped.
+                if [ -f automation-health/state-merge-conflicts.json ]; then
+                  git add automation-health/state-merge-conflicts.json || true
+                  echo "Dropped values recorded in automation-health/state-merge-conflicts.json"
+                fi
+
                 if [ "$resolved" = "1" ] && GIT_EDITOR=true git rebase --continue; then
                   echo "Rebase completed with the shared state files merged."
                 else
