@@ -236,10 +236,37 @@ jobs:
             if [ "$attempt" -lt 3 ]; then
               echo "Push failed. Synchronizing with origin/main..."
               git fetch origin main
-              git rebase origin/main || {
-                echo "Rebase failed."
-                exit 1
-              }
+              # Same fault as the daily lane (2026-12-30): every channel appends to the neuron
+              # ledger, so a countdown run and a daily run can land on it at once. The ledger is
+              # accumulate-only, so it is merged; any other conflict still fails the step loudly.
+              if ! git rebase origin/main; then
+                unresolved=$(git diff --name-only --diff-filter=U || true)
+                echo "Rebase stopped. Conflicted files:"
+                echo "$unresolved"
+                resolved=1
+                for file in $unresolved; do
+                  case "$file" in
+                    automation-health/video-neuron-usage.json|scene-yield-history.json)
+                      if node scripts/merge-shared-state.mjs "$file"; then
+                        git add "$file"
+                      else
+                        resolved=0
+                      fi
+                      ;;
+                    *)
+                      echo "Refusing to resolve $file automatically: only the shared state files are safe to merge."
+                      resolved=0
+                      ;;
+                  esac
+                done
+                if [ "$resolved" = "1" ] && GIT_EDITOR=true git rebase --continue; then
+                  echo "Rebase completed with the shared state files merged."
+                else
+                  echo "Rebase failed."
+                  git rebase --abort 2>/dev/null || true
+                  exit 1
+                fi
+              fi
             fi
           done
           echo "Git push failed after 3 attempts."
