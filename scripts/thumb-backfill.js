@@ -35,6 +35,10 @@ const LIMIT = Number(arg("limit", "0")) || 0;
 const BACKGROUND_DIR = arg("background-dir", null);
 const UPLOAD = flag("upload");
 const INCLUDE_LABELS = flag("include-labels");
+// 2026-12-30: a specific broken thumbnail has to be repairable by id. Without this the only scope
+// was limit=N, which takes whatever comes first in the manifest - so a repair aimed at one video
+// could thumbnail a different one. An id that matches nothing is an error, not an empty run.
+const ONLY = arg("only", null);
 const CHANNEL = arg("channel", "3");
 
 // A photo query per book/topic, rotated by index so consecutive videos never share a photo.
@@ -101,13 +105,20 @@ function queryFor(bookSlug, index) {
 async function main() {
   const raw = JSON.parse(await fs.readFile(MANIFEST, "utf8"));
   const videos = Array.isArray(raw.videos) ? raw.videos : [];
-  const target = LIMIT > 0 ? videos.slice(0, LIMIT) : videos;
+  const selected = ONLY
+    ? videos.filter((v) => v.video_id === ONLY || v.short_video_id === ONLY)
+    : videos;
+  if (ONLY && selected.length === 0) {
+    console.error(`No entry in ${MANIFEST} matches --only=${ONLY}`);
+    process.exit(1);
+  }
+  const target = LIMIT > 0 ? selected.slice(0, LIMIT) : selected;
   const font = await pickFont();
   const buildDir = path.resolve("build-thumbs");
   await fs.mkdir(buildDir, { recursive: true });
 
   const report = { channel: CHANNEL, manifest: MANIFEST, upload: UPLOAD, planned: [], skipped: [], uploaded: [], failed: [] };
-  console.log(`Backfill: ${target.length} of ${videos.length} videos from ${MANIFEST} (upload=${UPLOAD}, labels=${INCLUDE_LABELS})`);
+  console.log(`Backfill: ${target.length} of ${videos.length} videos from ${MANIFEST} (upload=${UPLOAD}, labels=${INCLUDE_LABELS}${ONLY ? `, only=${ONLY}` : ""})`);
 
   for (let i = 0; i < target.length; i++) {
     const v = target[i];
