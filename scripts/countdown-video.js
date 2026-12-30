@@ -1974,6 +1974,33 @@ async function main() {
     scenes = repair.scenes;
   }
 
+  // THE SCRIPT ITSELF GOES INTO THE RUN ARTIFACT (main, 2026-12-30). Run 52808274167 was refused on
+  // two dropped rank reveals and left no copy of the script it refused: the artifact carried build/qc/
+  // and captions-status.json, the log carried per-call lines and repair summaries, and the prose
+  // existed only in memory. Without it, one failure cannot be compared against the next. Written
+  // before the rank check on purpose, so the script survives the very failure it explains, and
+  // wrapped so a write problem can never become a new way for the run to fail.
+  try {
+    await fs.mkdir("build/qc", { recursive: true });
+    await fs.writeFile(
+      "build/qc/countdown-script.json",
+      JSON.stringify(
+        {
+          writtenAt: new Date().toISOString(),
+          runId: process.env.GITHUB_RUN_ID || null,
+          shows: shows.map((show, index) => ({ rank: shows.length - index, name: show.name })),
+          sceneCount: scenes.length,
+          scenes,
+        },
+        null,
+        2
+      ) + "\n"
+    );
+    console.log("Final script written to build/qc/countdown-script.json for the run artifact.");
+  } catch (err) {
+    console.warn(`Could not write the final script to the run artifact: ${err.message}`);
+  }
+
   // THE RANK CHECK RUNS ON THE FINAL SCRIPT, NOT ON A DRAFT (main, 2026-12-27). Every check upstream
   // scored an earlier version of the thing: the per-call check ran before the clamp repair, and the
   // clamp and the quality repair both rewrite scene one afterwards - the repair alone rewrote 15 of 29
