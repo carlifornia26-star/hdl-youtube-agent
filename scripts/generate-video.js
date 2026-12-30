@@ -12,6 +12,8 @@ import { runWorkersAi, generateScript, generateBonusScenes, topupScenesForRound,
   deriveSceneCount,
   estimateRunNeurons,
   flushSpendWrites,
+  shortTitleFrom,
+  capTitle,
 } from "./cf-ai.js";
 import { fetchStockClip, fetchUnsplashPhoto, unsplashAttributionLine } from "./assets.js";
 
@@ -1897,7 +1899,9 @@ async function main() {
       // bold-number treatment together, not just the long-form upload. Otherwise keeps the
       // original plain pattern exactly as before.
       const shortPlainTitle = `${capitalizeFirst(book.angle)} #Shorts`;
-      const shortTitle = titleIsGenerated ? `${enTitle.slice(0, 91)} #Shorts` : shortPlainTitle.slice(0, 100); // YouTube's 100-char title cap (91 + " #Shorts" keeps the tag from being cut off)
+      // One shaping path for both titles (main, 2026-12-30): the Short used a bare slice, so it kept a
+      // duplicated title, cut it mid-word and skipped the acronym fix the main video got.
+      const shortTitle = titleIsGenerated ? shortTitleFrom(enTitle) : capTitle(shortPlainTitle);
       // Same URL-safety fix as the main video's description above: only the plain sentence goes
       // to the translation model. The two URLs (YouTube link + book link) and the hashtags are
       // appended after, untranslated, so they can't come back corrupted in any language.
