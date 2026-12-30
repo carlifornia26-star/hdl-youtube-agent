@@ -172,10 +172,13 @@ jobs:
           VIDEO_ID: ${{ inputs.video_id }}
         run: |
           set -euo pipefail
-          if git diff --quiet; then echo "No change to commit."; exit 0; fi
           git config user.name "hdl-daily-video-bot"
           git config user.email "actions@users.noreply.github.com"
-          git add -A -- ':(exclude)build' ':(exclude)node_modules'
+          # `-- .` first: with only exclusion pathspecs, git add treats every path as wanted and dies
+          # on node_modules being gitignored. That is how this step failed the first time it ran.
+          git add -A -- . ':(exclude)build' ':(exclude)node_modules' 2>/dev/null || true
+          if git diff --cached --quiet; then echo "No change to commit."; exit 0; fi
+          git status --porcelain
           git commit -m "Recover channel $CH manifest entry for $VIDEO_ID from the channel (declared partial) [skip ci]"
           for attempt in 1 2 3; do
             echo "Git push attempt $attempt..."
