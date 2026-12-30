@@ -105,7 +105,12 @@ jobs:
           const s = master.snippet || {};
           const st = master.status || {};
           const secs = isoToSeconds(master.contentDetails?.duration);
-          const publishedAt = st.publishAt || s.publishedAt || null;
+          // publishAt absent means the video has no scheduled publish moment - it will not go public
+          // by itself. snippet.publishedAt is then the UPLOAD time, and recording it as publication
+          // time is worse than a null: it looks like an answer. 2026-12-30, channel 4: an entry
+          // carrying 03:44:50Z for a video that had never been scheduled.
+          const scheduledAt = st.publishAt || null;
+          const publishedAt = scheduledAt;
           const thumb = s.thumbnails?.maxres?.url || s.thumbnails?.high?.url || null;
 
           const unrecovered = [
@@ -144,6 +149,10 @@ jobs:
             published_runtime_seconds: secs,
             topup_enabled: null,
             published_at: publishedAt,
+            published_at_reason: scheduledAt
+              ? null
+              : `publishAt absent at recovery time: no scheduled publish moment. snippet.publishedAt (${s.publishedAt}) is the upload time and is deliberately not used.`,
+            privacy_status: st.privacyStatus ?? null,
             recovered: {
               from: "channel-api",
               reason: "state push lost on the run that published it; the artifact fallback did not carry the manifest",
