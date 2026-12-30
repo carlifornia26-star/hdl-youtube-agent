@@ -1,0 +1,125 @@
+name: Recover state from a run artifact
+
+# 2026-12-30: a run whose state push failed copies its state to build/qc/state-fallback/ and attaches
+# it to the run. That copy is the only record of a video that already published - the manifest on
+# main is one video short until it is applied. This workflow applies it from the artifact itself
+# rather than from a log line, because the entry carries more than twenty fields and a hand-written
+# one would be a plausible entry sitting where a missing one was.
+#
+# It refuses to invent anything: if the artifact does not contain the video id, it fails. If main
+# already has the entry, it exits clean and says so.
+
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_id:
+        description: Artifact id holding build/qc/state-fallback
+        required: true
+      channel:
+        description: Channel number the state belongs to
+        required: true
+      video_id:
+        description: Video id that must be present in the manifest afterwards
+        required: true
+      run_id:
+        description: The run the artifact came from, for the record
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: recover-state
+  cancel-in-progress: false
+
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download the artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARTIFACT_ID: ${{ inputs.artifact_id }}
+        run: |
+          set -euo pipefail
+          curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" \
+            -o /tmp/state.zip
+          ls -l /tmp/state.zip
+          mkdir -p /tmp/state
+          unzip -o -q /tmp/state.zip -d /tmp/state
+          echo "Files in the artifact that matter here:"
+          find /tmp/state -type f \( -name 'videos-manifest*.json' -o -name 'RECOVERY.txt' \) -print
+
+      - name: Merge the entry the run could not push
+        env:
+          CH: ${{ inputs.channel }}
+          VIDEO_ID: ${{ inputs.video_id }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+
+          MANIFEST="videos-manifest.json"
+          if [ "$CH" != "1" ]; then MANIFEST="videos-manifest-$CH.json"; fi
+
+          SRC="$(find /tmp/state -type f -name "$MANIFEST" | head -1)"
+          if [ -z "$SRC" ]; then
+            echo "::error title=Artifact has no $MANIFEST::The artifact does not contain $MANIFEST; nothing was applied."
+            exit 1
+          fi
+
+          if jq -e --arg v "$VIDEO_ID" '[.videos[] | select(.video_id == $v)] | length > 0' "$MANIFEST" >/dev/null; then
+            echo "Already present on main: $VIDEO_ID is in $MANIFEST. Nothing to apply."
+            exit 0
+          fi
+
+          ENTRY="$(jq -c --arg v "$VIDEO_ID" '[.videos[] | select(.video_id == $v)][0] // empty' "$SRC")"
+          if [ -z "$ENTRY" ]; then
+            echo "::error title=Video not in the artifact::The artifact's $MANIFEST has no entry for $VIDEO_ID; nothing was applied."
+            exit 1
+          fi
+
+          echo "Entry recovered from run $RUN_ID:"
+          printf '%s\n' "$ENTRY" | jq .
+          {
+            echo "### State recovered from run $RUN_ID"
+            echo ""
+            echo '```json'
+            printf '%s\n' "$ENTRY" | jq .
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          jq --argjson e "$ENTRY" '.videos += [$e]' "$MANIFEST" > /tmp/manifest.new
+          mv /tmp/manifest.new "$MANIFEST"
+          jq -r --arg v "$VIDEO_ID" '.videos[] | select(.video_id == $v) | "after merge: \(.video_id) \(.published_at) \(.title)"' "$MANIFEST"
+
+      - name: Commit and push
+        env:
+          CH: ${{ inputs.channel }}
+          VIDEO_ID: ${{ inputs.video_id }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- . ':(exclude)build'; then
+            echo "No change to commit."
+            exit 0
+          fi
+          git config user.name "hdl-daily-video-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A -- ':(exclude)build' ':(exclude)node_modules'
+          git commit -m "Recover channel $CH state for $VIDEO_ID from the run artifact [skip ci]"
+          for attempt in 1 2 3; do
+            echo "Git push attempt $attempt..."
+            if git push; then echo "Pushed."; exit 0; fi
+            git fetch origin main || true
+            git rebase --autostash origin/main || { git rebase --abort || true; break; }
+          done
+          echo "::error title=Recovery push failed::The entry was merged locally but did not reach main."
+          exit 1
