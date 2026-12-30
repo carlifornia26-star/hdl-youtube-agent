@@ -727,25 +727,69 @@ export function buildCountdownOutroPrompt(opts) {
 // cut off at the 2200-token cap with "Unterminated string in JSON at position 10306". The cap has
 // to fit the chunk's words, not the other way round.
 export const COUNTDOWN_SCRIPT_CALL_MAX_TOKENS = 3200;
+// ONE PREDICATE, FIVE PLACES (main, 2026-12-31). The reveal used to be tested here by a regex that
+// stood in for the gate - any "#N." prefix - while the gate asks for the exact "#N. <Title>". A proxy
+// drifts: a rewrite that kept "#2." and lost the title passed this and failed the gate. Every place
+// that asks about a rank now asks missingRankReveals, the same function the final gate asks: the
+// clamp's acceptance, the per-call check, the deterministic prepend, this restore, and the gate.
+//
 // THE REVEAL IS RESTORED, NOT JUST PROTECTED (main, 2026-12-30). Run 52808274167 got through all
 // twelve calls with the clamp holding, then lost #7 "Ransom Canyon" and #2 "Unaccustomed Earth" when
-// the quality repair rewrote 16 of 24 scenes. The pin inside mergeRepairedScenes did not save them.
-// A scene whose leading rank reveal the repair dropped goes back to its pre-repair line: a missing
-// rank is worse than an unimproved sentence, and the gate that follows refuses the whole run for it.
-const RANK_REVEAL_LINE = /^#\d+\.\s+[^.!?]+[.!?]/;
-
-export function restoreDroppedReveals(scenes, before) {
+// the quality repair rewrote 16 of 24 scenes. A scene whose leading rank reveal the repair dropped
+// goes back to its pre-repair line: a missing rank is worse than an unimproved sentence, and the
+// gate that follows refuses the whole run for it.
+export function restoreDroppedReveals(scenes, before, shows, rankStart = (shows || []).length) {
+  const list = shows || [];
+  const after = scenes || [];
+  // Scene-by-scene pairing only holds when the repair kept the scene count. Both the clamp and the
+  // repair promise that, so a mismatch means something else moved and no pairing is safe.
+  if (!list.length || !Array.isArray(before) || before.length !== after.length) {
+    return { scenes: after, restored: 0 };
+  }
   let restored = 0;
-  const out = (scenes || []).map((scene, i) => {
-    const originalLine = String(before?.[i]?.line ?? "").trim();
-    const currentLine = String(scene?.line ?? "").trim();
-    if (RANK_REVEAL_LINE.test(originalLine) && !RANK_REVEAL_LINE.test(currentLine)) {
+  const out = after.map((scene, i) => {
+    const originalLine = String(before[i]?.line ?? "").trim();
+    if (!originalLine) return scene;
+    for (let k = 0; k < list.length; k++) {
+      const rank = rankStart - k;
+      const statedBefore = missingRankReveals([{ line: originalLine }], [list[k]], rank).length === 0;
+      if (!statedBefore) continue;
+      const statedNow = missingRankReveals([scene], [list[k]], rank).length === 0;
+      if (statedNow) continue;
       restored++;
       return { ...scene, line: before[i].line };
     }
     return scene;
   });
   return { scenes: out, restored };
+}
+
+// THE RANK IS CHECKED ON EVERY ANSWER, NOT ONLY ON A CLAMPED ONE (main, 2026-12-31). Run 52861850359
+// lost #2 "Unaccustomed Earth" from an answer that was in band - 80 words over three scenes - and so
+// was never clamped, and the only reveal check on the call path, inside the overshoot repair, never
+// saw it. This runs once on whatever answer a call finally accepts, which is every path: in band, a
+// short entry kept, clamped in place, or the best available after two attempts.
+//
+// The repair is deterministic on purpose. The reveal is a known string, so there is nothing to ask
+// the model for and no call to spend, and an ask that comes back out of band is a call the clamp may
+// refuse, which is how runs die. A countdown that states its rank a little stiffly is still a
+// countdown; a run that dies before a single clip is fetched is not. The final gate stays the backstop.
+export function ensureRankReveals(scenes, shows, rankStart = (shows || []).length) {
+  const list = shows || [];
+  const out = (scenes || []).map((scene) => ({ ...scene }));
+  const prepended = [];
+  if (!out.length) return { scenes: out, prepended };
+  for (let k = 0; k < list.length; k++) {
+    const rank = rankStart - k;
+    const title = String(list[k]?.name ?? "").trim();
+    if (!title) continue;
+    if (missingRankReveals(out, [list[k]], rank).length === 0) continue;
+    const at = Math.min(k, out.length - 1);
+    const line = String(out[at]?.line ?? "").trim();
+    out[at] = { ...out[at], line: `#${rank}. ${title}. ${line}`.trim() };
+    prepended.push(`#${rank} ${title}`);
+  }
+  return { scenes: out, prepended };
 }
 
 export async function generateCountdownScript({ format, shows, genre, monthName, year, callModel = runWorkersAi, runtimeBudget = null, fit = null }) {
@@ -1065,6 +1109,20 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
               `${parseError.message}. Nothing parseable came back, so there is no entry to keep; failing rather than publishing a countdown with an entry missing.`
           );
         }
+      }
+    }
+    // The answer this call finally accepted is checked here, once, whichever path it took to get
+    // here. A missing rank is repaired now, by name, rather than discovered by the final gate after
+    // every call has been spent.
+    {
+      const ensured = ensureRankReveals(parsed, chunk.shows, chunk.rankStart);
+      if (ensured.prepended.length) {
+        const detail =
+          `Countdown script call ${index + 1}/${chunks.length} accepted: ${ensured.prepended.length} rank reveal(s) ` +
+          `absent from the answer - stated in the script now: ${ensured.prepended.join(", ")}.`;
+        console.log(detail);
+        await appendStepSummary(`- ${detail}`);
+        parsed = ensured.scenes;
       }
     }
     if (includeIntro) introScenes.push(...parsed);
@@ -1960,7 +2018,7 @@ async function main() {
   }
 
   {
-    const kept = restoreDroppedReveals(scenes, scenesBeforeQualityRepair);
+        const kept = restoreDroppedReveals(scenes, scenesBeforeQualityRepair, shows, shows.length);
     if (kept.restored) {
       console.warn(
         `Quality repair dropped ${kept.restored} leading rank reveal(s) - those scenes restored to their pre-repair line.`
