@@ -32,6 +32,11 @@ on:
         description: "Folder of generated backgrounds from the image lane (one file per book slug). Empty = stock photos only."
         required: false
         default: ""
+      channel:
+        description: "Which channel owns the manifest (1-4). Selects that channel's credentials."
+        type: choice
+        options: ["1", "2", "3", "4"]
+        default: "3"
       only_video_id:
         description: "Repair exactly this video id and nothing else. Empty = walk the manifest. An id that matches nothing fails the run rather than doing nothing."
         required: false
@@ -72,6 +77,28 @@ jobs:
           set -euo pipefail
           npm ci
 
+      - name: Resolve credential names for the channel
+        id: creds
+        run: |
+          set -euo pipefail
+          CH="${{ inputs.channel }}"
+          case "$CH" in
+            1)
+              echo "id_key=YT_CLIENT_ID" >> "$GITHUB_OUTPUT"
+              echo "secret_key=YT_CLIENT_SECRET" >> "$GITHUB_OUTPUT"
+              echo "token_key=YT_REFRESH_TOKEN" >> "$GITHUB_OUTPUT"
+              ;;
+            2|3|4)
+              echo "id_key=YOUTUBE_CLIENT_ID_$CH" >> "$GITHUB_OUTPUT"
+              echo "secret_key=YOUTUBE_CLIENT_SECRET_$CH" >> "$GITHUB_OUTPUT"
+              echo "token_key=YOUTUBE_REFRESH_TOKEN_$CH" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "Unknown channel: $CH"
+              exit 1
+              ;;
+          esac
+
       - name: Rebuild thumbnails
         run: |
           set -euo pipefail
@@ -81,13 +108,13 @@ jobs:
           if [ -n "${{ inputs.background_dir }}" ]; then EXTRA="$EXTRA --background-dir=${{ inputs.background_dir }}"; fi
           if [ -n "${{ inputs.only_video_id }}" ]; then EXTRA="$EXTRA --only=${{ inputs.only_video_id }}"; fi
           echo "Manifest: ${{ inputs.manifest }} limit=${{ inputs.limit }} extra=$EXTRA"
-          node scripts/thumb-backfill.js --manifest="${{ inputs.manifest }}" --limit="${{ inputs.limit }}" --channel="3" $EXTRA
+          node scripts/thumb-backfill.js --manifest="${{ inputs.manifest }}" --limit="${{ inputs.limit }}" --channel="${{ inputs.channel }}" $EXTRA
         env:
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
-          YT_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID_3 }}
-          YT_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET_3 }}
-          YT_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN_3 }}
+          YT_CLIENT_ID: ${{ secrets[steps.creds.outputs.id_key] }}
+          YT_CLIENT_SECRET: ${{ secrets[steps.creds.outputs.secret_key] }}
+          YT_REFRESH_TOKEN: ${{ secrets[steps.creds.outputs.token_key] }}
 
       - name: Upload report
         if: always()
