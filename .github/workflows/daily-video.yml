@@ -296,59 +296,6 @@ jobs:
           echo "publish_minute_utc=0" >> "$GITHUB_OUTPUT"
           echo "Scheduled publish target: 16:00 UTC (all channels)"
 
-      # Slot guard (main, 2026-12-30): one publish moment, one video, per channel. Two teaser runs
-      # can reach the same channel on the same UTC day - the slot trigger dispatches a run of its
-      # own while a late cron serves the same slot - and two videos on one channel at the same
-      # 16:00Z moment is worse than a wasted render. The state is read from origin/main as it is
-      # NOW, not from this run's checkout: run 519 started from a base that predated run 518's state
-      # push, so a check against the checkout would have been blind to the video that already
-      # existed. The log names the run that served the slot - "already served" without a name
-      # sends the next person hunting.
-      - name: Refuse a slot that is already served
-        id: slot_guard
-        if: steps.resolve.outputs.proceed == 'true'
-        env:
-          CH: ${{ steps.resolve.outputs.channel }}
-        run: |
-          set -euo pipefail
-
-          # It runs after Resolve channel on purpose: before it, CH is empty, the manifest name is
-          # wrong, the read falls back to an empty list and the guard passes everything. A guard that
-          # cannot fire is worse than none - it was placed here to be safe and was silently inert.
-          if [ -z "$CH" ]; then
-            echo "::error title=Slot guard has no channel::Resolve channel produced no channel, so the slot guard cannot decide. Refusing to render rather than guessing."
-            exit 1
-          fi
-
-          MANIFEST="videos-manifest.json"
-          if [ "$CH" != "1" ]; then
-            MANIFEST="videos-manifest-$CH.json"
-          fi
-
-          git fetch --depth=1 origin main >/dev/null 2>&1 || true
-          git show "origin/main:$MANIFEST" > /tmp/slot-manifest.json 2>/dev/null \
-            || printf '{"videos":[]}' > /tmp/slot-manifest.json
-          git show "origin/main:automation-health/daily-channel-$CH.json" > /tmp/slot-health.json 2>/dev/null \
-            || printf '{}' > /tmp/slot-health.json
-
-          node --input-type=module -e '
-            import fs from "node:fs";
-            import { slotPublishAt, slotAlreadyServed } from "./scripts/slot-guard.js";
-            const read = (p, fallback) => {
-              try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return fallback; }
-            };
-            const manifest = read("/tmp/slot-manifest.json", {});
-            const health = read("/tmp/slot-health.json", {});
-            const publishAt = slotPublishAt(new Date());
-            const channel = process.env.CH;
-            const r = slotAlreadyServed({ videos: manifest.videos || [], publishAt, health });
-            console.error(`Slot ${publishAt} channel ${channel}: ${r.reason}`);
-            if (r.served) {
-              console.error(`::notice title=Slot already served::Slot ${publishAt} on channel ${channel} was already served - ${r.reason}. This run stops before any render; nothing is uploaded.`);
-            }
-            console.log(`skip=${r.served ? "true" : "false"}`);
-          ' >> "$GITHUB_OUTPUT"
-
       - name: Install ffmpeg
         if: steps.resolve.outputs.proceed == 'true'
         run: |
@@ -370,6 +317,80 @@ jobs:
       # Caption tracks translate locally via Argos (scripts/translate-captions.py) instead of
       # Workers AI m2m100 - zero neurons, so all 15 languages fit the free daily allowance on
       # every channel including channel 2. Models are cached across runs (~1.5GB for 15 pairs).
+      # Slot guard (main, 2026-12-30): one publish moment, one video, per channel. Two things can
+      # serve a slot - the cron and the slot trigger - and a run whose state push failed leaves no
+      # trace in the repo while the video is on the channel. So this asks BOTH: the manifest on
+      # origin/main as it is now, and the channel itself through the API. The channel is what
+      # publishes, so when they disagree the channel decides. It runs after Install dependencies
+      # because it needs googleapis, and before any render because that is the point.
+      - name: Refuse a slot that is already served
+        id: slot_guard
+        if: steps.resolve.outputs.proceed == 'true'
+        env:
+          CH: ${{ steps.resolve.outputs.channel }}
+          YT_CLIENT_ID: ${{ secrets[steps.resolve.outputs.id_key] }}
+          YT_CLIENT_SECRET: ${{ secrets[steps.resolve.outputs.secret_key] }}
+          YT_REFRESH_TOKEN: ${{ secrets[steps.resolve.outputs.token_key] }}
+        run: |
+          set -euo pipefail
+
+          # Without a channel the manifest name is wrong and the read silently yields an empty list.
+          # A guard that cannot determine its input must stop, not guess.
+          if [ -z "$CH" ]; then
+            echo "::error title=Slot guard has no channel::Resolve channel produced no channel, so the slot guard cannot decide. Refusing to render rather than guessing."
+            exit 1
+          fi
+
+          MANIFEST="videos-manifest.json"
+          if [ "$CH" != "1" ]; then
+            MANIFEST="videos-manifest-$CH.json"
+          fi
+
+          git fetch --depth=1 origin main >/dev/null 2>&1 || true
+          git show "origin/main:$MANIFEST" > /tmp/slot-manifest.json 2>/dev/null \
+            || printf '{"videos":[]}' > /tmp/slot-manifest.json
+          git show "origin/main:automation-health/daily-channel-$CH.json" > /tmp/slot-health.json 2>/dev/null \
+            || printf '{}' > /tmp/slot-health.json
+
+          node --input-type=module -e '
+            import fs from "node:fs";
+            import { google } from "googleapis";
+            import { slotPublishAt, slotAlreadyServed, slotOnChannel } from "./scripts/slot-guard.js";
+            const read = (p, fallback) => { try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return fallback; } };
+            const publishAt = slotPublishAt(new Date());
+            const channel = process.env.CH;
+            const m = slotAlreadyServed({ videos: read("/tmp/slot-manifest.json", {}).videos || [], publishAt, health: read("/tmp/slot-health.json", {}) });
+            console.error(`manifest: ${m.reason}`);
+
+            let c;
+            try {
+              const auth = new google.auth.OAuth2(process.env.YT_CLIENT_ID, process.env.YT_CLIENT_SECRET);
+              auth.setCredentials({ refresh_token: process.env.YT_REFRESH_TOKEN });
+              const yt = google.youtube({ version: "v3", auth });
+              const ch = await yt.channels.list({ part: "contentDetails", mine: true });
+              const uploads = ch.data.items?.[0]?.contentDetails?.relatedPlaylists?.uploads;
+              if (!uploads) throw new Error("no uploads playlist on this channel");
+              const items = await yt.playlistItems.list({ part: "contentDetails", playlistId: uploads, maxResults: 25 });
+              const ids = (items.data.items || []).map((i) => i.contentDetails.videoId);
+              const vids = await yt.videos.list({ part: "status", id: ids.join(",") });
+              c = slotOnChannel({ videos: vids.data.items || [], publishAt });
+              console.error(`channel: ${c.reason}`);
+            } catch (e) {
+              console.error(`::error title=Slot guard could not read the channel::${e.message}. Refusing to render on an unknown state.`);
+              process.exit(1);
+            }
+
+            if (m.served !== c.served) {
+              console.error(`::warning title=Slot sources disagree::manifest says served=${m.served}, channel says served=${c.served}. The channel is what publishes, so it decides.`);
+            }
+            const served = c.served || m.served;
+            const by = c.served ? `channel video ${c.videoId}` : `${m.reason}`;
+            if (served) {
+              console.error(`::notice title=Slot already served::Slot ${publishAt} on channel ${channel} was already served - ${by}. This run stops before any render; nothing is uploaded.`);
+            }
+            console.log(`skip=${served ? "true" : "false"}`);
+          ' >> "$GITHUB_OUTPUT"
+
       - name: Cache Argos translation models
         if: steps.resolve.outputs.proceed == 'true'
         uses: actions/cache@v4
