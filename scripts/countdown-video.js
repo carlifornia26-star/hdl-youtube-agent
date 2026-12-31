@@ -2018,7 +2018,7 @@ async function main() {
   }
 
   {
-        const kept = restoreDroppedReveals(scenes, scenesBeforeQualityRepair, shows, shows.length);
+    const kept = restoreDroppedReveals(scenes, scenesBeforeQualityRepair, shows, shows.length);
     if (kept.restored) {
       console.warn(
         `Quality repair dropped ${kept.restored} leading rank reveal(s) - those scenes restored to their pre-repair line.`
