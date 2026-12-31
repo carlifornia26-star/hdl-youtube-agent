@@ -28,3 +28,16 @@ Set by main on 2026-12-30, after six days of one-more-fix.
 
 - See docs/channel-ids.md. Channel 4 is UCZv9QcBMtyi4n2PkuxTCiPg with a capital Z; a lowercase z
   produces a bare YouTube shell and a 404 feed, which reads as a broken channel rather than a typo.
+
+## "Private" means two different things, and only one field tells them apart
+
+- HELD: privacyStatus private, no publishAt. Nothing will publish it, ever, until someone sets one.
+- SCHEDULED: privacyStatus private WITH status.publishAt set. It goes public by itself at that time.
+- The two are identical on the watch page ("This video is private"), identical in a run log, and
+  identical in the manifest. Only status.publishAt distinguishes them.
+- Read it with the state report (.github/workflows/channel-state-report.yml), which calls
+  videos.list part=status with the channel's own OAuth and prints publishAt and privacyStatus per
+  video. A log line and a page check cannot settle this - on 2026-12-31 two lanes disagreed for an
+  hour, each quoting a true log line from a different time.
+- Worked example, 2026-12-31: ktPaHkUBEtA read private with publishAt 2026-12-31T16:00:00Z. Held
+  would have looked the same except that publishAt would have been absent.
