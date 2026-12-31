@@ -1,7 +1,7 @@
 {
-  "videoId": "OWOGk8o5yxM",
+  "videoId": "ktPaHkUBEtA",
   "engine": "argos-local",
-  "generatedAt": "2026-12-31T03:14:48.389Z",
+  "generatedAt": "2026-12-31T04:57:40.738Z",
   "expectedLanguages": [
     "es",
     "fr",
@@ -19,7 +19,7 @@
     "tr",
     "vi"
   ],
-  "allLanguagesPresent": true,
+  "allLanguagesPresent": false,
   "englishCaptionOk": true,
   "shortVideoId": null,
   "shortCaptionStatus": {},
@@ -32,13 +32,13 @@
     "hi": "ok",
     "ar": "ok",
     "id": "ok",
-    "sw": "ok",
-    "ja": "ok",
-    "ru": "ok",
-    "ko": "ok",
-    "zh": "ok",
-    "it": "ok",
-    "tr": "ok",
-    "vi": "ok"
+    "sw": "failed: The request cannot be completed because you have exceeded your <a href=\"/youtube/data/getting-started#quota\">quota</a>.",
+    "ja": "failed: YouTube quota already exhausted this run; skipping caption.",
+    "ru": "failed: YouTube quota already exhausted this run; skipping caption.",
+    "ko": "failed: YouTube quota already exhausted this run; skipping caption.",
+    "zh": "failed: YouTube quota already exhausted this run; skipping caption.",
+    "it": "failed: YouTube quota already exhausted this run; skipping caption.",
+    "tr": "failed: YouTube quota already exhausted this run; skipping caption.",
+    "vi": "failed: YouTube quota already exhausted this run; skipping caption."
   }
 }

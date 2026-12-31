@@ -1,6 +1,6 @@
 {
   "date": "2026-12-31",
-  "neurons": 4991.3,
+  "neurons": 6554.3,
   "runs": [],
   "calls": [
     {
@@ -817,6 +817,281 @@
       "model": "@cf/meta/m2m100-1.2b",
       "neurons": 1.2825,
       "at": "2026-12-31T04:02:29.234Z"
+    },
+    {
+      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "neurons": 32.4215,
+      "at": "2026-12-31T04:20:58.322Z"
+    },
+    {
+      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "neurons": 51.6647,
+      "at": "2026-12-31T04:21:02.384Z"
+    },
+    {
+      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "neurons": 36.9101,
+      "at": "2026-12-31T04:21:05.568Z"
+    },
+    {
+      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "neurons": 36.3309,
+      "at": "2026-12-31T04:21:09.530Z"
+    },
+    {
+      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "neurons": 52.3239,
+      "at": "2026-12-31T04:21:16.623Z"
+    },
+    {
+      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "neurons": 31.5489,
+      "at": "2026-12-31T04:21:19.244Z"
+    },
+    {
+      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "neurons": 65.3333,
+      "at": "2026-12-31T04:21:26.516Z"
+    },
+    {
+      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "neurons": 32.8311,
+      "at": "2026-12-31T04:21:29.422Z"
+    },
+    {
+      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "neurons": 76.2232,
+      "at": "2026-12-31T04:21:36.659Z"
+    },
+    {
+      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "neurons": 34.0151,
+      "at": "2026-12-31T04:21:39.765Z"
+    },
+    {
+      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "neurons": 133.4171,
+      "at": "2026-12-31T04:21:56.072Z"
+    },
+    {
+      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "neurons": 34.6028,
+      "at": "2026-12-31T04:21:58.716Z"
+    },
+    {
+      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "neurons": 47.7286,
+      "at": "2026-12-31T04:22:03.478Z"
+    },
+    {
+      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "neurons": 35.0658,
+      "at": "2026-12-31T04:22:06.502Z"
+    },
+    {
+      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "neurons": 52.724,
+      "at": "2026-12-31T04:22:10.786Z"
+    },
+    {
+      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "neurons": 33.3207,
+      "at": "2026-12-31T04:22:13.132Z"
+    },
+    {
+      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "neurons": 53.3298,
+      "at": "2026-12-31T04:22:17.459Z"
+    },
+    {
+      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "neurons": 36.4013,
+      "at": "2026-12-31T04:22:20.134Z"
+    },
+    {
+      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "neurons": 69.8028,
+      "at": "2026-12-31T04:22:27.214Z"
+    },
+    {
+      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "neurons": 19.5346,
+      "at": "2026-12-31T04:22:28.413Z"
+    },
+    {
+      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "neurons": 17.7906,
+      "at": "2026-12-31T04:22:29.619Z"
+    },
+    {
+      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "neurons": 131.0996,
+      "at": "2026-12-31T04:22:38.664Z"
+    },
+    {
+      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "neurons": 92.0103,
+      "at": "2026-12-31T04:22:47.940Z"
+    },
+    {
+      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "neurons": 102.7935,
+      "at": "2026-12-31T04:22:58.310Z"
+    },
+    {
+      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "neurons": 126.7514,
+      "at": "2026-12-31T04:23:12.914Z"
+    },
+    {
+      "model": "@cf/meta/m2m100-1.2b",
+      "neurons": 0.6156,
+      "at": "2026-12-31T04:42:35.115Z"
+    },
+    {
+      "model": "@cf/meta/m2m100-1.2b",
+      "neurons": 7.8633,
+      "at": "2026-12-31T04:42:39.353Z"
+    },
+    {
+      "model": "@cf/meta/m2m100-1.2b",
+      "neurons": 0.5807,
+      "at": "2026-12-31T04:42:43.873Z"
+    },
+    {
+      "model": "@cf/meta/m2m100-1.2b",
+      "neurons": 7.8633,
+      "at": "2026-12-31T04:42:48.505Z"
+    },
+    {
+      "model": "@cf/meta/m2m100-1.2b",
+      "neurons": 0.5458,
+      "at": "2026-12-31T04:42:49.043Z"
+    },
+    {
+      "model": "@cf/meta/m2m100-1.2b",
+      "neurons": 7.8633,
+      "at": "2026-12-31T04:42:53.898Z"
+    },
+    {
+      "model": "@cf/meta/m2m100-1.2b",
+      "neurons": 0.5807,
+      "at": "2026-12-31T04:42:54.851Z"
+    },
+    {
+      "model": "@cf/meta/m2m100-1.2b",
+      "neurons": 7.8633,
+      "at": "2026-12-31T04:43:03.766Z"
+    },
+    {
+      "model": "@cf/meta/m2m100-1.2b",
+      "neurons": 0.6853,
+      "at": "2026-12-31T04:43:04.789Z"
+    },
+    {
+      "model": "@cf/meta/m2m100-1.2b",
+      "neurons": 7.8633,
+      "at": "2026-12-31T04:43:09.383Z"
+    },
+    {
+      "model": "@cf/meta/m2m100-1.2b",
+      "neurons": 0.5458,
+      "at": "2026-12-31T04:43:09.977Z"
+    },
+    {
+      "model": "@cf/meta/m2m100-1.2b",
+      "neurons": 7.8633,
+      "at": "2026-12-31T04:43:14.348Z"
+    },
+    {
+      "model": "@cf/meta/m2m100-1.2b",
+      "neurons": 0.5458,
+      "at": "2026-12-31T04:43:14.881Z"
+    },
+    {
+      "model": "@cf/meta/m2m100-1.2b",
+      "neurons": 7.8633,
+      "at": "2026-12-31T04:43:20.260Z"
+    },
+    {
+      "model": "@cf/meta/m2m100-1.2b",
+      "neurons": 0.8945,
+      "at": "2026-12-31T04:43:20.997Z"
+    },
+    {
+      "model": "@cf/meta/m2m100-1.2b",
+      "neurons": 7.8633,
+      "at": "2026-12-31T04:43:26.563Z"
+    },
+    {
+      "model": "@cf/meta/m2m100-1.2b",
+      "neurons": 0.5807,
+      "at": "2026-12-31T04:43:27.320Z"
+    },
+    {
+      "model": "@cf/meta/m2m100-1.2b",
+      "neurons": 7.8633,
+      "at": "2026-12-31T04:43:33.491Z"
+    },
+    {
+      "model": "@cf/meta/m2m100-1.2b",
+      "neurons": 0.6504,
+      "at": "2026-12-31T04:43:34.218Z"
+    },
+    {
+      "model": "@cf/meta/m2m100-1.2b",
+      "neurons": 7.7936,
+      "at": "2026-12-31T04:43:38.592Z"
+    },
+    {
+      "model": "@cf/meta/m2m100-1.2b",
+      "neurons": 0.6156,
+      "at": "2026-12-31T04:43:39.293Z"
+    },
+    {
+      "model": "@cf/meta/m2m100-1.2b",
+      "neurons": 7.8633,
+      "at": "2026-12-31T04:43:43.719Z"
+    },
+    {
+      "model": "@cf/meta/m2m100-1.2b",
+      "neurons": 0.5458,
+      "at": "2026-12-31T04:43:44.345Z"
+    },
+    {
+      "model": "@cf/meta/m2m100-1.2b",
+      "neurons": 7.8633,
+      "at": "2026-12-31T04:43:49.575Z"
+    },
+    {
+      "model": "@cf/meta/m2m100-1.2b",
+      "neurons": 0.4761,
+      "at": "2026-12-31T04:43:50.273Z"
+    },
+    {
+      "model": "@cf/meta/m2m100-1.2b",
+      "neurons": 7.8633,
+      "at": "2026-12-31T04:43:54.591Z"
+    },
+    {
+      "model": "@cf/meta/m2m100-1.2b",
+      "neurons": 0.4761,
+      "at": "2026-12-31T04:43:55.414Z"
+    },
+    {
+      "model": "@cf/meta/m2m100-1.2b",
+      "neurons": 7.8633,
+      "at": "2026-12-31T04:44:00.463Z"
+    },
+    {
+      "model": "@cf/meta/m2m100-1.2b",
+      "neurons": 0.5807,
+      "at": "2026-12-31T04:44:01.247Z"
+    },
+    {
+      "model": "@cf/meta/m2m100-1.2b",
+      "neurons": 7.8633,
+      "at": "2026-12-31T04:44:06.915Z"
     }
   ]
 }
