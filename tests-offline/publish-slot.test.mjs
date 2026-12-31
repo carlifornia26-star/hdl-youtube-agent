@@ -25,25 +25,35 @@ test("exactly at 16:00: publishes at that slot, does not jump a day", () => {
   assert.equal(computeScheduledPublishAt(at("2026-12-12T16:00:00Z")), "2026-12-12T16:00:00.000Z");
 });
 
-test("after 16:00: goes to the next slot and never out the door", () => {
+// THE RULE CHANGED ON 2026-12-31, DELIBERATELY. From 2026-12-11 the rule was "never out the door":
+// a late countdown staged to the next fixed slot rather than publishing off-slot. Main replaced it
+// on 2026-12-31 - "a countdown entry a few hours late is worth more than a countdown entry a day
+// late" - because with a 16:00Z target and an 18:00Z slot every countdown was publishing a day after
+// it was built. The anti-double-up rule below still wins over it.
+test("after 16:00: publishes soon rather than a day late", () => {
   const { value, logs } = quietly(() => computeScheduledPublishAt(at("2026-12-11T20:05:00Z")));
-  assert.equal(value, "2026-12-12T16:00:00.000Z");
+  const valueMs = Date.parse(value);
+  assert.ok(valueMs > at("2026-12-11T20:05:00Z"), "publishAt is in the future");
+  assert.ok(valueMs <= at("2026-12-11T20:20:00Z"), "within a quarter of an hour");
   assert.match(logs, /PUBLISH SLOT MISSED/);
-  assert.match(logs, /Staging for the next fixed slot 2026-12-12T16:00:00.000Z instead of publishing now/);
+  assert.match(logs, /Publishing at .* rather than staging a countdown a day late/);
   assert.match(logs, /::warning title=Publish slot missed::/);
-  // 18:00 UTC render slot, finished 22:47 - the case that would have gone public off-slot.
-  assert.equal(computeScheduledPublishAt(at("2026-12-11T22:47:00Z")), "2026-12-12T16:00:00.000Z");
+  // 18:00 UTC render slot, finished 22:47 - still published that evening, not the next day.
+  const late = computeScheduledPublishAt(at("2026-12-11T22:47:00Z"));
+  assert.ok(Date.parse(late) < at("2026-12-12T00:00:00Z"), `finished 22:47 published at ${late}, not the next day`);
 });
 
-test("a next slot that already holds a video is not doubled", () => {
-  const claimed = ["2026-12-12T16:00:00.000Z"];
-  const { value, logs } = quietly(() => computeScheduledPublishAt(at("2026-12-11T20:05:00Z"), claimed));
-  assert.equal(value, "2026-12-13T16:00:00.000Z");
-  assert.match(logs, /PUBLISH SLOT ALREADY CLAIMED/);
+test("a day that already holds a video is not doubled", () => {
+  // The anti-double-up rule survives the 2026-12-31 change: publishing soon is fine, publishing a
+  // second video on a day that already has one is not.
+  const claimedToday = ["2026-12-11T18:00:00.000Z"];
+  const { value, logs } = quietly(() => computeScheduledPublishAt(at("2026-12-11T20:05:00Z"), claimedToday));
+  assert.equal(value, "2026-12-12T16:00:00.000Z");
+  assert.match(logs, /already holds another video/);
   // and it keeps walking forward if the following slot is taken too
   assert.equal(
-    computeScheduledPublishAt(at("2026-12-11T20:05:00Z"), [...claimed, "2026-12-13T16:00:00.000Z"]),
-    "2026-12-14T16:00:00.000Z"
+    computeScheduledPublishAt(at("2026-12-11T20:05:00Z"), [...claimedToday, "2026-12-12T16:00:00.000Z"]),
+    "2026-12-13T16:00:00.000Z"
   );
 });
 
@@ -52,7 +62,8 @@ test("never returns null, so no pipeline can fall back to an immediate public up
     const v = quietly(() => computeScheduledPublishAt(at(iso))).value;
     assert.equal(typeof v, "string");
     assert.ok(Date.parse(v) >= at(iso), `${iso} -> ${v} is in the future`);
-    assert.equal(new Date(v).getUTCHours(), 16);
+    // A run that beats the clock lands on the 16:00 slot; a late one publishes soon after itself.
+    if (at(iso) <= at("2026-12-11T16:00:00Z")) assert.equal(new Date(v).getUTCHours(), 16);
   }
 });
 
