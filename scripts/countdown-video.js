@@ -62,7 +62,7 @@ import {
   extendMasterToSeconds,
   assertVideoQuality,
   getLastOutputQuality,
-} from "./render.js";
+  CAPTION_STYLE_POOL,} from "./render.js";
 import { fetchBackgroundMusic, attributionLine } from "./music.js";
 import { loadUsedMusicTitles, saveUsedMusicTitles } from "./music-history.js";
 import { loadUsedClipIds, saveUsedClipIds } from "./scene-history.js";
@@ -308,6 +308,27 @@ export const END_CARD_HOLD_FLOOR_SECONDS = 3;
 // whole on the last frame whichever style the day picks.
 export const END_CARD_MAX_WORDS = 2;
 export const END_CARD_TEXT = "Subscribe now";
+
+// THE CARD MUST FIT IN ONE CHUNK, NOT JUST BE SHORT (main, 2026-12-31). A five-word card at three
+// words a chunk shipped as "SUBSCRIBE FOR THE NEXT" and then "COUNTDOWN", so the sentence was never
+// on screen at once and the last word arrived with one second left. Capping the text at two words
+// fixes that card; this assertion fixes the class of card, because the pool's smallest chunk is the
+// only number that decides it and it can change with a style. If a style ever draws two words a
+// chunk and the card is three, the run refuses before it renders rather than shipping a split card.
+export const END_CARD_MIN_CHUNK_WORDS = Math.min(...CAPTION_STYLE_POOL.map((style) => style.wordsPerChunk));
+
+export function assertEndCardFitsOneChunk(text = END_CARD_TEXT, minChunkWords = END_CARD_MIN_CHUNK_WORDS) {
+  const words = String(text || "").trim().split(/\s+/).filter(Boolean).length;
+  if (words === 0) throw new Error("The end card has no text; a silent card is not an ending.");
+  if (words > minChunkWords) {
+    throw new Error(
+      `The end card "${text}" is ${words} words, but the caption renderer draws at most ` +
+        `${minChunkWords} a chunk in some styles, so the card would split and its last word would ` +
+        `arrive after the hold. Keep it to ${minChunkWords} words or fewer.`
+    );
+  }
+  return words;
+}
 
 export function countdownBudgetModel({
   budgetSeconds = MASTER_BUDGET_SECONDS,
@@ -792,8 +813,9 @@ export function restoreDroppedReveals(scenes, before, shows, rankStart = (shows 
 export function ensureRankReveals(scenes, shows, rankStart = (shows || []).length) {
   const list = shows || [];
   const out = (scenes || []).map((scene) => ({ ...scene }));
-  const prepended = [];
-  if (!out.length) return { scenes: out, prepended };
+  const restated = [];
+  const capitalize = (value) => (value ? value.charAt(0).toUpperCase() + value.slice(1) : value);
+  if (!out.length) return { scenes: out, restated };
   for (let k = 0; k < list.length; k++) {
     const rank = rankStart - k;
     const title = String(list[k]?.name ?? "").trim();
@@ -801,10 +823,28 @@ export function ensureRankReveals(scenes, shows, rankStart = (shows || []).lengt
     if (missingRankReveals(out, [list[k]], rank).length === 0) continue;
     const at = Math.min(k, out.length - 1);
     const line = String(out[at]?.line ?? "").trim();
-    out[at] = { ...out[at], line: `#${rank}. ${title}. ${line}`.trim() };
-    prepended.push(`#${rank} ${title}`);
+    const titleAt = line.toLowerCase().indexOf(title.toLowerCase());
+    // THE REVEAL IS WRITTEN IN, NOT BOLTED ON (main, 2026-12-31). Run 52900108275 produced
+    // "Number 10, Off Campus. Diving into number 10, Off Campus, you notice ..." - the writer named
+    // the show in its own words, this check did not recognise the form, and prepending stated it a
+    // second time. The #5 entry was worse: the opener repair rewrote a sentence around a reveal that
+    // had been inserted afterwards, leaving "With the network and premiere date at Number five,
+    // Lynley, you find yourself drawn into ...". So when the opening already names the show, the
+    // opening is REPAIRED to the strict form rather than preceded by a second statement; a prepend
+    // is kept for the one case that needs it, an answer that never names the show at all.
+    let next;
+    if (titleAt === 0) {
+      next = `#${rank}. ${line}`;
+    } else if (titleAt > 0) {
+      const rest = line.slice(titleAt + title.length).replace(/^[\s.,:;\-\u2013\u2014]+/, "");
+      next = `#${rank}. ${title}. ${capitalize(rest)}`.trim();
+    } else {
+      next = `#${rank}. ${title}. ${line}`.trim();
+    }
+    out[at] = { ...out[at], line: next };
+    restated.push(`#${rank} ${title}`);
   }
-  return { scenes: out, prepended };
+  return { scenes: out, restated };
 }
 
 export async function generateCountdownScript({ format, shows, genre, monthName, year, callModel = runWorkersAi, runtimeBudget = null, fit = null }) {
@@ -1131,10 +1171,10 @@ export async function generateCountdownScript({ format, shows, genre, monthName,
     // every call has been spent.
     {
       const ensured = ensureRankReveals(parsed, chunk.shows, chunk.rankStart);
-      if (ensured.prepended.length) {
+      if (ensured.restated.length) {
         const detail =
-          `Countdown script call ${index + 1}/${chunks.length} accepted: ${ensured.prepended.length} rank reveal(s) ` +
-          `absent from the answer - stated in the script now: ${ensured.prepended.join(", ")}.`;
+          `Countdown script call ${index + 1}/${chunks.length} accepted: ${ensured.restated.length} rank reveal(s) ` +
+          `not in the strict form - the opening now states it: ${ensured.restated.join(", ")}.`;
         console.log(detail);
         await appendStepSummary(`- ${detail}`);
         parsed = ensured.scenes;
@@ -1726,10 +1766,7 @@ export function repeatedSpokenSentences(scenes, { minWords = 12 } = {}) {
 // rather than doubling up at the same moment. A miss is still logged loudly, with the event name and
 // run start, because a late run is a scheduling fault worth seeing - it just no longer decides the
 // publish time.
-// publishVideo refuses a publishAt inside a ten-minute lead, so "publish now" means just past it.
-const PUBLISH_NOW_LEAD_MS = 11 * 60 * 1000;
-
-export function computeScheduledPublishAt(nowMs = Date.now(), claimedSlots = []) {
+export function computeScheduledPublishAt(export function computeScheduledPublishAt(nowMs = Date.now(), claimedSlots = []) {
   const hour = Number(process.env.PUBLISH_HOUR_UTC);
   const minute = Number(process.env.PUBLISH_MINUTE_UTC);
   if (!Number.isInteger(hour) || hour < 0 || hour > 23 ||
@@ -1741,30 +1778,20 @@ export function computeScheduledPublishAt(nowMs = Date.now(), claimedSlots = [])
   // Exactly at the slot is on time: that video publishes now. Only a target strictly in the past is
   // a miss.
   //
-  // A MISSED COUNTDOWN SLOT PUBLISHES AS SOON AS IT CAN (main, 2026-12-31). It used to stage a late
-  // run to the next day's slot, which for this lane meant every run published a day after it was
-  // built - the target here is 16:00Z and the slot fires at 18:00Z, so the target had always passed
-  // by the time the run reached the upload. Main's rule: "a countdown entry a few hours late is
-  // worth more than a countdown entry a day late." The anti-double-up rule still wins over it: if
-  // this channel already holds a video on today's slot, the run stages to the next day rather than
-  // publishing a second video the same evening.
+  // A MISSED SLOT STAGES TO THE NEXT FIXED SLOT (main, 2026-12-31). For part of one day this
+  // published a missed countdown at now + 11 minutes instead, so a late run went out the same
+  // evening. That override is deleted. The hour is moving to a morning slot, and with the override
+  // in place every evening run would see a morning target that had already passed and fire it,
+  // publishing at midnight on the night it ran - the opposite of what the morning slot is for.
+  // A late run stages to the next slot; under a morning hour that is the next morning, which is what
+  // "a few hours late, not a day late" means once the slot itself is in the morning.
   if (target.getTime() < now.getTime()) {
     const lateMin = Math.round((now.getTime() - target.getTime()) / 60000);
     const missed = target;
-    const sameUtcDate = (iso) => String(iso).slice(0, 10) === now.toISOString().slice(0, 10);
-    const todayClaimed = (Array.isArray(claimedSlots) ? claimedSlots : []).filter((s) => sameUtcDate(s));
-    if (todayClaimed.length) {
-      target = new Date(target.getTime() + 24 * 60 * 60 * 1000);
-      const msg = `PUBLISH SLOT MISSED: today's target ${missed.toISOString()} passed ${lateMin} min before upload finished (now ${now.toISOString()}, event ${process.env.GITHUB_EVENT_NAME || "unknown"}, workflow run started ${process.env.GITHUB_RUN_STARTED_AT || "unknown"}). Today's slot already holds another video, so staging for ${target.toISOString()} rather than doubling up.`;
-      console.warn(msg);
-      console.log(`::warning title=Publish slot missed::${msg.slice(0, 400)}`);
-    } else {
-      // The lead has to clear publishVideo's own ten-minute floor or the upload refuses to schedule.
-      target = new Date(now.getTime() + PUBLISH_NOW_LEAD_MS);
-      const msg = `PUBLISH SLOT MISSED: today's target ${missed.toISOString()} passed ${lateMin} min before upload finished (now ${now.toISOString()}, event ${process.env.GITHUB_EVENT_NAME || "unknown"}, workflow run started ${process.env.GITHUB_RUN_STARTED_AT || "unknown"}). Publishing at ${target.toISOString()} rather than staging a countdown a day late (main, 2026-12-31).`;
-      console.warn(msg);
-      console.log(`::warning title=Publish slot missed::${msg.slice(0, 400)}`);
-    }
+    target = new Date(target.getTime() + 24 * 60 * 60 * 1000);
+    const msg = `PUBLISH SLOT MISSED: today's target ${missed.toISOString()} passed ${lateMin} min before upload finished (now ${now.toISOString()}, event ${process.env.GITHUB_EVENT_NAME || "unknown"}, workflow run started ${process.env.GITHUB_RUN_STARTED_AT || "unknown"}). Staging for ${target.toISOString()} instead of publishing off-slot.`;
+    console.warn(msg);
+    console.log(`::warning title=Publish slot missed::${msg.slice(0, 400)}`);
   }
   const claimed = new Set(
     (Array.isArray(claimedSlots) ? claimedSlots : [])
@@ -2350,6 +2377,7 @@ async function main() {
   if (!endCardClip) {
     throw new Error("No built scene to hold for the end card - refusing to assemble a countdown with no ending.");
   }
+  assertEndCardFitsOneChunk();
   const endCard = await buildScene({
     clipPath: endCardClip,
     duration: END_CARD_SECONDS,
