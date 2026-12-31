@@ -295,6 +295,12 @@ export const COUNTDOWN_CEILING_SECONDS = 620;
 
 export const COUNTDOWN_CALL_WEIGHTS = { intro: 30, show: 100, outro: 20 };
 
+// The end card's hold, in seconds (main, 2026-12-31: "a hold of at least three seconds after the last
+// word"). Exported so the floor is asserted by a test rather than trusted to stay above three.
+export const END_CARD_SECONDS = 4;
+export const END_CARD_HOLD_FLOOR_SECONDS = 3;
+export const END_CARD_TEXT = "Subscribe for the next countdown";
+
 export function countdownBudgetModel({
   budgetSeconds = MASTER_BUDGET_SECONDS,
   shows = COUNTDOWN_SHOWS,
@@ -2263,10 +2269,35 @@ async function main() {
   }
   console.log(`Total runtime ~${Math.round(totalSeconds / 60)} min (${built.length} scenes).`);
 
+  // THE END CARD AND ITS HOLD (main, 2026-12-31). The held countdown ran out of entry #1 into silence
+  // and stopped: no card, no hold, nothing to tell a viewer the video had ended rather than broken.
+  // The outro was already its own script call and its own scenes; what was missing was a segment after
+  // the last word. This is that segment - the last shot held with a card on it for END_CARD_SECONDS,
+  // which is above the three seconds main asked for and cheap enough (4s) not to threaten the ceiling.
+  //
+  // It is built OUTSIDE `built` on purpose. `built` is the narration accounting: the voiceless gate
+  // counts it, the repeat check reads it, and the six-numbers line measures the fitted model against
+  // it. A deliberately silent card belongs to none of those, and putting it in would make the model
+  // line blame the voice for a segment that never had a voice.
+  const endCardPath = path.join(BUILD_DIR, "scene_end_card.mp4");
+  const endCardClip = built[built.length - 1]?.clipPath;
+  if (!endCardClip) {
+    throw new Error("No built scene to hold for the end card - refusing to assemble a countdown with no ending.");
+  }
+  const endCard = await buildScene({
+    clipPath: endCardClip,
+    duration: END_CARD_SECONDS,
+    text: END_CARD_TEXT,
+    outPath: endCardPath,
+    voicePath: null,
+    captionStyle,
+  });
+  console.log(`END CARD: ${END_CARD_SECONDS}s hold after the last word, card "${END_CARD_TEXT}".`);
+
   // 5) Assemble: concat, QC stills, loudness, music bed, final master (main pipeline order).
   const listFile = path.join(BUILD_DIR, "concat.txt");
   const finalPath = path.join(BUILD_DIR, "final.mp4");
-  await concatScenes(built.map((b) => b.outPath), listFile, finalPath);
+  await concatScenes([...built.map((b) => b.outPath), endCard.outPath], listFile, finalPath);
   try {
     await extractQcStills({ videoPath: finalPath, outDir: path.join(BUILD_DIR, "qc"), count: 5 });
   } catch (e) {
