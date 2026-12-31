@@ -62,19 +62,27 @@ test("a locked pair lands on one slot, or neither is placed", async () => {
 });
 
 test("collision check reads persisted schedules, countdown state and manifest alike", () => {
-  const claimedSlot = iso(todaySlot + DAY);
-  // shape read from countdown-state.json
-  const countdownState = [{ videoId: "v1", publishAt: claimedSlot }];
+  // A LATE RUN PUBLISHES SOON (main, 2026-12-31): a missed slot no longer stages a countdown a day
+  // late, so the collision that matters is today's, not tomorrow's.
+  const todayClaim = iso(todaySlot + 60 * 1000);
+  const countdownState = [{ videoId: "v1", publishAt: todayClaim }];
   assert.equal(
     computeScheduledPublishAt(todaySlot + 60 * 1000, countdownState.map((v) => v.publishAt)),
-    iso(todaySlot + 2 * DAY)
+    iso(todaySlot + DAY)
   );
-  // shape read from videos-manifest-N.json
-  const manifest = [{ video_id: "v2", published_at: claimedSlot }];
+  const manifest = [{ video_id: "v2", published_at: todayClaim }];
   assert.equal(
     computeScheduledPublishAt(todaySlot + 60 * 1000, manifest.map((v) => v.published_at)),
-    iso(todaySlot + 2 * DAY)
+    iso(todaySlot + DAY)
   );
+});
+
+test("a countdown that misses its slot publishes minutes later, not a day later", () => {
+  const late = computeScheduledPublishAt(todaySlot + 90 * 60 * 1000, []);
+  const lateMs = Date.parse(late);
+  assert.ok(lateMs > todaySlot + 90 * 60 * 1000, "publishAt must be in the future");
+  assert.ok(lateMs <= todaySlot + 90 * 60 * 1000 + 15 * 60 * 1000, "and within a quarter of an hour of the run");
+  assert.ok(lateMs < todaySlot + DAY, "not staged to tomorrow");
 });
 
 test("countdown run that crosses midnight does not double up the next day", () => {
@@ -85,11 +93,10 @@ test("countdown run that crosses midnight does not double up the next day", () =
   assert.equal(computeScheduledPublishAt(crossingNow, [iso(todaySlot)]), iso(todaySlot + DAY));
 });
 
-test("teaser rolled forward past its slot takes the next free day", () => {
-  // Finished 17:30Z, tomorrow's 16:00 already held by yesterday's late run.
+test("a run past its slot with today already held takes the next free day", () => {
+  // The anti-double-up rule still wins: today's slot holds a video, so the run stages to tomorrow.
   const rolledNow = todaySlot + 90 * 60 * 1000;
-  assert.equal(computeScheduledPublishAt(rolledNow, []), iso(todaySlot + DAY));
-  assert.equal(computeScheduledPublishAt(rolledNow, [iso(todaySlot + DAY)]), iso(todaySlot + 2 * DAY));
+  assert.equal(computeScheduledPublishAt(rolledNow, [iso(rolledNow - 60 * 1000)]), iso(todaySlot + DAY));
 });
 
 test("both pipelines persist the confirmed value and lock the pair", () => {
