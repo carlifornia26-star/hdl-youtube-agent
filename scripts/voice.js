@@ -263,8 +263,87 @@ const ACRONYM_WHITELIST = new Set([
   "USB", "WIFI", "GPS", "DNA", "HDL", "OK",
 ]);
 
+// THE VOICE READS THE DISPLAY STRING (main, 2026-12-31). A rank is written "#10." because that is what
+// belongs on screen, and the voice read the symbol: "hash ten", ten times in nine minutes. Dates
+// written 2026-05-13 were read "2026 to 05 to 13", while other entries in the same script said
+// "May 13, 2026" because a prose form happened to be used there. A stray timecode from the source
+// data was spoken as "0:00:00". None of that is a writing problem: it is the display form being
+// handed to the speech layer unchanged, on some paths and not others.
+//
+// One function now produces the speech form for every string that reaches the voice, so there is no
+// second path to drift. The screen keeps the display form; only what is spoken changes.
+const NUMBER_WORDS = [
+  "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+  "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen",
+  "nineteen", "twenty",
+];
+
+const MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+
+export function numberWord(n) {
+  const value = Number(n);
+  if (!Number.isFinite(value) || value < 0) return String(n);
+  if (Number.isInteger(value) && value <= 20) return NUMBER_WORDS[value];
+  return String(value);
+}
+
+// "#10." / "#10" -> "number ten". The hash is never spoken; the number is always a word, because
+// "number 10" reads as a quantity in most voices and this is a countdown, not a statistic.
+export function speechRanks(text) {
+  return String(text ?? "").replace(/(^|[^\p{L}\p{N}])#\s?(\d{1,2})(?![\p{L}\p{N}])/gu, (m, lead, digits) => {
+    return `${lead}number ${numberWord(digits)}`;
+  });
+}
+
+// 2026-05-13 -> "May 13, 2026". Only a real calendar date is rewritten: an out-of-range month or day
+// is left alone rather than turned into a plausible-sounding wrong date.
+export function speechDates(text) {
+  return String(text ?? "").replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (m, y, mo, d) => {
+    const month = Number(mo);
+    const day = Number(d);
+    if (month < 1 || month > 12 || day < 1 || day > 31) return m;
+    return `${MONTH_NAMES[month - 1]} ${day}, ${y}`;
+  });
+}
+
+// A bare timecode ("0:00:00", "1:23:45", "08:15") is source data that leaked into a sentence. It is
+// never worth speaking; remove it rather than read it aloud as numbers.
+export function stripTimecodes(text) {
+  return String(text ?? "")
+    .replace(/\b\d{1,2}:\d{2}:\d{2}\b/g, "")
+    .replace(/\b\d{1,2}:\d{2}\b(?!\s?(?:am|pm)\b)/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s+([,.;:!?])/g, "$1")
+    .trim();
+}
+
+// Brand and product spellings the speech layer should not take apart: "TV maze" is TVMaze, and
+// "BBC i Player" is BBC iPlayer - both were spoken as separate words.
+export function speechBrands(text) {
+  return String(text ?? "")
+    .replace(/\bTV\s?maze\b/gi, "TVMaze")
+    .replace(/\bIMDb\b/gi, "IMDb")
+    .replace(/\bBBC\s+i\s?player\b/gi, "BBC iPlayer")
+    .replace(/\biPlayer\b/g, "iPlayer");
+}
+
+// The one entry point. Order matters: ranks before timecodes (so "#10" is never read as a time), and
+// brands last so a brand containing digits or a colon is not mangled by an earlier rule.
+export function toSpeechText(text) {
+  let out = String(text ?? "");
+  out = speechRanks(out);
+  out = speechDates(out);
+  out = stripTimecodes(out);
+  out = speechBrands(out);
+  return out;
+}
+
 function prepareNarrationText(text) {
-  return text.replace(/\b[A-Z]{2,}\b/g, (word) => {
+  const spoken = toSpeechText(text);
+  return spoken.replace(/\b[A-Z]{2,}\b/g, (word) => {
     if (ACRONYM_WHITELIST.has(word)) return word;
     return word.charAt(0) + word.slice(1).toLowerCase();
   });
