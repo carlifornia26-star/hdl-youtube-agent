@@ -299,7 +299,13 @@ export const COUNTDOWN_CALL_WEIGHTS = { intro: 30, show: 100, outro: 20 };
 // word"). Exported so the floor is asserted by a test rather than trusted to stay above three.
 export const END_CARD_SECONDS = 4;
 export const END_CARD_HOLD_FLOOR_SECONDS = 3;
-export const END_CARD_TEXT = "Subscribe for the next countdown";
+// The card is drawn by the caption renderer, which shows the text in sliding chunks of
+// style.wordsPerChunk (2, 3 or 4 in the pool), so only the LAST chunk is on screen when the video
+// ends. A four-word card was built and the final frame read "NEXT COUNTDOWN" - the ask had scrolled
+// off before the hold finished. Two words is the smallest window in the pool, so a two-word card is
+// whole on the last frame whichever style the day picks.
+export const END_CARD_MAX_WORDS = 2;
+export const END_CARD_TEXT = "Subscribe now";
 
 export function countdownBudgetModel({
   budgetSeconds = MASTER_BUDGET_SECONDS,
