@@ -1,6 +1,41 @@
 {
   "videos": [
     {
+      "video_id": "Wz3xWN1MH_s",
+      "short_video_id": "o3HeMbpFbss",
+      "repaired": true,
+      "repair_reason": "Video quality gate: /home/runner/work/hdl-youtube-agent/hdl-youtube-agent/build/growing-a-channel-with-the-algorithm-shorts-hdl-group.mp4 requires measured >=60 fps (got avg_frame_rate=74790/1247 -> 59.97594226142743, r_frame_rate=60/1 -> 60, source=false)",
+      "book_slug": "youtube-algorithms",
+      "page_url": "https://highdefinitionlearning.pages.dev/youtube-algorithms-playbook-original",
+      "title": "Less Algorithm Attention Often Means More Channel Growth",
+      "description": "Curious about growing a channel with the algorithm? YouTube Algorithms breaks it down.",
+      "thumbnail_url": "https://i.ytimg.com/vi/Wz3xWN1MH_s/maxresdefault.jpg",
+      "thumbnail_variant": "B",
+      "thumbnail_bw": false,
+      "trend_term": null,
+      "trend_in_title": false,
+      "news_headline": null,
+      "script_format": "direct-hook",
+      "caption_style": "punchy-duo",
+      "story_mode": "comparison",
+      "evidence": {
+        "type": "historical",
+        "source": "widely reported YouTube algorithm history, 2012",
+        "label": "VERIFIED FACT",
+        "url": null,
+        "alsoUrl": null
+      },
+      "claims_flagged": 0,
+      "duration_seconds": 491,
+      "script_repair_failed": null,
+      "music_track": "Open Those Bright Eyes",
+      "music_attribution": "Music: \"Open Those Bright Eyes\" by Kevin MacLeod (incompetech.com) — licensed under Creative Commons: By Attribution 4.0 (creativecommons.org/licenses/by/4.0/)",
+      "duration_target_met": true,
+      "published_runtime_seconds": 491,
+      "topup_enabled": false,
+      "published_at": "2026-12-31T16:00:00Z"
+    },
+    {
       "video_id": "c-fED_g956o",
       "short_video_id": "mPVWI6lqkvg",
       "repaired": false,
@@ -1857,5 +1892,5 @@
       }
     }
   ],
-  "updated_at": "2026-12-30T02:52:05.958Z"
+  "updated_at": "2026-12-31T04:01:35.594Z"
 }
