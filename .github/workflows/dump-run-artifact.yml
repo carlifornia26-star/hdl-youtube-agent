@@ -1,0 +1,95 @@
+name: Dump a run artifact so it can be read from outside
+
+# 2026-12-31: two days on two lanes were lost to a script that could only be recovered by listening to
+# the finished video. The artifact existed and was the right size; the download from outside went
+# net::ERR_ABORTED and the job-log step panels would not render their contents, so the file inside
+# could not be read at all.
+#
+# This workflow does the one thing that was missing: it downloads an artifact with the API, proves
+# what the artifact actually contains, and commits the requested file to a throwaway branch so it can
+# be read from outside at a commit sha. It writes nothing to main and it invents nothing - a path that
+# is not in the artifact fails the run and lists what is there instead.
+
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_id:
+        description: Artifact id to download
+        required: true
+      path:
+        description: File path inside the artifact to publish (e.g. build/qc/countdown-script.json)
+        required: true
+      branch:
+        description: Branch to commit the copy to (throwaway; delete it afterwards)
+        required: false
+        default: qc/artifact-dump
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: dump-run-artifact
+  cancel-in-progress: false
+
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download the artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARTIFACT_ID: ${{ inputs.artifact_id }}
+        run: |
+          set -euo pipefail
+          curl -sSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" \
+            -o /tmp/artifact.zip
+          ls -l /tmp/artifact.zip
+          mkdir -p /tmp/artifact
+          unzip -o -q /tmp/artifact.zip -d /tmp/artifact
+          echo "Artifact contents:"
+          find /tmp/artifact -type f -printf '%10s  %p\n' | sort -k2
+
+      - name: Publish the requested file to a branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          WANT: ${{ inputs.path }}
+          BRANCH: ${{ inputs.branch }}
+          ARTIFACT_ID: ${{ inputs.artifact_id }}
+        run: |
+          set -euo pipefail
+          SRC=""
+          if [ -f "/tmp/artifact/$WANT" ]; then
+            SRC="/tmp/artifact/$WANT"
+          else
+            # The archive root is not always the repo root; accept the path as a suffix, but only
+            # when exactly one file matches, so a wrong path cannot silently pick a neighbour.
+            mapfile -t HITS < <(find /tmp/artifact -type f -path "*/$WANT" -o -type f -name "$(basename "$WANT")")
+            if [ "${#HITS[@]}" -eq 1 ]; then SRC="${HITS[0]}"; fi
+          fi
+          if [ -z "$SRC" ]; then
+            echo "::error::$WANT is not in artifact $ARTIFACT_ID. The artifact contains:"
+            find /tmp/artifact -type f -printf '%10s  %p\n' | sort -k2
+            exit 1
+          fi
+          DEST="qc/artifacts/$ARTIFACT_ID/$(basename "$WANT")"
+          mkdir -p "$(dirname "$DEST")"
+          cp "$SRC" "$DEST"
+          echo "Copied $SRC -> $DEST ($(wc -c <"$DEST") bytes)"
+
+          git checkout -B "$BRANCH"
+          git add "$DEST"
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -m "qc: dump $(basename "$WANT") from artifact $ARTIFACT_ID"
+          git push --force origin "$BRANCH"
+          echo "Commit: $(git rev-parse HEAD)"
+          echo "Read it at: https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$BRANCH/$DEST"
