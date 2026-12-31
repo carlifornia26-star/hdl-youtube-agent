@@ -1726,6 +1726,9 @@ export function repeatedSpokenSentences(scenes, { minWords = 12 } = {}) {
 // rather than doubling up at the same moment. A miss is still logged loudly, with the event name and
 // run start, because a late run is a scheduling fault worth seeing - it just no longer decides the
 // publish time.
+// publishVideo refuses a publishAt inside a ten-minute lead, so "publish now" means just past it.
+const PUBLISH_NOW_LEAD_MS = 11 * 60 * 1000;
+
 export function computeScheduledPublishAt(nowMs = Date.now(), claimedSlots = []) {
   const hour = Number(process.env.PUBLISH_HOUR_UTC);
   const minute = Number(process.env.PUBLISH_MINUTE_UTC);
@@ -1737,13 +1740,31 @@ export function computeScheduledPublishAt(nowMs = Date.now(), claimedSlots = [])
   let target = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), hour, minute, 0));
   // Exactly at the slot is on time: that video publishes now. Only a target strictly in the past is
   // a miss.
+  //
+  // A MISSED COUNTDOWN SLOT PUBLISHES AS SOON AS IT CAN (main, 2026-12-31). It used to stage a late
+  // run to the next day's slot, which for this lane meant every run published a day after it was
+  // built - the target here is 16:00Z and the slot fires at 18:00Z, so the target had always passed
+  // by the time the run reached the upload. Main's rule: "a countdown entry a few hours late is
+  // worth more than a countdown entry a day late." The anti-double-up rule still wins over it: if
+  // this channel already holds a video on today's slot, the run stages to the next day rather than
+  // publishing a second video the same evening.
   if (target.getTime() < now.getTime()) {
     const lateMin = Math.round((now.getTime() - target.getTime()) / 60000);
     const missed = target;
-    target = new Date(target.getTime() + 24 * 60 * 60 * 1000);
-    const msg = `PUBLISH SLOT MISSED: today's target ${missed.toISOString()} passed ${lateMin} min before upload finished (now ${now.toISOString()}, event ${process.env.GITHUB_EVENT_NAME || "unknown"}, workflow run started ${process.env.GITHUB_RUN_STARTED_AT || "unknown"}). Staging for the next fixed slot ${target.toISOString()} instead of publishing now (rule 2026-12-11).`;
-    console.warn(msg);
-    console.log(`::warning title=Publish slot missed::${msg.slice(0, 400)}`);
+    const sameUtcDate = (iso) => String(iso).slice(0, 10) === now.toISOString().slice(0, 10);
+    const todayClaimed = (Array.isArray(claimedSlots) ? claimedSlots : []).filter((s) => sameUtcDate(s));
+    if (todayClaimed.length) {
+      target = new Date(target.getTime() + 24 * 60 * 60 * 1000);
+      const msg = `PUBLISH SLOT MISSED: today's target ${missed.toISOString()} passed ${lateMin} min before upload finished (now ${now.toISOString()}, event ${process.env.GITHUB_EVENT_NAME || "unknown"}, workflow run started ${process.env.GITHUB_RUN_STARTED_AT || "unknown"}). Today's slot already holds another video, so staging for ${target.toISOString()} rather than doubling up.`;
+      console.warn(msg);
+      console.log(`::warning title=Publish slot missed::${msg.slice(0, 400)}`);
+    } else {
+      // The lead has to clear publishVideo's own ten-minute floor or the upload refuses to schedule.
+      target = new Date(now.getTime() + PUBLISH_NOW_LEAD_MS);
+      const msg = `PUBLISH SLOT MISSED: today's target ${missed.toISOString()} passed ${lateMin} min before upload finished (now ${now.toISOString()}, event ${process.env.GITHUB_EVENT_NAME || "unknown"}, workflow run started ${process.env.GITHUB_RUN_STARTED_AT || "unknown"}). Publishing at ${target.toISOString()} rather than staging a countdown a day late (main, 2026-12-31).`;
+      console.warn(msg);
+      console.log(`::warning title=Publish slot missed::${msg.slice(0, 400)}`);
+    }
   }
   const claimed = new Set(
     (Array.isArray(claimedSlots) ? claimedSlots : [])
