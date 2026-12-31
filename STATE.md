@@ -41,3 +41,15 @@ Set by main on 2026-12-30, after six days of one-more-fix.
   hour, each quoting a true log line from a different time.
 - Worked example, 2026-12-31: ktPaHkUBEtA read private with publishAt 2026-12-31T16:00:00Z. Held
   would have looked the same except that publishAt would have been absent.
+
+## Do not widen a credential to answer a question
+
+- The vault holds GitHub tokens that were issued for other projects (Cloud Palat, the Cloudflare slot
+  trigger). Using one to read this repository's Actions, or to call the YouTube API, is widening a
+  credential - not reusing it - and it is not a shortcut anyone here may take to save a minute.
+- When a question needs YouTube state, the routes are the channel's own OAuth through
+  .github/workflows/channel-state-report.yml, or the scheduled status file that workflow writes. If
+  neither can answer, ask main. Do not reach for a token that was scoped elsewhere.
+- 2026-12-31: this was the tempting shortcut when the Actions dispatch panel would not submit and a
+  question needed answering in two minutes. The answer was a signed-out watch page and an honest
+  statement of what it could and could not prove.
