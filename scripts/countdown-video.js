@@ -67,6 +67,8 @@ import { fetchBackgroundMusic, attributionLine } from "./music.js";
 import { loadUsedMusicTitles, saveUsedMusicTitles } from "./music-history.js";
 import { loadUsedClipIds, saveUsedClipIds } from "./scene-history.js";
 import { exceedsVoicelessThreshold } from "./voiceless-gate.js";
+import { speechDefects, outroVoiceProblem } from "./speech-gates.js";
+import { toSpeechText } from "./voice.js";
 import { assertVideoExistsForRecord } from "./publish-assertion.js";
 import { requireLongFormMaster, uploadVideo, uploadThumbnail, uploadCaptionTrack, publishVideo, createPlaylist, addVideoToPlaylist } from "./youtube.js";
 import { appendVideoEntry } from "./manifest.js";
@@ -715,7 +717,8 @@ function buildCountdownSingleScenePrompt({ kind, format, shows, genre, monthName
     `A response outside that range is rejected whole and the day's video is lost, so count the words before you answer.\n` +
     (isIntro
       ? `- The scene is the OPENING: 2-3 full sentences. Name the countdown and say what the viewer is about to get, and you may name two or three of the shows above by name to show what is coming. Do not greet, do not name the channel, do not ask for anything, and do not give away where any show ranks beyond naming it.\n`
-      : `- The scene is the CLOSING: 2 full sentences. Say which one or two of the shows above to start with tonight, then a natural subscribe line for the next countdown. This is the ONLY scene that may ask for anything.\n`) +
+      : `- The scene is the CLOSING: 2 full sentences. Say which one or two of the shows above to start with tonight, then ask the VIEWER to subscribe for the next countdown (for example "Subscribe for the next countdown"). This is the ONLY scene that may ask for anything.\n` +
+        `- The ask is addressed to the viewer, never performed by the narrator. The narrator does not describe their own actions and never speaks about themselves: no "I am subscribing", no "we are subscribing", no "I will", no "my". Two runs in a row wrote "We are subscribing now for more countdowns" and "I am subscribing to this channel for more countdowns"; both are rejected by the check below, so an answer written that way is a lost scene.\n`) +
     `- Spoken-word English, present tense, no markdown, no stage directions, no hashtags.\n` +
     `- The scene's "visual": 2-4 words only, a literally-filmable stock-footage subject matching the countdown's mood (for example "neon city night", "foggy forest path") - never a show's name, an actor, or anything that would need copyrighted footage.`
   );
@@ -2205,6 +2208,42 @@ async function main() {
   // 3) Build scenes: stock clip + narration + burned captions, same render path as the
   // main pipeline (1080p60 output is enforced inside render.js).
   const narratorVoice = rotationRun.voice;
+  // THE OUTRO'S VOICE, named rather than noticed (main, 2026-12-31). Run 50 said "We are subscribing
+  // now for more countdowns" and run 51 said "I am subscribing to this channel for more countdowns" -
+  // the same fault in two wordings, so it is the prompt that was wrong and it is now explicit. This
+  // does NOT block: a faintly odd last sentence is not worth losing the day's video over, and main
+  // ruled on exactly that trade. It prints and it lands in the run summary so the next prompt change
+  // has a number behind it.
+  {
+    const outro = scenes[scenes.length - 1];
+    const problem = outro ? outroVoiceProblem(outro.line) : null;
+    if (problem) {
+      const line = `OUTRO VOICE: ${problem}. Line: "${outro.line}"`;
+      console.warn(line);
+      await appendStepSummary(`- ${line}`);
+    }
+  }
+
+  // THE FOUR DEFECTS AS A GATE (main, 2026-12-31). Applied to the text that will be SPOKEN, after the
+  // one shaping path has run, so this fires only if that path breaks - which is the only way "hash
+  // ten" or "2026 to 05 to13" can come back. It runs before any voice is synthesized: failing here
+  // costs a script, not a 40-minute encode.
+  {
+    const defects = [];
+    for (const [index, scene] of scenes.entries()) {
+      for (const reason of speechDefects(toSpeechText(scene.line))) {
+        defects.push(`scene ${index + 1}: ${reason}`);
+      }
+    }
+    if (defects.length) {
+      throw new Error(
+        `Spoken text still carries a defect after the speech form: ${defects.slice(0, 6).join("; ")}. ` +
+          `Refusing to voice it: the shaping path is broken, not the script.`
+      );
+    }
+    console.log(`SPEECH GATE: ${scenes.length} scenes clean - no ISO date, no timecode, no hash in the spoken text.`);
+  }
+
   const captionStyle = pickTodaysCaptionStyle(now, Number(CHANNEL_ID) - 1);
   const recentlyUsedIds = await loadUsedClipIds();
   const avoidIds = new Set(recentlyUsedIds);
