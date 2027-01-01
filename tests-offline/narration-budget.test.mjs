@@ -71,7 +71,11 @@ test("guardrails: no new AI call sites added by R1+R2 (counts = pre-R1R2 baselin
   const cf = readFileSync(new URL("../scripts/cf-ai.js", import.meta.url), "utf8");
   const gv = readFileSync(new URL("../scripts/generate-video.js", import.meta.url), "utf8");
   // Counts verified identical to origin/main (pre-R1R2) at authoring: 6 / 4 / 0. Now 7 (2026-12-09): +1 = the single bounded closing-line regeneration call in regenerateClosingLine (8B, one call, never a loop; approved by main). Any further change to this number needs the same explicit approval.
-  assert.equal((cf.match(/await run\(/g) || []).length, 7);
+  // 6 since 2027-01-01 (main): the title call and the keyword-fit call moved behind runCheapFirst,
+  // which tries the 8B first and falls back once to the 70B. That replaces two direct 70B call sites
+  // with one bounded wrapper, so the count falls rather than rises - the wrapper can never make more
+  // than two model calls, and only when the cheap model fails.
+  assert.equal((cf.match(/await run\(/g) || []).length, 6);
   // 5 since e647d22 (2026-12-08, approved by main): the one-shot 8B retry on Workers AI quota exhaustion.
   // 6 since 2026-12-20 (main's instruction after run 50610071403: "reject a scene under the minimum
   // and regenerate that scene rather than accepting it"): the single bounded script-quality repair
