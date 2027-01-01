@@ -1,6 +1,12 @@
 {
   "picks": [
     {
+      "date": "2027-01-01",
+      "channel": "1",
+      "term": "Chatgpt",
+      "headline": null
+    },
+    {
       "date": "2026-12-30",
       "channel": "1",
       "term": "Kailum Graves",
@@ -473,13 +479,7 @@
       "channel": "4",
       "term": "Natural Gas",
       "headline": null
-    },
-    {
-      "date": "2026-10-23",
-      "channel": "2",
-      "term": "Australia",
-      "headline": null
     }
   ],
-  "updated_at": "2026-12-30T02:04:04.438Z"
+  "updated_at": "2027-01-01T02:03:21.890Z"
 }
