@@ -502,6 +502,26 @@ function loadWeeklyTop2Keywords(weeklyData) {
   return (weeklyData?.weeklyTop2 || []).map((t) => String(t || "").trim()).filter(Boolean);
 }
 
+// Every keyword term the run is working from, flattened for the claims lint (main, 2027-01-01).
+// A number that appears here is a sourced number: the run was told to target that term, so a dated
+// trending keyword like "Cpf Contribution Updates 2027" must not be rejected by the lint for carrying
+// its own year. Reads the same two files the tags are built from, and never fails a run: a missing or
+// malformed file just means no extra sourced numbers.
+async function loadKeywordTermsForClaimsLint() {
+  const [weekly, daily] = await Promise.all([loadWeeklyKeywordsFile(), loadDailyKeywordsFile()]);
+  const terms = [];
+  for (const data of [weekly, daily]) {
+    if (!data) continue;
+    terms.push(
+      ...(data.fixed || []),
+      ...(data.weeklyTop2 || []),
+      ...(data.dailyRest || []),
+      ...(data.googleTrendsApprox || []),
+      ...Object.values(data.youtubeTopTermsByCountry || {}).flat()
+    );
+  }
+  return terms.map((t) => String(t || "").trim()).filter(Boolean);
+}
 function loadDailyTrendingTags(dailyData, usedChars) {
   if (!dailyData) return [];
   const candidates = dailyData.dailyRest || [];
@@ -714,7 +734,8 @@ async function main() {
   // Quota note: this adds at most one extra Workers AI call per run, only on flagged runs -
   // actual quota headroom on the shared Cloud Palat account is unknown, so no fit is claimed.
   const todaysGrounding = getTodaysGroundingItems(book.slug, 3, new Date(), Number(CHANNEL_ID) - 1);
-  let claimFlags = lintUnsupportedClaims(scenes, todaysGrounding);
+  const keywordTerms = await loadKeywordTermsForClaimsLint();
+  let claimFlags = lintUnsupportedClaims(scenes, todaysGrounding, { keywords: keywordTerms });
   if (claimFlags.length > 0) {
     console.warn(`Claims lint: ${claimFlags.length} unsupported-looking claim(s):`, JSON.stringify(claimFlags.slice(0, 5)));
     try {
@@ -722,7 +743,7 @@ async function main() {
       // revision prompt so the model knows what failed. Same single revision pass, same
       // quota, lint re-checks the result unchanged.
       const revised = sanitizeScenePauses(await generateScript(book, format, Number(CHANNEL_ID) - 1, trend, storyMode, claimFlags.map((f) => f.fullSentence || f.sentence), runtimeBudget, sceneYieldWords));
-      const revisedFlags = lintUnsupportedClaims(revised, todaysGrounding);
+      const revisedFlags = lintUnsupportedClaims(revised, todaysGrounding, { keywords: keywordTerms });
       if (revisedFlags.length < claimFlags.length) {
         console.warn(`Claims lint: revision improved (${claimFlags.length} -> ${revisedFlags.length}) — using the revised script.`);
         scenes = revised;
@@ -772,7 +793,7 @@ async function main() {
       scriptRepairFailure = repair.failed;
       console.error(`SCRIPT REPAIR FAILED (teaser script unchanged): ${repair.failed}`);
     } else if (repair.accepted) {
-      const repairFlags = lintUnsupportedClaims(repair.scenes, todaysGrounding);
+      const repairFlags = lintUnsupportedClaims(repair.scenes, todaysGrounding, { keywords: keywordTerms });
       if (repairFlags.length) {
         console.warn(
           `Script quality repair: rewrote ${repair.accepted} scene(s) but the rewrite introduced ${repairFlags.length} unsupported-looking claim(s) - keeping the original script. Flags: ${JSON.stringify(repairFlags.slice(0, 3))}`
