@@ -16,6 +16,7 @@ import fs from "node:fs/promises";
 import { manifestPathFor, MANIFEST_BY_CHANNEL } from "./manifest-writeback.js";
 import { assertWentLive } from "./publish-assertion.js";
 import { classifyMiss, latenessMinutes } from "./sweep-classify.js";
+import { findRecordGaps, newestManifestPublish, PUBLISH_SLOTS_UTC } from "./manifest-gap.js";
 
 function clientFor(ch) {
   const id = process.env[`C${ch}_ID`];
@@ -38,6 +39,7 @@ async function main() {
   const horizon = Date.now() + 60_000; // ignore entries scheduled in the future
   const misses = [];
   const checked = [];
+  const recordGaps = [];
 
   for (const ch of Object.keys(MANIFEST_BY_CHANNEL)) {
     const youtube = clientFor(ch);
@@ -74,6 +76,47 @@ async function main() {
         misses.push({ channel: ch, videoId: e.id, scheduledFor: e.scheduledFor, state: result });
       }
     }
+
+    // A publish with no record (main, 2027-01-01). The sweep reads the manifest, so a publish that
+    // never landed in it is invisible to the check that exists to find publishes - ktPaHkUBEtA went
+    // public at 16:00:30Z on 31 December while videos-manifest-3.json stayed at 24 December. The
+    // channel's own recent uploads complete the input. Only a publish at a slot moment counts; an
+    // off-grid upload is another route and is printed as such rather than failing the run.
+    try {
+      const me = await youtube.channels.list({ part: "contentDetails", mine: true });
+      const uploads = me.data.items?.[0]?.contentDetails?.relatedPlaylists?.uploads;
+      if (!uploads) throw new Error("no uploads playlist");
+      const items = await youtube.playlistItems.list({ part: "contentDetails", playlistId: uploads, maxResults: 15 });
+      const ids = (items.data.items || []).map((i) => i.contentDetails.videoId).filter(Boolean);
+      const served = await youtube.videos.list({ part: "status,snippet", id: ids.join(",") });
+      const channelVideos = (served.data.items || []).map((v) => ({
+        id: v.id,
+        privacyStatus: v.status?.privacyStatus,
+        publishedAt: v.status?.publishAt || v.snippet?.publishedAt || null,
+      }));
+      const slots = (process.env.PUBLISH_SLOTS_UTC || PUBLISH_SLOTS_UTC.join(","))
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const { gaps, outsideSlots } = findRecordGaps({ channelVideos, manifest, now: Date.now(), sinceMs: cutoff, slots });
+      for (const o of outsideSlots) {
+        console.log(
+          `channel ${ch}: ${o.id} public since ${o.publishedAt} has no entry and is off the publish grid - another route, not a record gap`
+        );
+      }
+      for (const g of gaps) {
+        console.error(
+          `RECORD GAP: channel ${ch} ${g.id} public since ${g.publishedAt} has no entry in ${MANIFEST_BY_CHANNEL[ch]} ` +
+            `(newest recorded ${newestManifestPublish(manifest) || "none"})`
+        );
+        recordGaps.push({ channel: ch, ...g });
+      }
+    } catch (e) {
+      // A check that cannot run is not a pass: say so and fail the run, or a broken read becomes the
+      // silence this check was added to end.
+      console.error(`RECORD CHECK DID NOT RUN: channel ${ch} - ${e.message}`);
+      recordGaps.push({ channel: ch, id: null, publishedAt: null, unread: e.message });
+    }
   }
 
   // A known miss is still printed and still counted - it only stops the run going red (main,
@@ -101,6 +144,10 @@ async function main() {
     else console.error(line);
   }
   if (unexpected.length) process.exitCode = 1;
+  if (recordGaps.length) {
+    console.error(`\nRecord gaps: ${recordGaps.length} publish(es) on a slot with no manifest entry, or a channel the check could not read.`);
+    process.exitCode = 1;
+  }
 }
 
 main().catch((err) => {
