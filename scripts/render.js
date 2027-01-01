@@ -172,7 +172,7 @@ const POP_IN_SECONDS = 0.08;
 // the exact visual the caption was supposed to reinforce. Kept 4 distinct yFrac values so the
 // styles still look visually different from each other, just all low rather than 3 of the 4
 // being centered.
-const CAPTION_STYLE_POOL = [
+export const CAPTION_STYLE_POOL = [
   { id: "classic-pop", label: "Classic Pop (low, white/yellow, 3-word)", wordsPerChunk: 3, colors: ["white", "yellow"], yFrac: 0.82 },
   { id: "punchy-duo", label: "Punchy Duo (low, white/cyan, 2-word)", wordsPerChunk: 2, colors: ["white", "cyan"], yFrac: 0.84 },
   { id: "lower-third", label: "Lower Third (lowest, white/yellow, 3-word)", wordsPerChunk: 3, colors: ["white", "yellow"], yFrac: 0.88 },

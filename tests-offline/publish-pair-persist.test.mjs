@@ -77,12 +77,14 @@ test("collision check reads persisted schedules, countdown state and manifest al
   );
 });
 
-test("a countdown that misses its slot publishes minutes later, not a day later", () => {
+test("a countdown that misses its slot stages to the next fixed slot, never minutes later", () => {
+  // The eleven-minute override that published a late run the same evening was withdrawn on
+  // 2026-12-31, the same day it was added: the publish hour is moving to a morning slot, and with
+  // the override in place every evening run would see a morning target already passed and publish
+  // at midnight on the night it ran. A missed slot stages to the next fixed slot again.
   const late = computeScheduledPublishAt(todaySlot + 90 * 60 * 1000, []);
-  const lateMs = Date.parse(late);
-  assert.ok(lateMs > todaySlot + 90 * 60 * 1000, "publishAt must be in the future");
-  assert.ok(lateMs <= todaySlot + 90 * 60 * 1000 + 15 * 60 * 1000, "and within a quarter of an hour of the run");
-  assert.ok(lateMs < todaySlot + DAY, "not staged to tomorrow");
+  assert.equal(late, iso(todaySlot + DAY));
+  assert.ok(Date.parse(late) > todaySlot + 90 * 60 * 1000 + 15 * 60 * 1000, "not minutes after the run");
 });
 
 test("countdown run that crosses midnight does not double up the next day", () => {

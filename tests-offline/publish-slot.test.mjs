@@ -25,31 +25,34 @@ test("exactly at 16:00: publishes at that slot, does not jump a day", () => {
   assert.equal(computeScheduledPublishAt(at("2026-12-12T16:00:00Z")), "2026-12-12T16:00:00.000Z");
 });
 
-// THE RULE CHANGED ON 2026-12-31, DELIBERATELY. From 2026-12-11 the rule was "never out the door":
-// a late countdown staged to the next fixed slot rather than publishing off-slot. Main replaced it
-// on 2026-12-31 - "a countdown entry a few hours late is worth more than a countdown entry a day
-// late" - because with a 16:00Z target and an 18:00Z slot every countdown was publishing a day after
-// it was built. The anti-double-up rule below still wins over it.
-test("after 16:00: publishes soon rather than a day late", () => {
+// THE ELEVEN-MINUTE OVERRIDE IS GONE (main, 2026-12-31). For part of one day a missed slot published
+// at now + 11 minutes, so a late run went out the same evening. That was withdrawn the same day: the
+// publish hour is moving to a morning slot, and with the override in place every evening run would
+// see a morning target that had already passed and fire it, publishing at midnight on the night it
+// ran. A missed slot stages to the next fixed slot again, which under a morning hour is the next
+// morning. These tests now assert that, so the override cannot come back by accident.
+test("after 16:00: stages to the next fixed slot, never off-slot", () => {
   const { value, logs } = quietly(() => computeScheduledPublishAt(at("2026-12-11T20:05:00Z")));
-  const valueMs = Date.parse(value);
-  assert.ok(valueMs > at("2026-12-11T20:05:00Z"), "publishAt is in the future");
-  assert.ok(valueMs <= at("2026-12-11T20:20:00Z"), "within a quarter of an hour");
+  assert.equal(value, "2026-12-12T16:00:00.000Z");
+  // Not minutes after the run, which is the shape the override produced.
+  assert.ok(Date.parse(value) > at("2026-12-11T20:05:00Z") + 15 * 60 * 1000, "staged a day out, not a quarter hour");
   assert.match(logs, /PUBLISH SLOT MISSED/);
-  assert.match(logs, /Publishing at .* rather than staging a countdown a day late/);
+  assert.match(logs, /Staging for .* instead of publishing off-slot/);
   assert.match(logs, /::warning title=Publish slot missed::/);
-  // 18:00 UTC render slot, finished 22:47 - still published that evening, not the next day.
-  const late = computeScheduledPublishAt(at("2026-12-11T22:47:00Z"));
-  assert.ok(Date.parse(late) < at("2026-12-12T00:00:00Z"), `finished 22:47 published at ${late}, not the next day`);
+  // The assertion that matters is the value above: the next fixed slot, a day later. This one is a
+  // second line of defence with a narrow meaning - the override logged exactly this phrase when it
+  // published at now + 11 minutes - and it is written so that if it ever fires, the reader is sent to
+  // the value assertion rather than to the string.
+  assert.doesNotMatch(logs, /Publishing at \d/, "the eleven-minute override must not come back");
+  // 18:00 UTC render slot, finished 22:47 - the next fixed slot, not that evening.
+  assert.equal(computeScheduledPublishAt(at("2026-12-11T22:47:00Z")), "2026-12-12T16:00:00.000Z");
 });
 
 test("a day that already holds a video is not doubled", () => {
-  // The anti-double-up rule survives the 2026-12-31 change: publishing soon is fine, publishing a
-  // second video on a day that already has one is not.
   const claimedToday = ["2026-12-11T18:00:00.000Z"];
   const { value, logs } = quietly(() => computeScheduledPublishAt(at("2026-12-11T20:05:00Z"), claimedToday));
   assert.equal(value, "2026-12-12T16:00:00.000Z");
-  assert.match(logs, /already holds another video/);
+  assert.match(logs, /PUBLISH SLOT MISSED/);
   // and it keeps walking forward if the following slot is taken too
   assert.equal(
     computeScheduledPublishAt(at("2026-12-11T20:05:00Z"), [...claimedToday, "2026-12-12T16:00:00.000Z"]),
@@ -62,8 +65,10 @@ test("never returns null, so no pipeline can fall back to an immediate public up
     const v = quietly(() => computeScheduledPublishAt(at(iso))).value;
     assert.equal(typeof v, "string");
     assert.ok(Date.parse(v) >= at(iso), `${iso} -> ${v} is in the future`);
-    // A run that beats the clock lands on the 16:00 slot; a late one publishes soon after itself.
-    if (at(iso) <= at("2026-12-11T16:00:00Z")) assert.equal(new Date(v).getUTCHours(), 16);
+    // Every answer is a fixed slot: a run that beats the clock lands on today's, a late one on the
+    // next day's, and both are at the publish hour.
+    assert.equal(new Date(v).getUTCHours(), 16);
+    if (at(iso) > at("2026-12-11T16:00:00Z")) assert.ok(Date.parse(v) > at("2026-12-11T23:59:00Z"), `${iso} -> ${v} is not off-slot`);
   }
 });
 
