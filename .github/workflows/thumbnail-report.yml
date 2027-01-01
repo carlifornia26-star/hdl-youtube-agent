@@ -39,7 +39,17 @@ jobs:
             git config user.email "actions@users.noreply.github.com"
             git add thumbnail-winner.json
             git commit -m "Update thumbnail-winner.json [skip ci]"
+            # Same rule as the status report (main, 2027-01-01): two lanes commit to one repository,
+            # so a bare push is a latent failure. Rebase onto main and push once more.
+            if git push; then
+              echo "Thumbnail winner pushed on the first attempt."
+              exit 0
+            fi
+            echo "main moved under this run: rebasing onto origin/main and pushing once more."
+            git fetch origin main
+            git rebase origin/main
             git push
+
           else
             echo "No change to thumbnail-winner.json."
           fi
