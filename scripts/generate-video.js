@@ -502,6 +502,26 @@ function loadWeeklyTop2Keywords(weeklyData) {
   return (weeklyData?.weeklyTop2 || []).map((t) => String(t || "").trim()).filter(Boolean);
 }
 
+// Every keyword term the run is working from, flattened for the claims lint (main, 2027-01-01).
+// A number that appears here is a sourced number: the run was told to target that term, so a dated
+// trending keyword like "Cpf Contribution Updates 2027" must not be rejected by the lint for carrying
+// its own year. Reads the same two files the tags are built from, and never fails a run: a missing or
+// malformed file just means no extra sourced numbers.
+async function loadKeywordTermsForClaimsLint() {
+  const [weekly, daily] = await Promise.all([loadWeeklyKeywordsFile(), loadDailyKeywordsFile()]);
+  const terms = [];
+  for (const data of [weekly, daily]) {
+    if (!data) continue;
+    terms.push(
+      ...(data.fixed || []),
+      ...(data.weeklyTop2 || []),
+      ...(data.dailyRest || []),
+      ...(data.googleTrendsApprox || []),
+      ...Object.values(data.youtubeTopTermsByCountry || {}).flat()
+    );
+  }
+  return terms.map((t) => String(t || "").trim()).filter(Boolean);
+}
 function loadDailyTrendingTags(dailyData, usedChars) {
   if (!dailyData) return [];
   const candidates = dailyData.dailyRest || [];
@@ -714,7 +734,8 @@ async function main() {
   // Quota note: this adds at most one extra Workers AI call per run, only on flagged runs -
   // actual quota headroom on the shared Cloud Palat account is unknown, so no fit is claimed.
   const todaysGrounding = getTodaysGroundingItems(book.slug, 3, new Date(), Number(CHANNEL_ID) - 1);
-  let claimFlags = lintUnsupportedClaims(scenes, todaysGrounding);
+  const keywordTerms = await loadKeywordTermsForClaimsLint();
+  let claimFlags = lintUnsupportedClaims(scenes, todaysGrounding, { keywords: keywordTerms });
   if (claimFlags.length > 0) {
     console.warn(`Claims lint: ${claimFlags.length} unsupported-looking claim(s):`, JSON.stringify(claimFlags.slice(0, 5)));
     try {
@@ -722,7 +743,7 @@ async function main() {
       // revision prompt so the model knows what failed. Same single revision pass, same
       // quota, lint re-checks the result unchanged.
       const revised = sanitizeScenePauses(await generateScript(book, format, Number(CHANNEL_ID) - 1, trend, storyMode, claimFlags.map((f) => f.fullSentence || f.sentence), runtimeBudget, sceneYieldWords));
-      const revisedFlags = lintUnsupportedClaims(revised, todaysGrounding);
+      const revisedFlags = lintUnsupportedClaims(revised, todaysGrounding, { keywords: keywordTerms });
       if (revisedFlags.length < claimFlags.length) {
         console.warn(`Claims lint: revision improved (${claimFlags.length} -> ${revisedFlags.length}) — using the revised script.`);
         scenes = revised;
@@ -772,7 +793,7 @@ async function main() {
       scriptRepairFailure = repair.failed;
       console.error(`SCRIPT REPAIR FAILED (teaser script unchanged): ${repair.failed}`);
     } else if (repair.accepted) {
-      const repairFlags = lintUnsupportedClaims(repair.scenes, todaysGrounding);
+      const repairFlags = lintUnsupportedClaims(repair.scenes, todaysGrounding, { keywords: keywordTerms });
       if (repairFlags.length) {
         console.warn(
           `Script quality repair: rewrote ${repair.accepted} scene(s) but the rewrite introduced ${repairFlags.length} unsupported-looking claim(s) - keeping the original script. Flags: ${JSON.stringify(repairFlags.slice(0, 3))}`
@@ -2243,16 +2264,35 @@ async function main() {
   const missingShortCaptions = shortVideoId
     ? SHORT_CAPTION_LANGS.filter((lang) => shortCaptionStatus[lang] !== "ok") : [];
   if (missingMainCaptions.length || missingShortCaptions.length) {
-    // 2026-12-21 (main): a run that has published is a successful run. Run 50252179769 published
-    // ISpggIpktjo and then exited 1 on caption debt, so Actions showed a red run for a video that
-    // was live - which hides the real failures among false ones. The debt still has to be visible:
-    // it is named here by language, written to captions-status.json and to the run's health record,
-    // and it is what the Repair Captions workflow exists to clear. What changes is only the exit
-    // status, which now reflects the publish.
+    // 2027-01-01 (main): hold publication when the debt is broad, not when it is narrow.
+    // - English missing is already a hold above: it is what YouTube dubbing reads, so without it
+    //   the video cannot be dubbed at all.
+    // - Quota exhausted inside this run, or most of the expected tracks missing, is a hold. That is
+    //   the fault found on 31 December: a run logged "quota already exhausted this run; skipping
+    //   caption" for most languages and uploaded anyway, so the video went out looking complete and
+    //   was effectively English-only, with nothing in the record saying so.
+    // - A single non-English track failing is debt, not a lost slot. It is named here by language
+    //   and written to captions-status.json for the Repair Captions workflow, and the pair
+    //   publishes as it always did.
+    // This replaces both the 2026-12-21 rule that no translated-track debt holds publication and
+    // the same-day rule that all of it does.
+    const quotaHit = [...Object.values(captionStatus), ...Object.values(shortCaptionStatus || {})]
+      .some((v) => /quota already exhausted/i.test(String(v)));
+    const mainHoldAt = Math.max(1, Math.ceil(VIDEO_LANGS.length / 2));
+    const shortHoldAt = Math.max(1, Math.ceil(SHORT_CAPTION_LANGS.length / 2));
+    const broadMain = missingMainCaptions.length >= mainHoldAt;
+    const broadShort = missingShortCaptions.length >= shortHoldAt;
+    if (quotaHit || broadMain || broadShort) {
+      throw new Error(
+        `Caption publication gate: ${quotaHit ? "the YouTube caption quota was exhausted this run" : "most localized caption tracks are missing"} ` +
+          `(main missing [${missingMainCaptions.join(", ")}]; Short missing [${missingShortCaptions.join(", ")}]) - ` +
+          `holding both PRIVATE with no publishAt. Clear them with the Repair Captions workflow, then publish from a clean run.`
+      );
+    }
     console.error(
-      `CAPTION DEBT (video already published, run still successful): main missing ` +
+      `CAPTION DEBT (published, run still successful): main missing ` +
         `[${missingMainCaptions.join(", ")}]; Short missing [${missingShortCaptions.join(", ")}]. ` +
-        `Recorded in captions-status.json for separate repair - run the Repair Captions workflow for these languages.`
+        `Narrow debt does not hold the slot - recorded in captions-status.json for the Repair Captions workflow.`
     );
   }
   // CAPTION_PUBLICATION_GATE_END

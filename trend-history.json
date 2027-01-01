@@ -1,6 +1,24 @@
 {
   "picks": [
     {
+      "date": "2027-01-01",
+      "channel": "2",
+      "term": "Cpf Contribution Updates 2027",
+      "headline": null
+    },
+    {
+      "date": "2027-01-01",
+      "channel": "2",
+      "term": "Is Market Open Today",
+      "headline": null
+    },
+    {
+      "date": "2027-01-01",
+      "channel": "1",
+      "term": "Chatgpt",
+      "headline": null
+    },
+    {
       "date": "2026-12-30",
       "channel": "1",
       "term": "Kailum Graves",
@@ -461,25 +479,7 @@
       "channel": "3",
       "term": "Pbb Collab 3.0",
       "headline": null
-    },
-    {
-      "date": "2026-10-24",
-      "channel": "2",
-      "term": "Dublin Marathon",
-      "headline": null
-    },
-    {
-      "date": "2026-10-24",
-      "channel": "4",
-      "term": "Natural Gas",
-      "headline": null
-    },
-    {
-      "date": "2026-10-23",
-      "channel": "2",
-      "term": "Australia",
-      "headline": null
     }
   ],
-  "updated_at": "2026-12-30T02:04:04.438Z"
+  "updated_at": "2027-01-01T04:00:57.581Z"
 }

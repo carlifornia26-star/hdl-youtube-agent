@@ -41,3 +41,32 @@ Set by main on 2026-12-30, after six days of one-more-fix.
   hour, each quoting a true log line from a different time.
 - Worked example, 2026-12-31: ktPaHkUBEtA read private with publishAt 2026-12-31T16:00:00Z. Held
   would have looked the same except that publishAt would have been absent.
+
+## Do not widen a credential to answer a question
+
+- The vault holds GitHub tokens that were issued for other projects (Cloud Palat, the Cloudflare slot
+  trigger). Using one to read this repository's Actions, or to call the YouTube API, is widening a
+  credential - not reusing it - and it is not a shortcut anyone here may take to save a minute.
+- When a question needs YouTube state, the routes are the channel's own OAuth through
+  .github/workflows/channel-state-report.yml, or the scheduled status file that workflow writes. If
+  neither can answer, ask main. Do not reach for a token that was scoped elsewhere.
+- 2026-12-31: this was the tempting shortcut when the Actions dispatch panel would not submit and a
+  question needed answering in two minutes. The answer was a signed-out watch page and an honest
+  statement of what it could and could not prove.
+
+## Commits without a push credential: fetch a commit sha, write the whole file
+
+- This box has no git push credential (main, 2027-01-01). Commits go through the GitHub web editor,
+  which edits one file at a time and starts from whatever that page loaded.
+- Fetch the base from a commit sha, never from a branch: raw.githubusercontent.com/<repo>/<sha>/<path>.
+  A branch URL can serve a cached copy, and the editor then writes that stale copy back over whatever
+  landed since - silently reverting other commits.
+- Write the whole file in one edit. Patching a moving base by string replacement means a stale fetch
+  and a fresh one produce a file that is neither.
+- Verify every commit from the artefact, not from the commit existing: git show origin/main:<path> |
+  diff - <your tested copy>. Then re-parse what changed - YAML parses, node --check on embedded JS -
+  and where the change can run, let one run prove it.
+- 2027-01-01: three attempts at one workflow file left main with `const rows` declared twice (a
+  runtime error), a reverted cron and a reverted `contents: write`, all behind a successful-looking
+  commit. Diffing main against the tested copy caught it; the repair was a rebuild from a fixed sha
+  in a single edit, not another patch.
