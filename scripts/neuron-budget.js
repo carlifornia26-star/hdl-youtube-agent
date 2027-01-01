@@ -29,6 +29,14 @@ export const VIDEO_RUN_ESTIMATE_NEURONS = 2_925;
 // day something is miscalculated.
 export const START_CEILING_NEURONS = 7_000;
 
+// THE COUNTDOWN HOLDS HEADROOM (main, 2027-01-01). The countdown is the flagship and it runs LAST in
+// the UTC day, at 18:00Z, after the teasers - so a day the teasers spent heavily is a day the
+// countdown is refused. Run #53 on 1 January was skipped with 7,634 neurons committed against the
+// 7,000 ceiling and produced nothing, while the day failed channel-2 teaser had spent 3,829.2.
+// Reserving the countdown share turns the priority into arithmetic: a non-countdown lane is refused
+// at 7,000 less this reserve, and the countdown itself is still refused only at 7,000.
+export const COUNTDOWN_RESERVE_NEURONS = 2_000;
+
 // THE ONLY OTHER SPENDER WE KNOW OF (main, 2026-12-27): Cloud Palat's embeddings, 76 neurons a day,
 // hard-capped by design. Everything else on this account is ours. It is a named constant rather than
 // a number folded into the threshold so the next spender is added here, in one place, with a comment.
@@ -75,10 +83,12 @@ export function remainingForVideo(spentToday) {
   return Math.max(0, DAILY_FREE_NEURONS - IMAGE_LANE_RESERVE_NEURONS - spentToday);
 }
 
-export async function preflight({ required = VIDEO_RUN_ESTIMATE_NEURONS, ledgerPath = DEFAULT_LEDGER_PATH, now = new Date() } = {}) {
+export async function preflight({ required = VIDEO_RUN_ESTIMATE_NEURONS, reserve = 0, lane = "this lane", ledgerPath = DEFAULT_LEDGER_PATH, now = new Date() } = {}) {
   const ledger = await readLedger(ledgerPath, now);
   const committed = ledger.neurons + otherDailySpend();
-  const remaining = remainingForVideo(committed);
+  const heldBack = Math.max(0, Number(reserve) || 0);
+  const ceiling = START_CEILING_NEURONS - heldBack;
+  const remaining = Math.max(0, remainingForVideo(committed) - heldBack);
   if (ledger.corrupt) {
     return {
       ok: false,
@@ -89,14 +99,16 @@ export async function preflight({ required = VIDEO_RUN_ESTIMATE_NEURONS, ledgerP
       reason: `${ledgerPath} is unreadable, so today's video spend is unknown - refusing to spend rather than guess`,
     };
   }
-  if (committed >= START_CEILING_NEURONS) {
+  if (committed >= ceiling) {
+    const held = heldBack ? ` (${START_CEILING_NEURONS} less the ${heldBack}-neuron countdown reserve)` : "";
     return {
       ok: false,
       unknown: false,
       remaining,
       spent: ledger.neurons,
       required,
-      reason: `${committed.toFixed(0)} neurons committed today (${ledger.neurons.toFixed(0)} ours + ${otherDailySpend()} Cloud Palat embeddings) against a ${START_CEILING_NEURONS}-neuron start ceiling of the ${DAILY_FREE_NEURONS} pool - refusing to start`,
+      ceiling,
+      reason: `${committed.toFixed(0)} neurons committed today (${ledger.neurons.toFixed(0)} ours + ${otherDailySpend()} Cloud Palat embeddings) against a ${ceiling}-neuron start ceiling${held} of the ${DAILY_FREE_NEURONS} pool - refusing to start ${lane}`,
     };
   }
   if (remaining < required) {
@@ -104,12 +116,13 @@ export async function preflight({ required = VIDEO_RUN_ESTIMATE_NEURONS, ledgerP
       ok: false,
       unknown: false,
       remaining,
+      ceiling,
       spent: ledger.neurons,
       required,
       reason: `${remaining} neurons left for video today against a ${required}-neuron run - the pool cannot afford this run`,
     };
   }
-  return { ok: true, unknown: false, remaining, spent: ledger.neurons, required, reason: `${remaining} neurons left, run needs about ${required}` };
+  return { ok: true, unknown: false, remaining, spent: ledger.neurons, required, ceiling, reason: `${remaining} neurons left, run needs about ${required}` };
 }
 
 export async function recordRun({ runId = null, neurons, ledgerPath = DEFAULT_LEDGER_PATH, now = new Date() } = {}) {
