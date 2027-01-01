@@ -1,8 +1,8 @@
 {
   "channel": "2",
   "status": "failure",
-  "checkedAt": "2027-01-01T03:03:28.847Z",
-  "repositoryCommitSha": "7510dfd6e6167b36159f55369ce593f05dc44668",
+  "checkedAt": "2027-01-01T04:16:38.747Z",
+  "repositoryCommitSha": "c0ac8c19c6937b520c837c703dae7735d19bf67a",
   "captionTracks": {
     "videoId": "ktPaHkUBEtA",
     "engine": "argos-local",
