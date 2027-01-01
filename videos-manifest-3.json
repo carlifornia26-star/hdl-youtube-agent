@@ -1,6 +1,16 @@
 {
   "videos": [
     {
+      "video_id": "ktPaHkUBEtA",
+      "short_video_id": null,
+      "book_slug": "series-countdown",
+      "title": "10 New Series Everyone Will Be Talking About in December",
+      "description": null,
+      "duration_seconds": 539,
+      "published_at": "2026-12-31T16:00:30Z",
+      "recorded_after_the_fact": "Run 51 published this at 2026-12-31T16:00:30Z and failed later in the run, before the state commit, so the manifest never learned about it and the sweep could not see it. Recorded from the channel's own videos.list read in CHANNEL-STATUS.md (read at 2027-01-01T08:45:52Z) and the channel's public videos tab (8:59, public). Description and Short are null because the run's own record of them is gone; they are not guessed (main, 2027-01-01)."
+    },
+    {
       "video_id": "OWOGk8o5yxM",
       "short_video_id": "q7PB67oLq1Q",
       "book_slug": "series-countdown",
