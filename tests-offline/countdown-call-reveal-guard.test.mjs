@@ -35,7 +35,7 @@ test("the fixture is the shape that failed: 80 words, three scenes, accepted wit
 
 test("the new check fires on that answer and the gate then agrees", () => {
   const ensured = ensureRankReveals(answer(), [SHOW], RANK);
-  assert.deepEqual(ensured.prepended, ["#2 Unaccustomed Earth"]);
+  assert.deepEqual(ensured.restated, ["#2 Unaccustomed Earth"]);
   assert.equal(missingRankReveals(ensured.scenes, [SHOW], RANK).length, 0);
   assert.ok(ensured.scenes[0].line.startsWith("#2. Unaccustomed Earth."), ensured.scenes[0].line);
 });
@@ -55,7 +55,7 @@ test("the prepend states the rank and keeps every word the scene already had", (
 test("running it twice does not state the rank twice", () => {
   const once = ensureRankReveals(answer(), [SHOW], RANK);
   const twice = ensureRankReveals(once.scenes, [SHOW], RANK);
-  assert.deepEqual(twice.prepended, []);
+  assert.deepEqual(twice.restated, []);
   assert.equal(twice.scenes[0].line, once.scenes[0].line);
 });
 
@@ -63,19 +63,69 @@ test("an answer that already states the rank is left exactly as it is", () => {
   const scenes = answer();
   scenes[0] = { ...scenes[0], line: "#2. Unaccustomed Earth. Three generations move between Boston and Calcutta." };
   const ensured = ensureRankReveals(scenes, [SHOW], RANK);
-  assert.deepEqual(ensured.prepended, []);
+  assert.deepEqual(ensured.restated, []);
   assert.equal(ensured.scenes[0].line, scenes[0].line);
 });
 
 test("an intro or outro call has no rank to state and is untouched", () => {
   const scenes = answer();
   const ensured = ensureRankReveals(scenes, [], 1);
-  assert.deepEqual(ensured.prepended, []);
+  assert.deepEqual(ensured.restated, []);
   assert.deepEqual(ensured.scenes.map((s) => s.line), scenes.map((s) => s.line));
 });
 
 test("a show with no title in the record is not given a made-up reveal", () => {
   const ensured = ensureRankReveals(answer(), [{ name: "  " }], RANK);
-  assert.deepEqual(ensured.prepended, []);
+  assert.deepEqual(ensured.restated, []);
   assert.equal(ensured.scenes[0].line, answer()[0].line);
+});
+
+test("a scene that names the show in its own words is repaired, not stated twice", () => {
+  // Run 52900108275's #10: the writer named the show itself, this check did not recognise the form,
+  // and the prepend produced "Number 10, Off Campus. Diving into number 10, Off Campus, you notice".
+  const scenes = answer();
+  scenes[0] = { ...scenes[0], line: "Diving into number 10, Unaccustomed Earth, you notice the distance between the life chosen and the life left behind." };
+  const ensured = ensureRankReveals(scenes, [SHOW], RANK);
+  assert.deepEqual(ensured.restated, ["#2 Unaccustomed Earth"]);
+  assert.ok(ensured.scenes[0].line.startsWith("#2. Unaccustomed Earth. You notice"), ensured.scenes[0].line);
+  assert.equal(missingRankReveals(ensured.scenes, [SHOW], RANK).length, 0);
+  assert.equal((ensured.scenes[0].line.match(/Unaccustomed Earth/gi) || []).length, 1, "the show is named once, not twice");
+});
+
+test("a scene that already opens with the title only needs the rank in front of it", () => {
+  const scenes = answer();
+  scenes[0] = { ...scenes[0], line: "Unaccustomed Earth is a collection that moves between three families and two continents." };
+  const ensured = ensureRankReveals(scenes, [SHOW], RANK);
+  assert.equal(ensured.scenes[0].line, "#2. Unaccustomed Earth is a collection that moves between three families and two continents.");
+  assert.equal(missingRankReveals(ensured.scenes, [SHOW], RANK).length, 0);
+  assert.equal((ensured.scenes[0].line.match(/Unaccustomed Earth/gi) || []).length, 1);
+});
+
+test("the mangled #5 shape loses the clause that did not parse", () => {
+  // "With the network and premiere date at Number five, Lynley, you find yourself drawn into ..."
+  const scenes = answer();
+  scenes[0] = { ...scenes[0], line: "With the network and premiere date at Number five, Unaccustomed Earth, you find yourself drawn into a world of quiet consequence." };
+  const ensured = ensureRankReveals(scenes, [SHOW], RANK);
+  assert.equal(ensured.scenes[0].line, "#2. Unaccustomed Earth. You find yourself drawn into a world of quiet consequence.");
+  assert.doesNotMatch(ensured.scenes[0].line, /With the network/);
+});
+
+test("the rank is the entry's own position, never anything the guard derives", () => {
+  // Main, 2026-12-31: a guard that writes the wrong number in front of an entry is worse than the
+  // fault it repairs. The rank comes from rankStart - the entry's index in the show list - and from
+  // nothing else. Ten shows, so the first is #10 and the last is #1.
+  const ten = Array.from({ length: 10 }, (_, i) => ({ name: `Show ${10 - i}` }));
+  const scenes = ten.map((show) => ({ line: `Something about ${show.name} in the writer's own words.` }));
+  const ensured = ensureRankReveals(scenes, ten, 10);
+  assert.equal(ensured.restated.length, 10);
+  ten.forEach((show, k) => {
+    const rank = 10 - k;
+    assert.ok(
+      ensured.scenes[k].line.startsWith(`#${rank}. ${show.name}.`),
+      `entry at position ${k} should open with #${rank}. ${show.name}. - got "${ensured.scenes[k].line.slice(0, 40)}"`
+    );
+    assert.equal(missingRankReveals([ensured.scenes[k]], [show], rank).length, 0);
+    // and the wrong number is not in it: #10 must not appear in front of the #9 entry
+    assert.equal((ensured.scenes[k].line.match(/^#(\d+)\./) || [])[1], String(rank));
+  });
 });
