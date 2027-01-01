@@ -2,6 +2,12 @@
   "picks": [
     {
       "date": "2027-01-01",
+      "channel": "2",
+      "term": "Is Market Open Today",
+      "headline": null
+    },
+    {
+      "date": "2027-01-01",
       "channel": "1",
       "term": "Chatgpt",
       "headline": null
@@ -473,13 +479,7 @@
       "channel": "2",
       "term": "Dublin Marathon",
       "headline": null
-    },
-    {
-      "date": "2026-10-24",
-      "channel": "4",
-      "term": "Natural Gas",
-      "headline": null
     }
   ],
-  "updated_at": "2027-01-01T02:03:21.890Z"
+  "updated_at": "2027-01-01T02:57:25.044Z"
 }

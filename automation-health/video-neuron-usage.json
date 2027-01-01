@@ -1,6 +1,6 @@
 {
   "date": "2027-01-01",
-  "neurons": 2226.2,
+  "neurons": 2270,
   "runs": [],
   "calls": [
     {
@@ -497,6 +497,11 @@
       "model": "@cf/meta/m2m100-1.2b",
       "neurons": 1.2393,
       "at": "2027-01-01T02:54:24.686Z"
+    },
+    {
+      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "neurons": 43.8325,
+      "at": "2027-01-01T02:57:25.044Z"
     }
   ]
 }
