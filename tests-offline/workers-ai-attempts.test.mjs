@@ -34,3 +34,29 @@ test("a call that succeeds first time is not retried", async () => {
   assert.equal(out, "ok");
   assert.equal(calls, 1);
 });
+
+test("a transport failure gets one extra try without spending a content attempt", async () => {
+  // main, 2027-01-01: a 408 where the model never answered is not a wrong answer. It gets one
+  // retry of its own, so the call still gets its two content attempts afterwards.
+  let calls = 0;
+  const err = new Error("408 Request timeout");
+  err.transport = true;
+  err.retryable = true;
+  const out = await withRetry("test", async () => {
+    calls++;
+    if (calls <= 2) throw err;   // two timeouts: one transport retry, then the first content attempt
+    return "answered";
+  });
+  assert.equal(out, "answered");
+  assert.equal(calls, 3);
+});
+
+test("transport retries are bounded: only one, then the content budget decides", async () => {
+  let calls = 0;
+  const err = new Error("408 Request timeout");
+  err.transport = true;
+  err.retryable = true;
+  await assert.rejects(withRetry("test", async () => { calls++; throw err; }), /408/);
+  // one transport retry plus two content attempts
+  assert.equal(calls, 3);
+});
