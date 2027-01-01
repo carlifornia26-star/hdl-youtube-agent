@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import {
   DAILY_FREE_NEURONS, IMAGE_LANE_RESERVE_NEURONS, VIDEO_RUN_ESTIMATE_NEURONS,
-  START_CEILING_NEURONS, OTHER_DAILY_SPENDERS, otherDailySpend,
+  START_CEILING_NEURONS, COUNTDOWN_RESERVE_NEURONS, OTHER_DAILY_SPENDERS, otherDailySpend,
   addCallSpend, preflight, readLedger, recordRun, remainingForVideo,
 } from "../scripts/neuron-budget.js";
 
@@ -138,4 +138,35 @@ test("every AI call adds its own neurons when the lane names a ledger", async ()
     if (before === undefined) delete process.env.AI_SPEND_LEDGER;
     else process.env.AI_SPEND_LEDGER = before;
   }
+});
+
+test("the countdown reserve refuses the teaser at 5,000 while the countdown may still start", async () => {
+  // Run #53 on 1 January: 7,634 committed against a 7,000 ceiling, so the countdown was skipped and
+  // the day produced nothing, while the failed channel-2 teaser had spent 3,829.2. The reserve puts
+  // the countdown share beyond the teaser reach.
+  const ledgerPath = await tmpLedger();
+  await recordRun({ neurons: 5_500 - otherDailySpend(), ledgerPath });
+  const teaser = await preflight({ reserve: COUNTDOWN_RESERVE_NEURONS, lane: "the teaser", ledgerPath });
+  assert.equal(teaser.ok, false);
+  assert.match(teaser.reason, /countdown reserve/);
+  assert.match(teaser.reason, /the teaser/);
+  assert.equal(teaser.ceiling, START_CEILING_NEURONS - COUNTDOWN_RESERVE_NEURONS);
+  const countdown = await preflight({ ledgerPath });
+  assert.equal(countdown.ok, true);
+  assert.equal(countdown.ceiling, START_CEILING_NEURONS);
+});
+
+test("below the reserved ceiling the teaser still starts", async () => {
+  const ledgerPath = await tmpLedger();
+  await recordRun({ neurons: 3_000 - otherDailySpend(), ledgerPath });
+  const teaser = await preflight({ reserve: COUNTDOWN_RESERVE_NEURONS, lane: "the teaser", ledgerPath });
+  assert.equal(teaser.ok, true);
+});
+
+test("the reserve is subtracted from what is left, not only from the ceiling", async () => {
+  const ledgerPath = await tmpLedger();
+  await recordRun({ neurons: 4_800 - otherDailySpend(), ledgerPath });
+  const teaser = await preflight({ reserve: COUNTDOWN_RESERVE_NEURONS, lane: "the teaser", ledgerPath });
+  assert.equal(teaser.ok, false);
+  assert.match(teaser.reason, /cannot afford this run/);
 });
