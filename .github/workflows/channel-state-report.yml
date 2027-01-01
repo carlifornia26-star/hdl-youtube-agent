@@ -15,9 +15,16 @@ on:
         description: How many recent uploads per channel to compare
         required: false
         default: "15"
+  schedule:
+    # Hourly (main, 2027-01-01): this run now writes CHANNEL-STATUS.md, so a live question is
+    # answered by reading a file at a commit instead of by dispatching a workflow from the Actions
+    # panel. Hourly is enough - the publish slots are fixed and the file prints its own read time,
+    # so a stale line is visible as stale. The dispatch path above stays: it is still the route
+    # when the file is behind and the question cannot wait for the next hour.
+    - cron: "17 * * * *"
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: channel-state-report
@@ -126,11 +133,37 @@ jobs:
             }
           }
 
+          const rows = lines
+            .map((line) => {
+              const m = line.match(/newest (\S+)$/);
+              return { line, newest: m ? m[1] : "" };
+            })
+            .sort((a, b) => String(b.newest).localeCompare(String(a.newest)));
+          const ordered = rows.map((r) => r.line);
+          const verdict = disagreements === 0
+            ? "All four channels agree with their manifests over their recent uploads."
+            : `${disagreements} channel(s) disagree with their manifest.`;
           console.log("Pipeline uploads only: a video published to these channels by another route (a Studio upload, another lane) will not appear in this report.\n");
-          console.log(lines.join("\n"));
-          console.log(disagreements === 0
-            ? "\nAll four channels agree with their manifests over their recent uploads."
-            : `\n${disagreements} channel(s) disagree with their manifest.`);
+          console.log(ordered.join("\n"));
+          console.log("\n" + verdict);
           fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,
-            "### Manifest vs channel\n\nPipeline uploads only. A video published to these channels by another route, such as a Studio upload or another lane, will not appear here.\n\n```\n" + lines.join("\n") + "\n```\n");
+            "### Manifest vs channel\n\nPipeline uploads only. A video published to these channels by another route, such as a Studio upload or another lane, will not appear here.\n\n```\n" + ordered.join("\n") + "\n```\n");
+          fs.writeFileSync("CHANNEL-STATUS.md", [
+            "# Channel status",
+            "",
+            "Read at " + new Date().toISOString() + ".",
+            "",
+            "Written by the Channel state report workflow: hourly at :17 past the hour, or on demand. Only as current as that read time.",
+            "",
+            "Pipeline uploads only. Each line compares a channel against the repository manifests. A video published to these channels by another route - a Studio upload, another lane - will not appear here, so a gap in this file can be a gap in the record rather than a gap on the channel.",
+            "",
+            "One line per channel, newest upload first. `manifest` is what the repository holds; `channel last` is what the channel serves.",
+            "",
+            "```",
+            ordered.join("\n"),
+            "```",
+            "",
+            verdict,
+            "",
+          ].join("\n"));
           NODE
