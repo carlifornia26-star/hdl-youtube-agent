@@ -185,6 +185,24 @@ jobs:
           retention-days: 30
           if-no-files-found: ignore
 
+      - name: Extract the frames the visual check needs
+        if: always()
+        run: |
+          set -euo pipefail
+          MASTER=$(ls -S build/*.mp4 2>/dev/null | grep -v short_vertical | head -1 || true)
+          if [ -z "${MASTER:-}" ] || [ ! -f "$MASTER" ]; then
+            echo "::notice title=No master to sample::No rendered master in build/, so no frames this run."
+            exit 0
+          fi
+          DUR=$(ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 "$MASTER")
+          START=$(awk -v d="$DUR" 'BEGIN{s=d-6; if (s<0) s=0; printf "%.3f", s}')
+          mkdir -p build/qc/frames/opening build/qc/frames/ending
+          ffmpeg -v error -y -t 40 -i "$MASTER" -vf "fps=2,scale=1280:-2" -q:v 5 build/qc/frames/opening/f_%03d.jpg
+          ffmpeg -v error -y -ss "$START" -i "$MASTER" -vf "scale=1280:-2" -vsync 0 -q:v 5 build/qc/frames/ending/e_%03d.jpg
+          echo "MASTER: $MASTER"
+          echo "DURATION: ${DUR}s"
+          echo "OPENING FRAMES: $(ls build/qc/frames/opening | wc -l) at 2 fps across the first 40s"
+          echo "ENDING FRAMES: $(ls build/qc/frames/ending | wc -l) across the last 6s, starting ${START}s"
       - name: Upload run artifacts
         if: always()
         uses: actions/upload-artifact@v4
