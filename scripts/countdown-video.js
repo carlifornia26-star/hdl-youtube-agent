@@ -2659,7 +2659,7 @@ async function main() {
   const missingCaptions = VIDEO_LANGS.filter((l) => captionStatus[l] !== "ok");
   if (missingCaptions.length) {
     console.error(
-      `Caption debt (scheduling anyway per owner instruction 2026-11-10): main missing [${missingCaptions.join(", ")}]. ` +
+      `Caption debt (recorded, non-blocking): main missing [${missingCaptions.join(", ")}]. ` +
       `Recorded in captions-status.json for separate repair; this run still fails loudly so the debt stays visible.`
     );
     process.exitCode = 1;
@@ -2751,7 +2751,10 @@ async function main() {
     }
   } catch (e) {
     shortVideoId = null;
-    console.warn(`SHORT_SKIPPED: no Short today (${e.message}). The long video is unaffected - it is already scheduled.`);
+    console.warn(
+      `SHORT_SKIPPED: no Short today (${e.message}). The long video is unaffected - ` +
+        (reviewHold ? `it is private with no publishAt under the review hold.` : `it is already scheduled.`)
+    );
   }
 
   if (reviewHold) {
