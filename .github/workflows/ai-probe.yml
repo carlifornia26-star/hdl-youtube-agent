@@ -48,4 +48,14 @@ jobs:
             exit 0
           fi
           git commit -m "Record the AI probe dispatch [skip ci]"
+          # A bare push is a latent failure now that two lanes commit to one repository (main,
+          # 2027-01-01): rebase onto whatever main is and push once more before failing.
+          if git push; then
+            echo "Probe record pushed on the first attempt."
+            exit 0
+          fi
+          echo "main moved under this run: rebasing onto origin/main and pushing once more."
+          git fetch origin main
+          git rebase origin/main
           git push
+
