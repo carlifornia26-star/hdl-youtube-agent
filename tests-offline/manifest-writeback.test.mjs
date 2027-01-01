@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { markHeld, markDeleted, manifestPathFor } from "../scripts/manifest-writeback.js";
+import { markHeld, markDeleted, recordHeld, manifestPathFor } from "../scripts/manifest-writeback.js";
 
 async function fixture() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "manifest-writeback-"));
@@ -78,4 +78,50 @@ test("each channel maps to its own manifest", () => {
   assert.match(manifestPathFor(3), /videos-manifest-3\.json$/);
   assert.match(manifestPathFor(4), /videos-manifest-4\.json$/);
   assert.throws(() => manifestPathFor(9), /No manifest known/);
+});
+
+test("recordHeld writes a hold for a video the manifest never recorded", async () => {
+  // The 31 December case: OWOGk8o5yxM and its Short were held by the run's own review gate before
+  // anything wrote them down, so there was no entry to mark. Recording it is what stops a private
+  // video with no publish date reading as a pending publish.
+  const { root, file } = await fixture();
+  const result = await recordHeld({
+    channel: 3,
+    videoId: "OWOGk8o5yxM",
+    shortVideoId: "q7PB67oLq1Q",
+    reason: "run 50 review hold; the four defects were fixed the same morning",
+    runUrl: "https://github.com/o/r/actions/runs/52886798628",
+    at: "2026-12-31T03:07:07Z",
+    root,
+  });
+  assert.equal(result.changed, true);
+  assert.equal(result.created, true);
+  const after = JSON.parse(await fs.readFile(file, "utf8"));
+  assert.equal(after.videos.length, 3);
+  const entry = after.videos[0];
+  assert.equal(entry.video_id, "OWOGk8o5yxM");
+  assert.equal(entry.short_video_id, "q7PB67oLq1Q");
+  assert.equal(entry.published_at, null);
+  assert.equal(entry.held_at, "2026-12-31T03:07:07Z");
+  assert.match(entry.held_reason, /review hold/);
+  assert.equal(entry.held_by_run, "https://github.com/o/r/actions/runs/52886798628");
+  assert.equal(entry.title, null);
+});
+
+test("recordHeld on an id that already has an entry goes through markHeld, not a second entry", async () => {
+  const { root, file } = await fixture();
+  const result = await recordHeld({ channel: 3, videoId: "JWH4gIeVMT4", reason: "held after the fact", root });
+  assert.equal(result.created, false);
+  assert.equal(result.found, true);
+  assert.equal(result.previousPublishedAt, "2026-12-22T16:00:00Z");
+  const after = JSON.parse(await fs.readFile(file, "utf8"));
+  assert.equal(after.videos.length, 2);
+  const entry = after.videos.find((v) => v.video_id === "JWH4gIeVMT4");
+  assert.equal(entry.published_at, null);
+  assert.equal(entry.held_reason, "held after the fact");
+});
+
+test("recordHeld refuses a hold with no reason", async () => {
+  const { root } = await fixture();
+  await assert.rejects(() => recordHeld({ channel: 3, videoId: "newId", reason: "  ", root }), /needs a human reason/);
 });
