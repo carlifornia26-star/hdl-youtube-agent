@@ -182,4 +182,18 @@ jobs:
           git config user.email "actions@users.noreply.github.com"
           git add CHANNEL-STATUS.md
           git commit -m "Update channel status [skip ci]"
+          # main moves under this run, and that is the normal case now (main, 2027-01-01): two lanes
+          # commit to one repository. A bare push is a latent failure - the first scheduled fire of
+          # this workflow, run #6 at 17:33:15Z, died exactly here because three commits landed while
+          # it was running. Rebase onto whatever main is now and push once more; if that fails too,
+          # fail loudly rather than leave a stale file and a green run.
+          if git push; then
+            echo "Channel status pushed on the first attempt."
+            exit 0
+          fi
+          echo "main moved under this run: rebasing onto origin/main and pushing once more."
+          git fetch origin main
+          git rebase origin/main
           git push
+          echo "Channel status pushed after the rebase."
+
