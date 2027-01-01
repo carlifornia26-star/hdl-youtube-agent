@@ -178,18 +178,26 @@ test("publication gate: English fail-closed on main+Short, translated-track debt
     const fakeProcess = { exitCode: 0 };
     return { fn: () => check(...args, fakeProcess, silent), fakeProcess };
   };
-  // Localized-track debt now HOLDS publication (main, 2027-01-01), replacing the 2026-12-21 rule
-  // that let a run publish with translated tracks missing. On 31 December a run exhausted the
-  // YouTube Data API quota inside its own caption loop, logged "quota already exhausted this run;
-  // skipping caption" for most languages and uploaded anyway. A run that could not upload its
-  // localized captions does not publish, the same way a run that cannot reach 60fps does not.
+  // Narrow debt does not hold the slot; broad debt and quota exhaustion do (main, 2027-01-01).
+  // One flaky non-English track is repair work, not a lost day; most tracks missing, or the
+  // caption quota exhausted inside the run, means the video ships English-only while looking
+  // complete - which is the fault that reached channel 2 on 31 December.
   for (const status of [undefined, "failed:after-retry", "skipped:no-localization"]) {
-    const { fn } = probe(true, langs, { ...good, ja: status }, "short-id", ["es", "pt", "hi"], short);
-    assert.throws(fn, /localized caption tracks missing/, `translated debt (ja=${status}) must hold publication`);
+    const { fn, fakeProcess } = probe(true, langs, { ...good, ja: status }, "short-id", ["es", "pt", "hi"], short);
+    assert.doesNotThrow(fn, `a single failed translated track (ja=${status}) must not hold publication`);
+    assert.equal(fakeProcess.exitCode, 0);
   }
   {
     const { fn } = probe(true, langs, good, "short-id", ["es", "pt", "hi"], { ...short, pt: "failed" });
-    assert.throws(fn, /localized caption tracks missing/, "Short translated debt must hold publication");
+    assert.doesNotThrow(fn, "a single failed Short track must not hold publication");
+  }
+  {
+    const { fn } = probe(true, langs, { es: "ok", pt: "failed", hi: "failed", ja: "failed" }, "short-id", ["es", "pt", "hi"], short);
+    assert.throws(fn, /most localized caption tracks are missing/, "most tracks missing must hold publication");
+  }
+  {
+    const { fn } = probe(true, langs, { ...good, ja: "failed:quota already exhausted this run; skipping caption." }, "short-id", ["es", "pt", "hi"], short);
+    assert.throws(fn, /caption quota was exhausted/, "a quota-exhausted run must hold publication");
   }
   // Fully captioned main + Short: no debt, exitCode untouched. No Short: no Short debt.
   for (const args of [
