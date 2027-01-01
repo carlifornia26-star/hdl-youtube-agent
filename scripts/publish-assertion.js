@@ -134,15 +134,23 @@ async function assertPublishStuckOnce({ videoId, expectPublishAt = null, youtube
 // For the status sweep: a video we recorded as publishing at <at> should be public by now.
 export async function assertWentLive({ videoId, scheduledFor, graceMinutes = 90, youtube = null }) {
   const state = await readVideoState({ videoId, youtube });
-  if (!state.found) return { ...state, live: false, reason: "not visible to these credentials" };
-  if (state.privacyStatus === "public" && state.publishedAt) return { ...state, live: true };
+  if (!state.found) return { ...state, live: false, pending: false, reason: "not visible to these credentials" };
+  // public is public (main, 2027-01-01). A public video whose publishedAt is missing is a gap in
+  // YouTube's own field, not evidence that it never published: sweep run #9 called l2Uan0N1sNg a
+  // MISSED PUBLISH while privacyStatus was "public", and the watch page and the channel's /videos
+  // tab both showed it. Requiring publishedAt made the check red on a video that was live.
+  if (state.privacyStatus === "public") return { ...state, live: true, pending: false };
   const due = new Date(scheduledFor).getTime() + graceMinutes * 60_000;
   if (Number.isFinite(due) && Date.now() < due) {
-    return { ...state, live: false, reason: `not due yet (${scheduledFor} + ${graceMinutes}m)` };
+    // Not due yet is its own outcome, not a failure (main, 2027-01-01). Inside the grace window the
+    // sweep cannot know anything about this video, so it says how and passes. Treating it as a miss
+    // is why the sweep was red on 7 of 8 runs since 25 December, which hid every real miss.
+    return { ...state, live: false, pending: true, reason: `not due yet (${scheduledFor} + ${graceMinutes}m)` };
   }
   return {
     ...state,
     live: false,
+    pending: false,
     reason: `should have published at ${scheduledFor} and did not (privacy=${state.privacyStatus ?? "?"}, publishAt=${state.publishAt ?? "none"})`,
   };
 }
