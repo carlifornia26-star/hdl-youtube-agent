@@ -65,7 +65,7 @@ async function main() {
       if (v.video_id) entries.push({ id: v.video_id, kind: "video", scheduledFor: v.published_at });
       if (v.short_video_id) entries.push({ id: v.short_video_id, kind: "short", scheduledFor: v.published_at });
     }
-    console.log(`channel ${ch}: ${due.length} manifest entri(ies) due in the last ${days} day(s), ${entries.length} item(s) including Shorts`);
+    console.log(`channel ${ch}: ${due.length} manifest entr(ies) due in the last ${days} day(s), ${entries.length} item(s) including Shorts`);
     for (const e of entries) {
       const result = await assertWentLive({ videoId: e.id, scheduledFor: e.scheduledFor, youtube });
       checked.push(result);
