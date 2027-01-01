@@ -24,11 +24,12 @@ test("a failure after the publish keeps exit status 0 and names the break", () =
   assert.match(handler, /console\.error\(err\);\s*\n\s*process\.exitCode = 1;/);
 });
 
-test("localized caption debt now holds publication instead of publishing with a note", () => {
-  // main, 2027-01-01: the gate refuses rather than publishing with debt, so a run that could not
-  // upload its localized tracks leaves both videos private with no publishAt.
+test("narrow caption debt publishes with a note; broad debt refuses", () => {
+  // main, 2027-01-01: a single non-English track failing is debt to repair, not a lost slot;
+  // quota exhaustion or most tracks missing holds both videos private with no publishAt.
   const gate = src.split("// CAPTION_PUBLICATION_GATE_BEGIN")[1].split("// CAPTION_PUBLICATION_GATE_END")[0];
   assert.doesNotMatch(gate, /^\s*process\.exitCode = 1;$/m);
-  assert.match(gate, /Caption publication gate: localized caption tracks missing/);
+  assert.match(gate, /CAPTION DEBT \(published, run still successful\)/);
+  assert.match(gate, /Caption publication gate: \$\{quotaHit \? "the YouTube caption quota was exhausted this run" : "most localized caption tracks are missing"\}/);
   assert.match(gate, /holding both PRIVATE with no publishAt/);
 });
