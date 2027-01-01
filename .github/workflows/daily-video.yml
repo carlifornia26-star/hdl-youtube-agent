@@ -523,8 +523,11 @@ jobs:
         run: |
           set -euo pipefail
           node --input-type=module -e '
-            import { preflight } from "./scripts/neuron-budget.js";
-            const r = await preflight();
+            import { preflight, COUNTDOWN_RESERVE_NEURONS } from "./scripts/neuron-budget.js";
+            // The countdown holds 2,000 neurons of headroom (main, 2027-01-01): this lane is refused
+            // at 5,000 committed, the countdown only at 7,000, because the countdown runs last and
+            // must not be starved by the lanes that run before it.
+            const r = await preflight({ reserve: COUNTDOWN_RESERVE_NEURONS, lane: "the teaser" });
             console.error(`Workers AI allowance: ${r.reason}`);
             if (!r.ok) console.error(`::notice title=Run skipped on allowance::${r.reason}. The pool resets 00:00 UTC; this run stops cleanly instead of dying mid-render on a 429.`);
             console.log(`skip=${r.ok ? "false" : "true"}`);
