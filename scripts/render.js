@@ -274,7 +274,14 @@ const DIMENSIONS = {
   vertical: { w: 1080, h: 1920, fontsize: 78 },
 };
 
+export function frameAlignedDuration(seconds, fps = OUTPUT_FPS) {
+  const s = Number(seconds);
+  if (!Number.isFinite(s) || s <= 0) return seconds;
+  return Math.max(1, Math.ceil(s * fps - 1e-9)) / fps;
+}
+
 export async function buildScene({ clipPath, duration, text, outPath, voicePath, orientation = "landscape", captionStyle = CAPTION_STYLE_POOL[0] }) {
+  duration = frameAlignedDuration(duration);
   await assertVideoQuality(clipPath, { source: true, orientation });
   const dim = DIMENSIONS[orientation] || DIMENSIONS.landscape;
   const captionY = `h*${captionStyle.yFrac}`;
