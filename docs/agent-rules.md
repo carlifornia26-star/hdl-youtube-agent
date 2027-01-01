@@ -33,6 +33,26 @@ slot but is a Short (vertical, about a minute, `#Shorts` in the title) must not 
 countdown. Distinguish on the video's own metadata, never on the hour alone, and keep the
 refusal loud when it does fire: name the video id, the slot, and both sources.
 
+## Two quotas, two reset times
+
+Anything that dispatches this pipeline has to clear two independent pools, and they reset
+six hours apart:
+
+- Workers AI resets 00:00Z. The preflight refuses a run that would pass the day's start
+  ceiling, and it prints the figure it used.
+- The YouTube Data API resets 00:00 Pacific, which in January is 08:00Z. Uploads, caption
+  inserts and every other API call draw on it, and it runs out long before the day does.
+
+A run that clears the first and not the second renders the whole video and then dies at the
+upload. It still spends the Workers AI neurons - the expensive half - and produces nothing
+that can publish. On 1 January 2027 the countdown was refused three times on the Workers AI
+ceiling while the YouTube quota was already gone by 22:09Z, and a dispatch planned for 00:05Z
+moved to 08:05Z for exactly this reason.
+
+So when a run has to both build and publish, dispatch it after 08:00Z, not after 00:00Z. When
+it only has to build - a render proof, an encode test - the earlier window is fine, and the
+report should say it cannot upload and why.
+
 ## State
 
 An entry that records upload time as publication time is worse than a null. When publishAt
