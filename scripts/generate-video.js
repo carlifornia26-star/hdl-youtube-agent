@@ -2264,21 +2264,35 @@ async function main() {
   const missingShortCaptions = shortVideoId
     ? SHORT_CAPTION_LANGS.filter((lang) => shortCaptionStatus[lang] !== "ok") : [];
   if (missingMainCaptions.length || missingShortCaptions.length) {
-    // 2027-01-01 (main): a run that could not upload its localized caption tracks does not publish,
-    // the same way a run that cannot reach 60fps does not publish. This replaces the 2026-12-21
-    // "caption debt does not hold publication" rule for localized tracks. On 31 December a run
-    // exhausted the YouTube Data API quota inside its own caption loop, logged "quota already
-    // exhausted this run; skipping caption" for most languages, and uploaded anyway: a video went
-    // out looking complete with most of its translations missing, and nothing in the record told
-    // a reader which one it was. If holding the pair costs a slot, it costs a slot.
-    // The debt is still named by language and still written to captions-status.json, so the
-    // Repair Captions workflow can clear it; what changes is that the pair stays PRIVATE with no
-    // publishAt instead of going live.
-    throw new Error(
-      `Caption publication gate: localized caption tracks missing (main missing ` +
-        `[${missingMainCaptions.join(", ")}]; Short missing [${missingShortCaptions.join(", ")}]) - ` +
-        `holding both PRIVATE with no publishAt. Clear them with the Repair Captions workflow, then ` +
-        `publish from a clean run.`
+    // 2027-01-01 (main): hold publication when the debt is broad, not when it is narrow.
+    // - English missing is already a hold above: it is what YouTube dubbing reads, so without it
+    //   the video cannot be dubbed at all.
+    // - Quota exhausted inside this run, or most of the expected tracks missing, is a hold. That is
+    //   the fault found on 31 December: a run logged "quota already exhausted this run; skipping
+    //   caption" for most languages and uploaded anyway, so the video went out looking complete and
+    //   was effectively English-only, with nothing in the record saying so.
+    // - A single non-English track failing is debt, not a lost slot. It is named here by language
+    //   and written to captions-status.json for the Repair Captions workflow, and the pair
+    //   publishes as it always did.
+    // This replaces both the 2026-12-21 rule that no translated-track debt holds publication and
+    // the same-day rule that all of it does.
+    const quotaHit = [...Object.values(captionStatus), ...Object.values(shortCaptionStatus || {})]
+      .some((v) => /quota already exhausted/i.test(String(v)));
+    const mainHoldAt = Math.max(1, Math.ceil(VIDEO_LANGS.length / 2));
+    const shortHoldAt = Math.max(1, Math.ceil(SHORT_CAPTION_LANGS.length / 2));
+    const broadMain = missingMainCaptions.length >= mainHoldAt;
+    const broadShort = missingShortCaptions.length >= shortHoldAt;
+    if (quotaHit || broadMain || broadShort) {
+      throw new Error(
+        `Caption publication gate: ${quotaHit ? "the YouTube caption quota was exhausted this run" : "most localized caption tracks are missing"} ` +
+          `(main missing [${missingMainCaptions.join(", ")}]; Short missing [${missingShortCaptions.join(", ")}]) - ` +
+          `holding both PRIVATE with no publishAt. Clear them with the Repair Captions workflow, then publish from a clean run.`
+      );
+    }
+    console.error(
+      `CAPTION DEBT (published, run still successful): main missing ` +
+        `[${missingMainCaptions.join(", ")}]; Short missing [${missingShortCaptions.join(", ")}]. ` +
+        `Narrow debt does not hold the slot - recorded in captions-status.json for the Repair Captions workflow.`
     );
   }
   // CAPTION_PUBLICATION_GATE_END
