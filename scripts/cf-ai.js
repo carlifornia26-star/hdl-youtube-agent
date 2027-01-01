@@ -1677,13 +1677,21 @@ export function getTodaysEvidenceItem(slug, date = new Date(), channelOffset = 0
 // Callers decide what to do with flags (log, one revision pass, manifest record). Being a
 // heuristic, it has both false positives and blind spots; the overlap score is logged with
 // every flag so thresholds can be tuned from real runs instead of guessed.
-export function lintUnsupportedClaims(scenes, allowedFacts = []) {
+export function lintUnsupportedClaims(scenes, allowedFacts = [], options = {}) {
   const norm = (t) => String(t).toLowerCase().replace(/[^a-z0-9%\s]/g, " ").replace(/\s+/g, " ").trim();
   const allowed = allowedFacts.map((f) => norm(`${f.fact} ${f.source}`));
   const allowedDigits = new Set();
   for (const a of allowed) {
     for (const m of a.matchAll(/\d[\d\s,.]*\d|\d/g)) allowedDigits.add(m[0].replace(/[\s,.]/g, ""));
   }
+  // Keyword numbers are sourced (main, 2027-01-01). The run is told to target terms from
+  // keywords-daily.json / keywords-weekly.json, the writer builds sentences around those terms, and a
+  // dated term carries a number - "Cpf Contribution Updates 2027". Without this, the lint rejects the
+  // instruction it was given: run 53078363264 died on exactly that on 1 January 2027, flagging "2027"
+  // with no source claim behind it. The check itself is not weakened: a number with no keyword behind
+  // it still fails, and the number has to match a keyword token exactly, not merely be a year.
+  const keywordText = (Array.isArray(options.keywords) ? options.keywords : []).join(" ");
+  for (const m of keywordText.matchAll(/\d[\d\s,.]*\d|\d/g)) allowedDigits.add(m[0].replace(/[\s,.]/g, ""));
   const SOURCE_CLAIM = /\b(study|studies|survey|poll|researchers?|scientists?|professor|university|institute|journal|according to|report found|data shows|historians?)\b/i;
   // Fabricated social proof (owner review 2026-11-03): claiming a viewer/commenter asked or said
   // something is only honest when a genuine comment was supplied in the prompt. Without one,
