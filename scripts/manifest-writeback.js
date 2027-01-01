@@ -68,3 +68,41 @@ export async function markDeleted({ channel, videoId, reason, runUrl = null, at 
   await writeManifest(file, data);
   return { changed: true, found: true, file, removedPublishedAt: removed.published_at ?? null, reason: why, at: at || new Date().toISOString() };
 }
+
+// A hold for a video the manifest never recorded. markHeld edits an entry; when there is no entry -
+// run 50's review-hold pair on 31 December, held before anything wrote it down - there is nothing to
+// edit, and that absence is what makes a private video with no publish date read as a pending
+// publish. This records it as a hold with the same fields markHeld writes, so the record says what
+// the video is instead of saying nothing (main, 2027-01-01). An id that already has an entry goes
+// through markHeld, so there is still exactly one way a hold is written.
+export async function recordHeld({
+  channel,
+  videoId,
+  shortVideoId = null,
+  title = null,
+  reason,
+  runUrl = null,
+  at = null,
+  root = process.cwd(),
+}) {
+  const why = String(reason || "").trim();
+  if (!why) throw new Error("recordHeld needs a human reason - a hold with no reason is the same silence this fixes");
+  const file = manifestPathFor(channel, root);
+  const data = await readManifest(file);
+  const existing = data.videos.find((v) => v.video_id === videoId);
+  if (existing) {
+    const held = await markHeld({ channel, videoId, reason: why, runUrl, at, root });
+    return { ...held, created: false };
+  }
+  data.videos.unshift({
+    video_id: videoId,
+    short_video_id: shortVideoId || null,
+    title: title || null,
+    published_at: null,
+    held_at: at || new Date().toISOString(),
+    held_reason: why,
+    held_by_run: runUrl,
+  });
+  await writeManifest(file, data);
+  return { changed: true, created: true, found: false, file };
+}
