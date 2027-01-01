@@ -126,10 +126,11 @@ jobs:
             }
           }
 
+          console.log("Pipeline uploads only: a video published to these channels by another route (a Studio upload, another lane) will not appear in this report.\n");
           console.log(lines.join("\n"));
           console.log(disagreements === 0
             ? "\nAll four channels agree with their manifests over their recent uploads."
             : `\n${disagreements} channel(s) disagree with their manifest.`);
           fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,
-            "### Manifest vs channel\n\n```\n" + lines.join("\n") + "\n```\n");
+            "### Manifest vs channel\n\nPipeline uploads only. A video published to these channels by another route, such as a Studio upload or another lane, will not appear here.\n\n```\n" + lines.join("\n") + "\n```\n");
           NODE
