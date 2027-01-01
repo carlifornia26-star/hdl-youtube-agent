@@ -56,16 +56,22 @@ async function main() {
       const at = v.published_at ? new Date(v.published_at).getTime() : NaN;
       return Number.isFinite(at) && at >= cutoff && at <= horizon;
     });
-    console.log(`channel ${ch}: ${due.length} video(s) due in the last ${days} day(s)`);
+    // Shorts too (main, 2027-01-01): the sweep read only video_id, so a Short that never went public
+    // had no line at all. WlhGs2iiEt0 was invisible to it while it was being asked about.
+    const entries = [];
     for (const v of due) {
-      const result = await assertWentLive({ videoId: v.video_id, scheduledFor: v.published_at, youtube });
+      if (v.video_id) entries.push({ id: v.video_id, kind: "video", scheduledFor: v.published_at });
+      if (v.short_video_id) entries.push({ id: v.short_video_id, kind: "short", scheduledFor: v.published_at });
+    }
+    console.log(`channel ${ch}: ${due.length} manifest entri(ies) due in the last ${days} day(s), ${entries.length} item(s) including Shorts`);
+    for (const e of entries) {
+      const result = await assertWentLive({ videoId: e.id, scheduledFor: e.scheduledFor, youtube });
       checked.push(result);
-      const line = `channel ${ch} ${v.video_id} scheduled ${v.published_at}: ${
-        result.live ? "LIVE" : `NOT LIVE - ${result.reason}`
-      }`;
-      console.log(line);
-      if (!result.live) {
-        misses.push({ channel: ch, videoId: v.video_id, scheduledFor: v.published_at, state: result });
+      // Three outcomes, not two (main, 2027-01-01): LIVE, NOT DUE YET (passes), NOT LIVE (fails).
+      const verdict = result.live ? "LIVE" : result.pending ? `NOT DUE YET - ${result.reason}` : `NOT LIVE - ${result.reason}`;
+      console.log(`channel ${ch} ${e.kind} ${e.id} scheduled ${e.scheduledFor}: ${verdict}`);
+      if (!result.live && !result.pending) {
+        misses.push({ channel: ch, videoId: e.id, scheduledFor: e.scheduledFor, state: result });
       }
     }
   }
