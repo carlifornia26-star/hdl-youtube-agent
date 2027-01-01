@@ -62,7 +62,8 @@ import {
   extendMasterToSeconds,
   assertVideoQuality,
   getLastOutputQuality,
-  CAPTION_STYLE_POOL,} from "./render.js";
+  CAPTION_STYLE_POOL,
+} from "./render.js";
 import { fetchBackgroundMusic, attributionLine } from "./music.js";
 import { loadUsedMusicTitles, saveUsedMusicTitles } from "./music-history.js";
 import { loadUsedClipIds, saveUsedClipIds } from "./scene-history.js";
@@ -1766,7 +1767,7 @@ export function repeatedSpokenSentences(scenes, { minWords = 12 } = {}) {
 // rather than doubling up at the same moment. A miss is still logged loudly, with the event name and
 // run start, because a late run is a scheduling fault worth seeing - it just no longer decides the
 // publish time.
-export function computeScheduledPublishAt(export function computeScheduledPublishAt(nowMs = Date.now(), claimedSlots = []) {
+export function computeScheduledPublishAt(nowMs = Date.now(), claimedSlots = []) {
   const hour = Number(process.env.PUBLISH_HOUR_UTC);
   const minute = Number(process.env.PUBLISH_MINUTE_UTC);
   if (!Number.isInteger(hour) || hour < 0 || hour > 23 ||
