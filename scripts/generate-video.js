@@ -2264,16 +2264,21 @@ async function main() {
   const missingShortCaptions = shortVideoId
     ? SHORT_CAPTION_LANGS.filter((lang) => shortCaptionStatus[lang] !== "ok") : [];
   if (missingMainCaptions.length || missingShortCaptions.length) {
-    // 2026-12-21 (main): a run that has published is a successful run. Run 50252179769 published
-    // ISpggIpktjo and then exited 1 on caption debt, so Actions showed a red run for a video that
-    // was live - which hides the real failures among false ones. The debt still has to be visible:
-    // it is named here by language, written to captions-status.json and to the run's health record,
-    // and it is what the Repair Captions workflow exists to clear. What changes is only the exit
-    // status, which now reflects the publish.
-    console.error(
-      `CAPTION DEBT (video already published, run still successful): main missing ` +
-        `[${missingMainCaptions.join(", ")}]; Short missing [${missingShortCaptions.join(", ")}]. ` +
-        `Recorded in captions-status.json for separate repair - run the Repair Captions workflow for these languages.`
+    // 2027-01-01 (main): a run that could not upload its localized caption tracks does not publish,
+    // the same way a run that cannot reach 60fps does not publish. This replaces the 2026-12-21
+    // "caption debt does not hold publication" rule for localized tracks. On 31 December a run
+    // exhausted the YouTube Data API quota inside its own caption loop, logged "quota already
+    // exhausted this run; skipping caption" for most languages, and uploaded anyway: a video went
+    // out looking complete with most of its translations missing, and nothing in the record told
+    // a reader which one it was. If holding the pair costs a slot, it costs a slot.
+    // The debt is still named by language and still written to captions-status.json, so the
+    // Repair Captions workflow can clear it; what changes is that the pair stays PRIVATE with no
+    // publishAt instead of going live.
+    throw new Error(
+      `Caption publication gate: localized caption tracks missing (main missing ` +
+        `[${missingMainCaptions.join(", ")}]; Short missing [${missingShortCaptions.join(", ")}]) - ` +
+        `holding both PRIVATE with no publishAt. Clear them with the Repair Captions workflow, then ` +
+        `publish from a clean run.`
     );
   }
   // CAPTION_PUBLICATION_GATE_END
