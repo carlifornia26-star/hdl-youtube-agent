@@ -207,7 +207,14 @@ export function projectNarrationSeconds(scenes, wordsPerSecond) {
   return sceneWordStats(scenes).totalWords / wordsPerSecond;
 }
 
-async function withRetry(label, fn, attempts = 3) {
+// Two attempts, not three (main, 2027-01-01). Daily-video run #533 spent 3,829 neurons - about a
+// third of the account-wide daily allowance - on three llama-3.3-70b 408 timeouts before the run
+// died at its claims lint. The third attempt bought nothing: a request that times out twice is the
+// service being busy, and the allowance it burns is the same allowance the next real call needs.
+// Two attempts, then the run fails and says so.
+export const WORKERS_AI_ATTEMPTS = 2;
+
+export async function withRetry(label, fn, attempts = WORKERS_AI_ATTEMPTS) {
   let lastErr;
   for (let i = 1; i <= attempts; i++) {
     try {
