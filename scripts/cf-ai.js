@@ -14,10 +14,13 @@ const BASE = (accountId) => process.env.CF_AI_TEST_BASE_URL || `https://api.clou
 // call and gets the exact same rejection, burning ~1s+2s of backoff and two extra HTTP calls
 // per failure for nothing. Mark 4xx errors non-retryable so withRetry gives up immediately.
 class WorkersAIError extends Error {
-  constructor(message, { retryable, quotaExhausted = false }) {
+  constructor(message, { retryable, quotaExhausted = false, transport = false }) {
     super(message);
     this.retryable = retryable;
     this.quotaExhausted = quotaExhausted;
+    // transport = the model never answered (a 408 request timeout). It is not a content failure,
+    // so it does not spend the two content attempts (main, 2027-01-01).
+    this.transport = transport;
   }
 }
 
@@ -214,20 +217,33 @@ export function projectNarrationSeconds(scenes, wordsPerSecond) {
 // Two attempts, then the run fails and says so.
 export const WORKERS_AI_ATTEMPTS = 2;
 
+// Two content attempts (main, 2027-01-01). A transport failure - a 408 where the model never
+// answered - does not consume that budget: retrying it is not a second attempt at the same
+// question, because there was no first answer to be wrong. It gets one extra try of its own, so a
+// run that hits a timeout still gets its two real attempts, while a call that answered badly is
+// still limited to two.
 export async function withRetry(label, fn, attempts = WORKERS_AI_ATTEMPTS) {
   let lastErr;
-  for (let i = 1; i <= attempts; i++) {
+  let contentAttempts = 0;
+  let transportRetries = 0;
+  while (contentAttempts < attempts) {
+    contentAttempts++;
     try {
       return await fn();
     } catch (err) {
       lastErr = err;
       const retryable = err.retryable !== false; // unknown/non-WorkersAIError errors default to retryable
-      const isLast = i === attempts || !retryable;
-      console.error(`${label}: attempt ${i}/${attempts} failed${isLast ? "" : ", retrying"}: ${err.message}`);
-      if (!isLast) {
-        await new Promise((r) => setTimeout(r, 1000 * i)); // 1s, 2s, ...
-      }
       if (!retryable) break;
+      if (err.transport === true && transportRetries < 1) {
+        transportRetries++;
+        contentAttempts--; // a transport failure costs no content attempt
+        console.error(`${label}: transport failure, one extra attempt (content attempts untouched): ${err.message}`);
+        await new Promise((r) => setTimeout(r, 1000));
+        continue;
+      }
+      const isLast = contentAttempts >= attempts;
+      console.error(`${label}: attempt ${contentAttempts}/${attempts} failed${isLast ? "" : ", retrying"}: ${err.message}`);
+      if (!isLast) await new Promise((r) => setTimeout(r, 1000 * contentAttempts)); // 1s, 2s, ...
     }
   }
   throw lastErr;
@@ -255,7 +271,9 @@ async function run(model, body) {
       // is fine, the service is busy. Run 47672994045 (Dec 6 ch3) died on a single 408 during
       // main script generation with retryable=false, wasting an otherwise healthy run.
       const retryable = res.status === 408 || res.status === 429 || !(res.status >= 400 && res.status < 500);
-      throw new WorkersAIError(`Workers AI ${model} failed: ${res.status} ${text}`, { retryable });
+      // 408 = the model never answered, so there is no content to judge and no output tokens to pay
+      // for. Marked transport so withRetry does not charge it against the content attempts.
+      throw new WorkersAIError(`Workers AI ${model} failed: ${res.status} ${text}`, { retryable, transport: res.status === 408 });
     }
     const json = await res.json();
     if (!json.success) throw new WorkersAIError(`Workers AI ${model} error: ${JSON.stringify(json.errors)}`, { retryable: true });
@@ -1951,6 +1969,21 @@ export async function generateBonusScenes(book, count, existingLines = [], { wor
   }
 }
 
+// Small-output calls do not need the 70B (main, 2027-01-01). A title, a keyword fit and similar
+// one-field answers are a fraction of a run's spend at the 8B's rate (4,119/34,868 neurons per
+// million tokens against the 70B's 26,668/204,805) and the schema keeps the shape identical. Same
+// bounded pattern as the bonus-scene fallback below: try the cheap model, fall back once to the
+// script model on a hard failure, never on quota (that would just spend again into an empty pool).
+async function runCheapFirst(label, body) {
+  try {
+    return await run(CHEAP_SCRIPT_MODEL, body);
+  } catch (error) {
+    if (error?.quotaExhausted) throw error;
+    console.warn(JSON.stringify({ cheapModelFallback: true, label, from: CHEAP_SCRIPT_MODEL, to: SCRIPT_MODEL, reason: error.message }));
+    return run(SCRIPT_MODEL, body);
+  }
+}
+
 // Trending-news segment (owner request, Sep 23): instead of one "this is trending today" line,
 // the narrator spends 2+ minutes explaining WHY the term is trending, over 3+ real news-headline
 // screenshots. The model is given the actual headlines (from Google News RSS, see
@@ -2288,7 +2321,7 @@ export function getLastRawTitleResponse() {
 }
 
 async function requestTitle(prompt, maxTokens) {
-  const result = await run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
+  const result = await runCheapFirst("title", {
     messages: [{ role: "user", content: prompt }],
     max_tokens: maxTokens,
     response_format: {
@@ -2619,7 +2652,7 @@ Hard rules:
 
 Answer as JSON: choice = the number of the term (1-${candidates.length}) or 0 for none; fit = 0-10 for how natural and honest the tie-in is; tie_in = ONE short sentence (max 25 words) describing the connection between the term and ${book.angle}, making no claims about news or facts regarding the term.`;
 
-  const result = await run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
+  const result = await runCheapFirst("keyword-fit", {
     messages: [{ role: "user", content: prompt }],
     max_tokens: 200,
     response_format: {
