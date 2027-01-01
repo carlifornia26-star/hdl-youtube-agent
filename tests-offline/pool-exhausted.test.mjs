@@ -36,7 +36,9 @@ test("an ordinary 429 (not 4006) is still retried", async () => {
   resetPoolExhaustedForTests();
   setFetch(429, "rate limited");
   await assert.rejects(runWorkersAi("@cf/meta/llama-3.1-8b-instruct-fast", { messages: [] }), (e) => !e.quotaExhausted);
-  assert.equal(calls, 3);
+  // Two attempts, not three (main, 2027-01-01): the third 408 bought nothing and cost a third of
+  // the day's neuron allowance in run #533.
+  assert.equal(calls, 2);
 });
 
 test("estimateRunNeurons uses published per-model rates", () => {
