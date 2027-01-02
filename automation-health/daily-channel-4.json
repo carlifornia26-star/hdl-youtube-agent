@@ -58,5 +58,13 @@
   "workflow": "HDL Daily YouTube Teaser",
   "runId": "52038280508",
   "runNumber": "514",
-  "eventName": "schedule"
+  "eventName": "schedule",
+  "cadence": {
+    "period": "weekly",
+    "slot": "Sunday 04:00Z, the localized teaser",
+    "nextExpectedWrite": "2027-01-03T04:00:00.000Z",
+    "note": "This file is written by the Sunday localized teaser only. A week-old record here is the cadence, not a stalled writer.",
+    "backfilledAt": "2027-01-02T02:13:00.000Z",
+    "backfilledBecause": "Written before the record carried its own cadence; the writer adds this block from the 2027-01-03 04:00Z run on."
+  }
 }
