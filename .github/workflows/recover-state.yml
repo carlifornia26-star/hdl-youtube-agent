@@ -120,6 +120,45 @@ jobs:
           mv /tmp/manifest.new "$MANIFEST"
           jq -r --arg v "$VIDEO_ID" '.videos[] | select(.video_id == $v) | "after merge: \(.video_id) \(.published_at) \(.title)"' "$MANIFEST"
 
+      # THE COUNTDOWN'S OWN STATE, WHEN THE ARTIFACT CARRIES IT (main, 2027-01-02). The manifest entry is
+      # not enough for channel 3: the rotation reads usedSeries, lastFormatIds and videos[].shows, and
+      # none of those are in the manifest. series-countdown.yml copies countdown-state.json into
+      # build/qc/state-fallback before its artifact upload, so this applies the entry the run actually
+      # wrote. It refuses to invent one: an artifact without the file is a warning, not a guess.
+      - name: Merge the countdown state the run could not push
+        env:
+          CH: ${{ inputs.channel }}
+          VIDEO_ID: ${{ inputs.video_id }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          if [ "$CH" != "3" ]; then echo "Not the countdown lane; no countdown state to merge."; exit 0; fi
+          SRC=""
+          for f in $(find /tmp/state -type f -name 'countdown-state.json'); do
+            if jq -e --arg v "$VIDEO_ID" '[.videos[] | select(.videoId == $v)] | length > 0' "$f" >/dev/null 2>&1; then SRC="$f"; break; fi
+          done
+          if [ -z "$SRC" ]; then
+            echo "::warning title=No countdown state in the artifact::The artifact carries no countdown-state.json holding $VIDEO_ID, so the rotation data cannot be recovered from it. The manifest entry is applied; countdown-state.json still lacks this video, and that gap is left visible rather than filled with a guess."
+            exit 0
+          fi
+          if jq -e --arg v "$VIDEO_ID" '[.videos[] | select(.videoId == $v)] | length > 0' countdown-state.json >/dev/null; then
+            echo "Already present on main: $VIDEO_ID is in countdown-state.json. Nothing to apply."
+            exit 0
+          fi
+          ENTRY="$(jq -c --arg v "$VIDEO_ID" '[.videos[] | select(.videoId == $v)][0]' "$SRC")"
+          SHOWS="$(printf '%s' "$ENTRY" | jq -c '.shows // []')"
+          FORMAT="$(printf '%s' "$ENTRY" | jq -r '.format // empty')"
+          if [ -z "$FORMAT" ]; then
+            echo "::error title=Countdown entry has no format::The entry for $VIDEO_ID carries no format, so lastFormatIds cannot be updated faithfully. Nothing was applied."
+            exit 1
+          fi
+          jq --argjson e "$ENTRY" --argjson s "$SHOWS" --arg f "$FORMAT" \
+            '.videos = ([$e] + (.videos // [])) | .usedSeries = ((.usedSeries // []) + $s) | .lastFormatIds = (((.lastFormatIds // []) + [$f]) | .[-8:])' \
+            countdown-state.json > /tmp/cs.json
+          mv /tmp/cs.json countdown-state.json
+          echo "Applied the countdown entry for $VIDEO_ID from run $RUN_ID:"
+          jq --arg v "$VIDEO_ID" '.videos[] | select(.videoId == $v)' countdown-state.json
+
       - name: Commit and push
         env:
           CH: ${{ inputs.channel }}
