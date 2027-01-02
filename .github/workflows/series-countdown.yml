@@ -223,6 +223,19 @@ jobs:
           retention-days: 3
           if-no-files-found: ignore
 
+      # Channel 3 had no health record at all (main, 2027-01-02). This lane publishes daily and never
+      # wrote one: daily-channel-3.json could only be written by the teaser running AS channel 3, which
+      # stopped when the countdown took the channel over, so the file sat at 8 December while the lane
+      # published every day. The record carries its own cadence and an attributed caption block, so a
+      # reader can tell "nothing is wrong" from "nobody looked" from "this channel is only looked at
+      # weekly" - the three states one timestamp cannot express.
+      - name: Write the channel 3 health record
+        if: always()
+        env:
+          CHANNEL: "3"
+          JOB_STATUS: ${{ job.status }}
+        run: node scripts/health-record.js
+
       - name: Commit updated countdown state
         if: always()
         run: |
@@ -237,6 +250,7 @@ jobs:
           # not committed is worse than none, because it makes the guard look informed.
           git add \
             automation-health/video-neuron-usage.json \
+            automation-health/daily-channel-3.json \
             countdown-state.json \
             videos-manifest-3.json \
             used-clips-3.json \
