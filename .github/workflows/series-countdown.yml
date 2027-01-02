@@ -186,30 +186,12 @@ jobs:
           if-no-files-found: ignore
 
       # Frames for the visual check (main, 2027-01-01). The split end card was invisible in any single
-      # frame, and the master is not kept in an artifact because build/ holds the 1-2GB file - so the
-      # check depended on a browser being switched to the right channel, which cost two lanes time on
-      # two different days. Extract the frames the check needs here instead: the first 40 seconds at
-      # 2 fps, where the opening entry reveals land, and every frame of the last 6 seconds, where a
-      # split card shows. A few hundred JPEGs, a few megabytes, deterministic, and it cannot be
-      # confused by YouTube's own transcode.
-      - name: Extract the frames the visual check needs
-        if: always()
-        run: |
-          set -euo pipefail
-          MASTER=$(ls -S build/*.mp4 2>/dev/null | grep -v short_vertical | head -1 || true)
-          if [ -z "${MASTER:-}" ] || [ ! -f "$MASTER" ]; then
-            echo "::notice title=No master to sample::No rendered master in build/, so no frames this run."
-            exit 0
-          fi
-          DUR=$(ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 "$MASTER")
-          START=$(awk -v d="$DUR" 'BEGIN{s=d-6; if (s<0) s=0; printf "%.3f", s}')
-          mkdir -p build/qc/frames/opening build/qc/frames/ending
-          ffmpeg -v error -y -t 40 -i "$MASTER" -vf "fps=2,scale=1280:-2" -q:v 5 build/qc/frames/opening/f_%03d.jpg
-          ffmpeg -v error -y -ss "$START" -i "$MASTER" -vf "scale=1280:-2" -vsync 0 -q:v 5 build/qc/frames/ending/e_%03d.jpg
-          echo "MASTER: $MASTER"
-          echo "DURATION: ${DUR}s"
-          echo "OPENING FRAMES: $(ls build/qc/frames/opening | wc -l) at 2 fps across the first 40s"
-          echo "ENDING FRAMES: $(ls build/qc/frames/ending | wc -l) across the last 6s, starting ${START}s"
+      # frame, and the master is not kept in an artifact because build/ holds the 1-2GB file.
+      # They are extracted inside the render script now, not in a step here (main, 2027-01-02): this
+      # step ran after the script had cleared build/, so it logged "no master" on run 53253686178,
+      # whose 548.3s master had existed ten minutes earlier. See extractQcFrames in scripts/render.js;
+      # it writes the same build/qc/frames/opening and ending that the artifact step below uploads.
+
       - name: Upload run artifacts
         if: always()
         uses: actions/upload-artifact@v4
