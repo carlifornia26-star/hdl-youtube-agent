@@ -57,7 +57,28 @@ jobs:
           echo "id_key=$ID_KEY" >> "$GITHUB_OUTPUT"
           echo "secret_key=$SECRET_KEY" >> "$GITHUB_OUTPUT"
           echo "token_key=$TOKEN_KEY" >> "$GITHUB_OUTPUT"
-      - run: node scripts/verify-upload.js
+      # THE ANSWER GOES TO THE STEP SUMMARY, NOT ONLY THE LOG (main, 2027-01-02). This workflow is
+      # read-only and exists to answer a question, and its answer has twice been unreadable: the log
+      # viewer rendered no lines at all for run 36, so a successful run told nobody anything. The
+      # summary renders where the log does not, so the output is captured and written there too.
+      - name: Run the verification
+        run: |
+          set -o pipefail
+          node scripts/verify-upload.js 2>&1 | tee /tmp/verify-upload.out
+
+      - name: Write the answer where it can be read
+        if: always()
+        run: |
+          set -euo pipefail
+          {
+            echo "## Verify Uploaded Videos"
+            echo ""
+            echo "A run whose output cannot be read is a failed run (main, 2027-01-02): this block exists because the log viewer has rendered no lines for this workflow before."
+            echo ""
+            echo '```'
+            if [ -f /tmp/verify-upload.out ]; then tail -c 40000 /tmp/verify-upload.out; else echo "no output captured - the script did not run"; fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
         env:
           YT_CLIENT_ID: ${{ secrets[steps.resolve.outputs.id_key] }}
           YT_CLIENT_SECRET: ${{ secrets[steps.resolve.outputs.secret_key] }}
