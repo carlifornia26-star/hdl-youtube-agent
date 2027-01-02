@@ -2,6 +2,12 @@
   "picks": [
     {
       "date": "2027-01-02",
+      "channel": "1",
+      "term": "Paul George",
+      "headline": null
+    },
+    {
+      "date": "2027-01-02",
       "channel": "2",
       "term": "Qatar Airways",
       "headline": null
@@ -473,13 +479,7 @@
       "channel": "3",
       "term": "Ai Bubble",
       "headline": null
-    },
-    {
-      "date": "2026-10-26",
-      "channel": "2",
-      "term": "Health",
-      "headline": null
     }
   ],
-  "updated_at": "2027-01-02T05:20:37.009Z"
+  "updated_at": "2027-01-02T10:03:15.847Z"
 }

@@ -1,12 +1,15 @@
 {
   "channel": "1",
-  "status": "failure",
-  "checkedAt": "2027-01-02T02:10:08.730Z",
-  "repositoryCommitSha": "b671819be28c6668e38e5a739b040fd8038f4d58",
+  "status": "success",
+  "outcome": "produced",
+  "outcomeDetail": "the run completed with nothing refusing it",
+  "checkedAt": "2027-01-02T10:40:49.618Z",
+  "repositoryCommitSha": "ff9ee1ff0b96d677ce75b56014d9a9ea5bb4ec7b",
   "captionTracks": {
-    "videoId": "ngyRCsfC9zU",
+    "channel": "1",
+    "videoId": "IaELzDYBYXY",
     "engine": "argos-local",
-    "generatedAt": "2027-01-01T10:30:51.624Z",
+    "generatedAt": "2027-01-02T10:39:56.748Z",
     "expectedLanguages": [
       "es",
       "fr",
@@ -26,10 +29,14 @@
     ],
     "allLanguagesPresent": true,
     "englishCaptionOk": true,
-    "shortVideoId": null,
-    "shortCaptionStatus": {},
-    "status": {
+    "shortVideoId": "TJllv-SSRpA",
+    "shortCaptionStatus": {
       "en": "ok",
+      "es": "ok",
+      "pt": "ok",
+      "hi": "ok"
+    },
+    "status": {
       "es": "ok",
       "fr": "ok",
       "pt": "ok",
@@ -47,12 +54,19 @@
       "vi": "ok"
     }
   },
+  "captionTracksAttribution": "own-run",
+  "cadence": {
+    "period": "daily",
+    "slot": "every day after the 16:00Z publish slot",
+    "nextExpectedWrite": "2027-01-02T16:00:00.000Z",
+    "note": "Written by this channel's daily run. A record older than its nextExpectedWrite means the writer did not run."
+  },
   "keywordFile": {
     "updatedAt": "2026-12-28T10:53:59.571Z",
     "week": null
   },
   "workflow": "HDL Daily YouTube Teaser",
-  "runId": "53232939745",
-  "runNumber": "535",
+  "runId": "53281756077",
+  "runNumber": "538",
   "eventName": "workflow_dispatch"
 }

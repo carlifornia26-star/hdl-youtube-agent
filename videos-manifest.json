@@ -1,6 +1,41 @@
 {
   "videos": [
     {
+      "video_id": "IaELzDYBYXY",
+      "short_video_id": "TJllv-SSRpA",
+      "repaired": false,
+      "repair_reason": null,
+      "book_slug": "youtube-algorithms",
+      "page_url": "https://highdefinitionlearning.pages.dev/youtube-algorithms-playbook-original",
+      "title": "What Most Channels Do vs What Paul George's Team Did To Grow Their YouTube Following",
+      "description": "Curious about growing a channel with the algorithm? YouTube Algorithms breaks it down.",
+      "thumbnail_url": "https://i.ytimg.com/vi/IaELzDYBYXY/maxresdefault.jpg",
+      "thumbnail_variant": "A",
+      "thumbnail_bw": true,
+      "trend_term": "Paul George",
+      "trend_in_title": true,
+      "news_headline": "Celtics provide positive Paul George injury update",
+      "script_format": "cold-open",
+      "caption_style": "lower-third",
+      "story_mode": "concept-deep-dive",
+      "evidence": {
+        "type": "historical",
+        "source": "YouTube Shorts launch, 2020",
+        "label": "VERIFIED FACT",
+        "url": null,
+        "alsoUrl": null
+      },
+      "claims_flagged": 0,
+      "duration_seconds": 658,
+      "script_repair_failed": null,
+      "music_track": "Dreamy Flashback",
+      "music_attribution": "Music: \"Dreamy Flashback\" by Kevin MacLeod (incompetech.com) — licensed under Creative Commons: By Attribution 4.0 (creativecommons.org/licenses/by/4.0/)",
+      "duration_target_met": true,
+      "published_runtime_seconds": 659,
+      "topup_enabled": false,
+      "published_at": "2027-01-02T16:00:00Z"
+    },
+    {
       "video_id": "l2Uan0N1sNg",
       "short_video_id": "WlhGs2iiEt0",
       "repaired": true,
@@ -1927,5 +1962,5 @@
       }
     }
   ],
-  "updated_at": "2027-01-01T02:53:45.880Z"
+  "updated_at": "2027-01-02T10:40:00.001Z"
 }
