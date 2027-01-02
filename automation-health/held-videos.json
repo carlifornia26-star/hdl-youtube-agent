@@ -1,0 +1,56 @@
+{
+  "_comment": "Videos the pipeline BUILT but did not publish, and what each one needs. This file exists because three finished videos sat private and invisible: a held video is in neither countdown-state.json (which only records publishes by the lane's own path) nor the manifests (which record uploads), and the review hold deliberately leaves the state untouched. Nothing in the pipeline could say 'a video exists and is waiting'. Main, 2027-01-02: 'A held video that nothing is looking at is the fault, not the video.' Anyone picking up this lane should read this file first; a row is removed only when the video is published or deleted.",
+  "_updated": "2027-01-02T07:47:00Z",
+  "held": [
+    {
+      "video_id": "JPoC2X17hdM",
+      "channel": "3",
+      "kind": "short",
+      "run_id": "53122747863",
+      "run_number": "52",
+      "built_at": "2027-01-01T10:30:51Z",
+      "held_reason": "first-video review hold (hold-private.flag, deleted from main on 2027-01-01 in commit 4670139 after it had done its job on ktPaHkUBEtA). This Short was built by the same run and never released.",
+      "state": "private, no publishAt, in no manifest",
+      "needs": "an English caption track built from its own script. Repair Captions cannot supply it: scripts/repair-captions.js requires an existing uploaded English track to translate from, and run 33 of Repair Captions (53267710089, 2027-01-02) failed in 1 second against this video - consistent with that check, though the job log rendered no lines so the cause is inferred, not read.",
+      "owner_decision": "main, 2027-01-02: stays private until the lane can caption it properly; not worth rescue code written in a hurry."
+    },
+    {
+      "video_id": "azEPOm6wimE",
+      "channel": "3",
+      "kind": "long",
+      "run_id": "53253686178",
+      "run_number": "55",
+      "built_at": "2027-01-02T06:07:27Z",
+      "held_reason": "caption publication gate: the English caption track was missing because the YouTube quota was already exhausted before the run began captioning (thumbnail and playlist were refused first).",
+      "state": "private, no publishAt, in no manifest",
+      "needs": "nothing of its own - the 18:00Z countdown retry on 2027-01-02 rebuilds the day properly after the quota reset. Keep this row until that run publishes or this video is deleted, so the day is never counted twice.",
+      "owner_decision": "main, 2027-01-02: leave it private for the retry rather than publish a video with no English captions."
+    }
+  ],
+  "released": [
+    {
+      "video_id": "ngyRCsfC9zU",
+      "channel": "3",
+      "kind": "long",
+      "run_id": "53122747863",
+      "run_number": "52",
+      "held_reason": "first-video review hold, 2027-01-01",
+      "released_at": "2027-01-02T07:41:00Z",
+      "released_by": "Fix Private Videos run 8, channel 3",
+      "scheduled_for": "2027-01-03T16:00:00Z",
+      "evidence": "captions-status.json written 2027-01-01T10:30:51Z by that run: allLanguagesPresent true, englishCaptionOk true, 16/16 languages ok; encoded_master 507.3s against the 480s floor."
+    },
+    {
+      "video_id": "ktPaHkUBEtA",
+      "channel": "3",
+      "kind": "long",
+      "run_id": "52900108275",
+      "run_number": "51",
+      "held_reason": "first-video review hold, 2026-12-31",
+      "released_at": "2026-12-31T08:18:53Z",
+      "released_by": "Fix Private Videos run 52930189333",
+      "scheduled_for": "2026-12-31T16:00:00Z",
+      "evidence": "published 2026-12-31T16:00:30Z, recorded in videos-manifest-3.json with its provenance note."
+    }
+  ]
+}
