@@ -217,7 +217,7 @@ test("the sizing gate refuses an over-sized script instead of trimming it", () =
   const scenes = overCeilingScript({ intro: 60, show: [44, 42, 42], outro: 50 });
   assert.throws(
     () => assertCountdownScriptSizing(scenes, { requestedScenes: scenes.length, maxTotalWords: COUNTDOWN_MAX_TOTAL_WORDS }),
-    /words against the \d+-word ceiling, \d+% over/
+    /words against the \d+-word ceiling, \d+ over/
   );
 });
 
