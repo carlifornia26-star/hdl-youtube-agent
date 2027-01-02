@@ -1369,7 +1369,7 @@ export function assertCountdownScriptSizing(scenes, { requestedScenes = 0, maxTo
   }
   if (maxTotalWords && total > maxTotalWords) {
     problems.push(
-      `${total} words against the ${maxTotalWords}-word ceiling, ${Math.round((total / maxTotalWords - 1) * 100)}% over`
+      `${total} words against the ${maxTotalWords}-word ceiling, ${total - maxTotalWords} over`
     );
   }
   if (problems.length) {
@@ -2216,6 +2216,33 @@ async function main() {
   // with scenes missing that nobody will notice until a viewer does.
   // clampScenesToRoleMax and dropScenesToCeiling stay exported and unit-tested as the record of the
   // old build path, but the build path no longer calls either of them.
+  // A REPAIR THAT CAN ONLY ADD IS THE BUG (main, 2027-01-02). The quality repair took a 1,269-word
+  // script to 1,438 on run 53270391861, and the sizing gate then refused it at 1,383 against a 1,379
+  // ceiling: four words, after a full generation and every repair had already been paid for. The
+  // repairs exist to fix scenes, not to move the quantity the ceiling measures. So if the repaired
+  // script is over the ceiling and the pre-repair script was inside it, the repairs are dropped and
+  // the pre-repair script goes to the gate, with both counts named. The gate still refuses a script
+  // the writer sized wrong; what it no longer sees is a script the repairs pushed over.
+  {
+    const wordsNow = scenes.reduce((a, s) => a + wordCount(s.line), 0);
+    const wordsBeforeRepairs = scenesBeforeQualityRepair.reduce((a, s) => a + wordCount(s.line), 0);
+    if (wordsNow > maxTotalWords && wordsBeforeRepairs <= maxTotalWords) {
+      console.warn(
+        `Repair overshoot: the repairs took the script from ${wordsBeforeRepairs} to ${wordsNow} words against the ` +
+          `${maxTotalWords}-word ceiling (${wordsNow - maxTotalWords} over) - dropping the repairs and sending the ` +
+          `pre-repair script to the sizing gate instead.`
+      );
+      await appendStepSummary(
+        `- Repair overshoot dropped: ${wordsBeforeRepairs} -> ${wordsNow} words against a ${maxTotalWords} ceiling`
+      );
+      scenes = scenesBeforeQualityRepair.map((scene) => ({ ...scene }));
+    } else if (wordsNow > maxTotalWords) {
+      console.warn(
+        `Repair overshoot with no room to drop: ${wordsBeforeRepairs} words before the repairs, ${wordsNow} after, ` +
+          `both over the ${maxTotalWords}-word ceiling - the sizing gate refuses this script as written.`
+      );
+    }
+  }
   const requestedScenes = countdownScenesForShows(shows.length);
   const totalWords = assertCountdownScriptSizing(scenes, { requestedScenes, maxTotalWords });
   logUsableWordBudget(totalWords, scriptBudget);
