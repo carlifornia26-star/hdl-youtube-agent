@@ -192,6 +192,23 @@ jobs:
       # whose 548.3s master had existed ten minutes earlier. See extractQcFrames in scripts/render.js;
       # it writes the same build/qc/frames/opening and ending that the artifact step below uploads.
 
+      # STATE FALLBACK FOR A LOST PUSH (main, 2027-01-02). Run 53276504305 scheduled both videos and then
+      # could not push countdown-state.json: main had moved during the forty minutes it ran, the rebase hit
+      # unstaged state files and the step exited 1. The artifact is then the only copy of what the run wrote,
+      # so the state travels with it and recover-state.yml can apply it. Copied BEFORE the upload below,
+      # because the commit step runs after it.
+      - name: Copy the state into the artifact
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p build/qc/state-fallback
+          for f in countdown-state.json videos-manifest-3.json; do
+            if [ -f "$f" ]; then
+              cp "$f" build/qc/state-fallback/
+              echo "state-fallback: $f $(wc -c < "$f") bytes"
+            fi
+          done
+
       - name: Upload run artifacts
         if: always()
         uses: actions/upload-artifact@v4
