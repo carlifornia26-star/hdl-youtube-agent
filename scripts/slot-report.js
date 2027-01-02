@@ -152,6 +152,9 @@ async function main() {
   const days = Number(process.env.SLOT_DAYS || 7);
   if (!repo || !token) throw new Error("slot-report needs REPO and GH_TOKEN (or GITHUB_TOKEN)");
   const runs = await fetchRuns({ repo, token, days });
+  // Say what this report was proved on (main, 2027-01-02): a monitor proved on a sample must not
+  // read like one that saw everything, or a truncated history looks like a finding.
+  console.log(`Runs read: ${runs.length} from the GitHub API, covering the last ${days} day(s) (paged up to 500).`);
   const rows = slotReport({ runs, days });
   const { text, missing, recentMissing } = renderReport(rows);
   console.log(text);
