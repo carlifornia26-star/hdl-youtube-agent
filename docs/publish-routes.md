@@ -79,3 +79,26 @@ The pattern, applied first to `verify-upload.yml`: capture the script's output w
 append it to `$GITHUB_STEP_SUMMARY` in a fenced block under `if: always()`, so a failed run leaves its
 answer too. Every read-only workflow in this repository should do the same - they are the ones whose
 only product is an answer.
+
+## A search that returns the wrong forty results looks exactly like a search that found nothing
+
+Added 2 January 2027, same day, the fault above one step removed. A countdown run scheduled both
+videos and then failed at its state push, so `countdown-state.json` was left one entry short. Two of
+us read that run's log and both concluded the format it chose was nowhere in its output. It was:
+`Countdown format today: fresh-picks`, printed eight lines into the run.
+
+The searches that missed it: one looked for `format.id` and `formatId`, and the line says "format
+today"; the other was a broad match on `format` capped at forty results, and all forty were ffmpeg
+install lines from apt. Neither was a log with no answer in it. Both were a query that could not have
+returned the answer even though the answer was there.
+
+So a claim that a run's output lacks something needs a query that could have found it: the words the
+run actually prints, no cap, and the whole log. A capped or narrowed search has not run yet, and its
+empty result is not evidence.
+
+The refusal that came out of it stands, and is the point: the missing entry was not written from a
+derivation. The title and `lastFormatIds` both pointed at `top10-year`; the run had used
+`fresh-picks`. Writing the derived value would have put the wrong format into the rotation, which is
+worse than the visible gap it was meant to fill. It was written once the run's own line supplied the
+format, and the rotation read against it then chose a different format for the next day and excluded
+all ten of that day's shows.
