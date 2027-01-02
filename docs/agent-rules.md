@@ -42,7 +42,6 @@ six hours apart:
   ceiling, and it prints the figure it used.
 - The YouTube Data API resets 00:00 Pacific, which in January is 08:00Z. Uploads, caption
   inserts and every other API call draw on it, and it runs out long before the day does.
-
 A run that clears the first and not the second renders the whole video and then dies at the
 upload. It still spends the Workers AI neurons - the expensive half - and produces nothing
 that can publish. On 1 January 2027 the countdown was refused three times on the Workers AI
@@ -83,3 +82,21 @@ A published title that is wrong is repaired by hand, one video at a time, and re
 watch page. Mechanical corrections - a dropped echo, a word-boundary cut, an acronym's casing -
 can be applied in one pass; anything that would change what the title says about the video is a
 question, not a correction.
+
+## An unreadable log is not an empty log
+
+If a job log does not render, say the log did not render. Never let a failed read become a
+finding: "no line mentions X" and "I could not see the lines" are different statements, and
+only the first is evidence. Twice on 2 January the GitHub log viewer returned no line text
+while expanding thirty steps; both times the honest answer was "the log would not render",
+and either time a guess would have entered the record as a fact.
+
+This is the same fault as an open window called a miss, one layer out: a check that cannot
+run is not a pass.
+
+## A report says what it was proved on
+
+A monitor proved on a sample says so in its own output, not only in the message that
+delivered it. The slot report pages to 500 runs but was proved against the most recent 100;
+a reader of the report has to be able to see how much history it actually read, or a
+truncated sample looks like a finding.
