@@ -51,6 +51,7 @@ import {
   buildScene,
   concatScenes,
   extractQcStills,
+  extractQcFrames,
   normalizeLoudness,
   mixBackgroundMusic,
   generateThumbnail,
@@ -2464,6 +2465,19 @@ async function main() {
   console.log(
     `ENCODED MASTER RUNTIME: ${masterSeconds.toFixed(1)}s (${(masterSeconds / 60).toFixed(2)} min) against the ${TARGET_MIN_SECONDS}s floor`
   );
+
+  // The frames are taken HERE, while build/ still holds the master (main, 2027-01-02): the run clears
+  // build/ after the upload, so a workflow step running later found no master on run 53253686178.
+  try {
+    const qc = await extractQcFrames({
+      videoPath: uploadPath,
+      seconds: masterSeconds,
+      outRoot: path.join(BUILD_DIR, "qc", "frames"),
+    });
+    console.log(`QC frames: ${qc.opening} opening + ${qc.ending} ending in build/qc/frames/.`);
+  } catch (e) {
+    console.warn(`QC frame extraction failed (not a publish gate): ${e.message}`);
+  }
 
 
   // SIX NUMBERS ON EVERY ENCODE (main, 2026-12-26). One line, the same shape on both workflows, so
