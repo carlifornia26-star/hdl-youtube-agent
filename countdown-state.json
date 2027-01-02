@@ -39,15 +39,44 @@
     "Big Brother: The Group Chat",
     "Undercover Miss Hong",
     "Belle Collective: Birmingham",
-    "Our Happy Days"
+    "Our Happy Days",
+    "The Twin",
+    "The Rookie North",
+    "Bosch: Start of Watch",
+    "The Spot",
+    "Criminal",
+    "The Palladino Files with Ronan Farrow",
+    "Bloodaxe",
+    "Neuromancer",
+    "Wild Things",
+    "The Land"
   ],
   "lastFormatIds": [
     "top10-year",
     "top10-year",
     "top10-year",
-    "genre-spotlight"
+    "genre-spotlight",
+    "fresh-picks"
   ],
   "videos": [
+    {
+      "videoId": "uxVccVxVcQY",
+      "title": "10 New Series Everyone Will Be Talking About in January",
+      "format": "fresh-picks",
+      "publishAt": "2027-01-02T16:00:00Z",
+      "shows": [
+        "The Twin",
+        "The Rookie North",
+        "Bosch: Start of Watch",
+        "The Spot",
+        "Criminal",
+        "The Palladino Files with Ronan Farrow",
+        "Bloodaxe",
+        "Neuromancer",
+        "Wild Things",
+        "The Land"
+      ]
+    },
     {
       "videoId": "JWH4gIeVMT4",
       "title": "Top 10 Best Series of 2026 So Far (December Update)",
