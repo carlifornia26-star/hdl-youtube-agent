@@ -657,9 +657,10 @@ jobs:
 
           mkdir -p automation-health
 
-          node - <<'NODE'
-          const fs = require("fs");
-          const { execSync } = require("child_process");
+          node --input-type=module - <<'NODE'
+          import fs from "node:fs";
+          import { execSync } from "node:child_process";
+          import { attributeCaptionRecord } from "./scripts/health-caption-attribution.js";
 
           const channel = process.env.CHANNEL;
           const jobStatus = process.env.JOB_STATUS;
@@ -677,12 +678,26 @@ jobs:
             );
           }
 
+          // WHOSE CAPTIONS ARE THESE? (main, 2027-01-02) captions-status.json is ONE shared file with
+          // no channel field, written by whichever run last did captions. Filing it under whatever
+          // channel is writing this record is how channel 2's health record came to carry channel 3's
+          // caption status for ktPaHkUBEtA, while channels 1 and 4 were right by coincidence rather
+          // than by design - the shared file happened to hold their own record when each was written.
+          // A record that is not this channel's run becomes a visible null with the reason, because a
+          // health record must be able to say "I did not look" rather than inherit a neighbour.
           let captionTracks = null;
-
+          let captionTracksAttribution = "no-record";
           try {
-            captionTracks = JSON.parse(
-              fs.readFileSync("captions-status.json", "utf8")
-            );
+            const shared = JSON.parse(fs.readFileSync("captions-status.json", "utf8"));
+            let ownManifest = null;
+            try {
+              ownManifest = JSON.parse(
+                fs.readFileSync(channel === "1" ? "videos-manifest.json" : `videos-manifest-${channel}.json`, "utf8")
+              );
+            } catch {}
+            const attributed = attributeCaptionRecord({ record: shared, channel, manifest: ownManifest });
+            captionTracks = attributed.caption;
+            captionTracksAttribution = attributed.reason;
           } catch {}
 
           let commitSha = "";
@@ -700,6 +715,7 @@ jobs:
             checkedAt: new Date().toISOString(),
             repositoryCommitSha: commitSha,
             captionTracks,
+            captionTracksAttribution,
             keywordFile: {
               updatedAt: keywordData?.updatedAt || null,
               week:
@@ -764,7 +780,6 @@ jobs:
           if [ -f trend-history.json ]; then
             git add trend-history.json || true
           fi
-
           if git diff --cached --quiet; then
             echo "No repository state changes to commit."
             exit 0
