@@ -21,3 +21,17 @@ Corollary, learned the same week: when a test models the pipeline differently fr
 worse than no test, because it passes. The entry-count tests now assert the real path - ten shows,
 32 scenes, a 1,068-word target, a 499.7s projection - rather than a derivation at 2.4s a scene that
 production has not used since the fitted voice model landed.
+
+## 2 January 2027: the teaser planned under its own floor
+
+Both teaser runs that night (53237489660 channel 4, 53232939745 channel 1) logged the same sizing
+line before the model answered:
+
+    120 scenes at the 8.35593220338983-word yield is 1003 words, about 387s of speech at 2.59 words/s
+    (ceiling 620s)
+
+387s of speech plus 120 scenes at 0.30s of scene overhead is 423s of master against a 480s floor:
+57 seconds short, before a single scene rendered, and the line compared only to the 620s ceiling.
+Two runs, the same 120 scenes and the same 8.36 divisor - systematic, not a bad roll. The plan is a
+projection, so it belongs on both bounds; docs/agent-rules.md now requires the floor to be reported
+alongside the ceiling.
