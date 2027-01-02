@@ -901,6 +901,23 @@ export async function renderEvidenceCard({ label = "VERIFIED FACT", text, source
 // video itself. Uploaded by daily-video.yml's existing artifact step (path build/qc/).
 // NOTE: this repo is public, so artifact frames are visible to any signed-in GitHub user
 // between upload and the 16:00 UTC publish — same-day content, flagged to the owner.
+// FRAMES FOR THE VISUAL CHECK (main, 2027-01-02). Extracted where the master still exists, not by a
+// workflow step after the script: the countdown run clears build/ once the upload finishes, so a step
+// running later found no master and logged "no frames this run" on run 53253686178, whose 548.3s master
+// had been on disk ten minutes earlier. The opening frames catch the first reveal cue, the ending frames
+// prove the end card holds without splitting.
+export async function extractQcFrames({ videoPath, seconds, outRoot }) {
+  const openingDir = path.join(outRoot, "opening");
+  const endingDir = path.join(outRoot, "ending");
+  await fs.mkdir(openingDir, { recursive: true });
+  await fs.mkdir(endingDir, { recursive: true });
+  await run("ffmpeg", ["-v", "error", "-y", "-t", "40", "-i", videoPath, "-vf", "fps=2,scale=1280:-2", "-q:v", "5", path.join(openingDir, "f_%03d.jpg")]);
+  const startAt = Math.max(0, Number(seconds) - 6).toFixed(3);
+  await run("ffmpeg", ["-v", "error", "-y", "-ss", startAt, "-i", videoPath, "-vf", "scale=1280:-2", "-vsync", "0", "-q:v", "5", path.join(endingDir, "e_%03d.jpg")]);
+  const count = async (dir) => (await fs.readdir(dir)).length;
+  return { opening: await count(openingDir), ending: await count(endingDir) };
+}
+
 export async function extractQcStills({ videoPath, outDir, count = 5 }) {
   await fs.mkdir(outDir, { recursive: true });
   const total = await probeDuration(videoPath);
