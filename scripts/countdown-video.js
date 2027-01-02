@@ -2112,6 +2112,7 @@ async function main() {
         {
           writtenAt: new Date().toISOString(),
           runId: process.env.GITHUB_RUN_ID || null,
+          format: format.id,
           shows: shows.map((show, index) => ({ rank: shows.length - index, name: show.name })),
           sceneCount: scenes.length,
           scenes,
