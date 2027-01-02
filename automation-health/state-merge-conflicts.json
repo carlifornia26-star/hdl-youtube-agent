@@ -1,0 +1,22 @@
+[
+  {
+    "at": "2027-01-02T06:15:31.170Z",
+    "run": "53253686178",
+    "workflow": "HDL Series Countdown (channel 3)",
+    "file": "automation-health/video-neuron-usage.json",
+    "conflicts": [
+      {
+        "path": "video-neuron-usage.neurons",
+        "kept": 2556.3,
+        "discarded": 930.7
+      },
+      {
+        "path": "video-neuron-usage.neurons",
+        "kept": 2563.6,
+        "discarded": 2556.3,
+        "note": "recomputed as the sum of the merged calls; two runs' calls are disjoint"
+      }
+    ],
+    "note": "a value on one side of a rebase was dropped. The kept value is origin's; the discarded value is recorded here rather than lost."
+  }
+]

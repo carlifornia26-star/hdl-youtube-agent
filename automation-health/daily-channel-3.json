@@ -1,15 +1,22 @@
 {
   "channel": "3",
   "status": "failure",
-  "checkedAt": "2026-12-08T20:10:46.404Z",
-  "repositoryCommitSha": "06110c3edf8b4728dd19e73b7d63021050cd1bc6",
+  "checkedAt": "2027-01-02T06:15:30.177Z",
+  "repositoryCommitSha": "aeb4461b5ad87ab78beb11df58f73adc3d48f6ca",
   "captionTracks": null,
+  "captionTracksAttribution": "unattributable:ngyRCsfC9zU",
   "keywordFile": {
-    "updatedAt": "2026-12-07T12:40:35.257Z",
+    "updatedAt": "2026-12-28T10:53:59.571Z",
     "week": null
   },
-  "workflow": "HDL Daily YouTube Teaser",
-  "runId": "48143765421",
-  "runNumber": "482",
-  "eventName": "schedule"
+  "cadence": {
+    "period": "daily",
+    "slot": "every day after the 16:00Z publish slot",
+    "nextExpectedWrite": "2027-01-02T16:00:00.000Z",
+    "note": "Written by this channel's daily run. A record older than its nextExpectedWrite means the writer did not run."
+  },
+  "workflow": "HDL Series Countdown (channel 3)",
+  "runId": "53253686178",
+  "runNumber": "55",
+  "eventName": "workflow_dispatch"
 }
