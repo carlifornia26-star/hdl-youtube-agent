@@ -53,3 +53,23 @@ planning gate that decides whether to build, and a warning that only covers the 
 Not changed, deliberately: one encode is not a fit. Two consecutive encodes of one shape inside 5s
 settle a constant, and this is the first measurement in the direction that matters. Recorded so the next
 fit starts from 0.57s rather than from an argument.
+
+
+## 2 January 2027: the repair pass inflates a script by 13%
+
+Run 53270391861's quality repair took the script from 1,269 to 1,438 words - 169 words, 13% - on a script
+that was inside the 1,379-word ceiling before the repair. The sizing gate then refused it at 1,383 against
+that ceiling: four words, after a full generation and every repair had been paid for. A repair that can
+change the quantity a later gate measures leaves that gate measuring the wrong side of the repair, and the
+run now drops the repairs when they push a script over a ceiling it was inside (commit 0fc52bc3d).
+
+The consequence for calibration, recorded and not yet applied: a writer aimed at the ceiling guarantees
+that any repair pass doing its job pushes the run over. The target should sit near 1,200 words against a
+1,379 ceiling, leaving room for the inflation the repair actually produces. Main's instruction on 2 January
+2027 was to record the 13% and not to change the target until today's video is out.
+
+The same fault with the sign flipped sits in the teaser's planning line: it computes the 620s ceiling and
+never the 480s floor, and with the fitted 2.73s-per-scene overhead over-predicting by 69.2s at 32 scenes, a
+plan projecting exactly 480s renders about 418s. Nothing ships short, because the encoded master is checked
+after the render - but the gate that decides whether to build is measuring one bound and reporting it as if
+it were both.
