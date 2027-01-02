@@ -1,6 +1,12 @@
 {
   "picks": [
     {
+      "date": "2027-01-02",
+      "channel": "1",
+      "term": "Times Square",
+      "headline": null
+    },
+    {
       "date": "2027-01-01",
       "channel": "2",
       "term": "Cpf Contribution Updates 2027",
@@ -473,13 +479,7 @@
       "channel": "4",
       "term": "Lockheed Martin F-35 Lightning Ii",
       "headline": null
-    },
-    {
-      "date": "2026-10-24",
-      "channel": "3",
-      "term": "Pbb Collab 3.0",
-      "headline": null
     }
   ],
-  "updated_at": "2027-01-01T04:00:57.581Z"
+  "updated_at": "2027-01-02T02:04:06.092Z"
 }
