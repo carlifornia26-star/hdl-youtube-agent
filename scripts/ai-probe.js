@@ -16,6 +16,27 @@ import fs from "node:fs/promises";
 // reported as an error - correctly, and uselessly. This is the small model the pipeline already uses.
 export const PROBE_MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 export const PROBE_URL = (accountId) => `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${PROBE_MODEL}`;
+// The daily lanes plan scenes with the 70b, and that is the call that failed on 2 January: HTTP 408
+// "AiError: Request timeout" after two attempts, on the manual run 535 and the scheduled run 536,
+// while the small model answered. A 408 on the 70b is equally consistent with an outage and with a
+// request too long to finish inside the timeout, and the two have opposite fixes - wait, or ask for
+// less. So the probe now sends the 70b one deliberately tiny request (a few tokens, no scene plan):
+// if that answers, the fault is request length and the fix is in how we ask; if it 408s too, the
+// account or the model is in trouble and the countdown is at risk. Costs about a neuron.
+export const SHORT_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+export const SHORT_URL = (accountId) => `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${SHORT_MODEL}`;
+export const SHORT_PROMPT = "Reply with the single word: ready";
+
+// Four outcomes for the short probe. "timeout" is its own verdict and never folded into "error",
+// because the whole point is to tell a length limit apart from an outage.
+export function classifyShortProbe(status, text) {
+  const body = String(text ?? "");
+  if (status >= 200 && status < 300 && !/"success"\s*:\s*false/.test(body)) return "ok";
+  if (status === 408 || /Request timeout|AiError: Request timeout/i.test(body)) return "timeout";
+  if (body.includes("4006") || /daily free allocation/i.test(body) || status === 429) return "blocked";
+  return "error";
+}
+
 export const DISPATCH_RECORD = "automation-health/ai-probe.json";
 export const COUNTDOWN_STATE = "countdown-state.json";
 
@@ -102,6 +123,26 @@ async function main() {
   }
 
   console.log(`PROBE: ok - ${PROBE_MODEL} answered with HTTP ${status} (about 0.09 neurons)`);
+
+  // The decisive short request to the model the scene plans use (main, 2027-01-02).
+  const startedAt = Date.now();
+  try {
+    const shortRes = await fetch(SHORT_URL(accountId), {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ messages: [{ role: "user", content: SHORT_PROMPT }], max_tokens: 8 }),
+    });
+    const shortStatus = shortRes.status;
+    const shortText = await shortRes.text();
+    const shortVerdict = classifyShortProbe(shortStatus, shortText);
+    console.log(`PROBE-70B: ${shortVerdict} - ${SHORT_MODEL} HTTP ${shortStatus} in ${Date.now() - startedAt}ms for a ${SHORT_PROMPT.length}-character prompt`);
+    if (shortVerdict !== "ok") {
+      console.log(`PROBE-70B detail: ${shortText.slice(0, 300)}`);
+    }
+  } catch (e) {
+    console.log(`PROBE-70B: transport-failed in ${Date.now() - startedAt}ms - ${String(e.message).slice(0, 200)}`);
+  }
+
   const state = await readJson(COUNTDOWN_STATE, { videos: [] });
   const record = await readJson(DISPATCH_RECORD, null);
   const decision = shouldDispatch({ state, record });
