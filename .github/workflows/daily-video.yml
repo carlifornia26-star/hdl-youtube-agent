@@ -938,4 +938,17 @@ jobs:
           fi
 
           echo "Workflow job status: ${{ job.status }}"
+
+      # A SKIP MUST NOT LOOK LIKE A SUCCESS (main, 2027-01-02). Run 54 on the countdown lane was
+      # refused at the allowance gate, exited 0, and every surface that reads run status called it a
+      # success - so a lane that produced nothing reported green, day after day, and the channel's
+      # silence was invisible in the one place anyone looks. The allowance refusal is OUR decision,
+      # not an upstream defect, so it gets a red run and a named reason. The 4006 block stays a
+      # notice, because that one really is Cloudflare's fault and painting it red is how a team
+      # learns to ignore red.
+      - name: Fail the run when the allowance refused it (nothing was produced)
+        if: steps.pool.outputs.skip == 'true'
+        run: |
+          echo "::error title=Skipped on allowance - nothing was produced::This run was refused by the Workers AI allowance gate before it generated anything. It is marked failed so that a skip cannot be read as a success in the run list. No video was made and nothing was published."
+          exit 1
           echo "=========================================="
