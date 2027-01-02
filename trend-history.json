@@ -2,6 +2,12 @@
   "picks": [
     {
       "date": "2027-01-02",
+      "channel": "4",
+      "term": "Cold Weather Advisory",
+      "headline": null
+    },
+    {
+      "date": "2027-01-02",
       "channel": "1",
       "term": "Times Square",
       "headline": null
@@ -473,13 +479,7 @@
       "channel": "3",
       "term": "Rate",
       "headline": null
-    },
-    {
-      "date": "2026-10-25",
-      "channel": "4",
-      "term": "Lockheed Martin F-35 Lightning Ii",
-      "headline": null
     }
   ],
-  "updated_at": "2027-01-02T02:04:06.092Z"
+  "updated_at": "2027-01-02T02:46:30.913Z"
 }

@@ -1,70 +1,22 @@
 {
   "channel": "4",
-  "status": "success",
-  "checkedAt": "2026-12-27T02:24:22.679Z",
-  "repositoryCommitSha": "2db22b449c4541de72db20f286653b864e109be8",
-  "captionTracks": {
-    "videoId": "JHrNjwYBTJA",
-    "engine": "argos-local",
-    "generatedAt": "2026-12-27T02:24:17.503Z",
-    "expectedLanguages": [
-      "es",
-      "fr",
-      "pt",
-      "de",
-      "hi",
-      "ar",
-      "id",
-      "sw",
-      "ja",
-      "ru",
-      "ko",
-      "zh",
-      "it",
-      "tr",
-      "vi"
-    ],
-    "allLanguagesPresent": true,
-    "englishCaptionOk": true,
-    "shortVideoId": "sxAJCOKsdDg",
-    "shortCaptionStatus": {
-      "en": "ok",
-      "es": "ok",
-      "pt": "ok",
-      "hi": "ok"
-    },
-    "status": {
-      "es": "ok",
-      "fr": "ok",
-      "pt": "ok",
-      "de": "ok",
-      "hi": "ok",
-      "ar": "ok",
-      "id": "ok",
-      "sw": "ok",
-      "ja": "ok",
-      "ru": "ok",
-      "ko": "ok",
-      "zh": "ok",
-      "it": "ok",
-      "tr": "ok",
-      "vi": "ok"
-    }
-  },
-  "keywordFile": {
-    "updatedAt": "2026-12-21T10:07:34.442Z",
-    "week": null
-  },
-  "workflow": "HDL Daily YouTube Teaser",
-  "runId": "52038280508",
-  "runNumber": "514",
-  "eventName": "schedule",
+  "status": "failure",
+  "checkedAt": "2027-01-02T02:56:18.859Z",
+  "repositoryCommitSha": "6c013c44d71a47ad44628dc79412f37b93945ec8",
+  "captionTracks": null,
+  "captionTracksAttribution": "unattributable:ngyRCsfC9zU",
   "cadence": {
     "period": "weekly",
     "slot": "Sunday 04:00Z, the localized teaser",
     "nextExpectedWrite": "2027-01-03T04:00:00.000Z",
-    "note": "This file is written by the Sunday localized teaser only. A week-old record here is the cadence, not a stalled writer.",
-    "backfilledAt": "2027-01-02T02:13:00.000Z",
-    "backfilledBecause": "Written before the record carried its own cadence; the writer adds this block from the 2027-01-03 04:00Z run on."
-  }
+    "note": "This file is written by the Sunday localized teaser only. A week-old record here is the cadence, not a stalled writer."
+  },
+  "keywordFile": {
+    "updatedAt": "2026-12-28T10:53:59.571Z",
+    "week": null
+  },
+  "workflow": "HDL Daily YouTube Teaser",
+  "runId": "53237489660",
+  "runNumber": "536",
+  "eventName": "schedule"
 }
