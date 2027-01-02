@@ -2,6 +2,12 @@
   "picks": [
     {
       "date": "2027-01-02",
+      "channel": "2",
+      "term": "Qatar Airways",
+      "headline": null
+    },
+    {
+      "date": "2027-01-02",
       "channel": "4",
       "term": "Cold Weather Advisory",
       "headline": null
@@ -473,13 +479,7 @@
       "channel": "2",
       "term": "Health",
       "headline": null
-    },
-    {
-      "date": "2026-10-25",
-      "channel": "3",
-      "term": "Rate",
-      "headline": null
     }
   ],
-  "updated_at": "2027-01-02T02:46:30.913Z"
+  "updated_at": "2027-01-02T05:20:37.009Z"
 }
