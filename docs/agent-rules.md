@@ -100,3 +100,29 @@ A monitor proved on a sample says so in its own output, not only in the message 
 delivered it. The slot report pages to 500 runs but was proved against the most recent 100;
 a reader of the report has to be able to see how much history it actually read, or a
 truncated sample looks like a finding.
+
+
+## A wholesale write is a bet that nobody else touched the file
+
+Two lanes write to this repository, so a file on main is not necessarily the file in your
+clone. Writing your local copy over it is a bet that the other lane did not change it, and
+that bet loses quietly: on 2 January the countdown workflow on main carried the repair
+lane's "Extract the frames the visual check needs" step and the local clone did not, so a
+straight write would have deleted a step another lane had just added and needed.
+
+So the order is: fetch the file as main serves it now, apply your insertion to that
+content, write the rebuilt file, then fetch it back and diff it against the copy you
+rebuilt. A post-commit fetch that is byte-identical to the rebuilt copy is the proof, not
+an extra step. It is the same shape as the duplicate `const` and the deployment that
+vanished because two lanes wrote to one project: a check that the artefact is what you
+meant, run on the artefact.
+
+## A record must be able to say "I did not look"
+
+Inheriting a neighbour's answer is worse than having none, because it reads as evidence.
+Channel 2's health record carried channel 3's caption status for ktPaHkUBEtA for exactly
+this reason: one shared captions-status.json, filed under whichever channel happened to be
+writing. The record now attributes the shared file, and when it is not this channel's own
+run the field becomes a visible null with the reason - `captionTracks: null`,
+`captionTracksAttribution: "unattributable:ngyRCsfC9zU"` - so "I did not look" is a state
+the file can express, next to "nothing is wrong" and "I look weekly".
