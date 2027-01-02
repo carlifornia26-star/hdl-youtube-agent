@@ -1369,7 +1369,7 @@ export function assertCountdownScriptSizing(scenes, { requestedScenes = 0, maxTo
   }
   if (maxTotalWords && total > maxTotalWords) {
     problems.push(
-      `${total} words against the ${maxTotalWords}-word ceiling, ${total - maxTotalWords} over`
+      `${total} words against the ${maxTotalWords}-word ceiling, ${Math.max(1, Math.round((total / maxTotalWords - 1) * 100))}% over (${total - maxTotalWords} words over)`
     );
   }
   if (problems.length) {
