@@ -23,6 +23,14 @@ both switched the slot guard off while every run looked healthy.
 The 480s floor and the 500s target are the owner's. Never lower a floor, and never loosen
 a refusal, to make a run pass. The ceiling is a target; the floor is a gate.
 
+## A gate checks both bounds
+
+A check that measures one bound and reports it is worse than no check, because it produces a green
+line that means nothing. The teaser's scene plan printed its ceiling and never its floor on 2 January
+2027, and the plan it approved was 57 seconds under the 480s floor before a single scene rendered.
+Where a bound is a range, compute both ends from the projection, in the unit the viewer experiences,
+and report both.
+
 ## Countdown masters
 
 A countdown master publishes PRIVATE. It is read before anything goes public, whatever
