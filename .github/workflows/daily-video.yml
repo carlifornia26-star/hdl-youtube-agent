@@ -163,6 +163,14 @@ jobs:
         run: |
           echo "No teaser today: the countdown has not finished for this UTC day (see the gate above)."
           echo "The generate/upload step is skipped; the remaining steps are bookkeeping only."
+          # A deferral is correct behaviour, so it is not red - but it must not be invisible either
+          # (main, 2027-01-02). It is named in the run summary and recorded as outcome "deferred" in
+          # the health record, which is the difference between "did nothing" and "did it".
+          {
+            echo "### Deferred: no teaser today"
+            echo ""
+            echo "The countdown had not finished for this UTC day, so this lane deferred rather than spend the allowance it needs. Nothing was generated or uploaded. Recorded as outcome \`deferred\` in automation-health/daily-channel-${{ steps.resolve.outputs.channel }}.json."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Show repository version being used
         run: |
@@ -530,7 +538,12 @@ jobs:
             const r = await preflight({ reserve: COUNTDOWN_RESERVE_NEURONS, lane: "the teaser" });
             console.error(`Workers AI allowance: ${r.reason}`);
             if (!r.ok) console.error(`::notice title=Run skipped on allowance::${r.reason}. The pool resets 00:00 UTC; this run stops cleanly instead of dying mid-render on a 429.`);
-            console.log(`skip=${r.ok ? "false" : "true"}`);
+            // The reason travels to the health record so the record can say WHY, not just that
+            // something happened (main, 2027-01-02). A Cloudflare refusal (4006 family) and our own
+            // neuron arithmetic are different outcomes: one is blocked, one is skipped.
+            const emit = (k, v) => console.log(`${k}<<HDL_EOF\n${String(v ?? "").slice(0, 400)}\nHDL_EOF`);
+            emit("skip", r.ok ? "false" : "true");
+            emit("reason", r.reason);
           ' >> "$GITHUB_OUTPUT"
 
       - name: Generate + upload today's video
@@ -652,6 +665,9 @@ jobs:
         env:
           CHANNEL: ${{ steps.resolve.outputs.channel }}
           JOB_STATUS: ${{ job.status }}
+          GATE_DEFERRED: ${{ steps.countdown_gate.outputs.skip }}
+          GATE_POOL_SKIP: ${{ steps.pool.outputs.skip }}
+          POOL_REASON: ${{ steps.pool.outputs.reason }}
         run: |
           set -euo pipefail
 
@@ -710,9 +726,33 @@ jobs:
             ).trim();
           } catch {}
 
+          // FIVE OUTCOMES, NONE OF THEM SILENT (main, 2027-01-02). A run used to have exactly two:
+          // success and failure. Run 54 was refused at the allowance gate, exited 0, and reported as
+          // a success for days while the lane produced nothing. So the record now says which of the
+          // five things happened: produced, deferred (the countdown had not finished), blocked (the
+          // upstream 4006 family refused inference), skipped (our own allowance arithmetic said no)
+          // or failed. Only "produced" means a video came out of this run.
+          const poolReason = String(process.env.POOL_REASON || "");
+          const isBlocked = /4006|daily free allocation|429/i.test(poolReason);
+          let outcome = "failed";
+          if (process.env.GATE_DEFERRED === "true") outcome = "deferred";
+          else if (process.env.GATE_POOL_SKIP === "true") outcome = isBlocked ? "blocked" : "skipped";
+          else if (jobStatus === "success") outcome = "produced";
+
           const record = {
             channel,
             status: jobStatus,
+            outcome,
+            outcomeDetail:
+              outcome === "deferred"
+                ? "the countdown had not finished for this UTC day, so the teaser deferred rather than spend its allowance"
+                : outcome === "blocked"
+                  ? `Workers AI refused inference upstream: ${poolReason.slice(0, 200)}`
+                  : outcome === "skipped"
+                    ? `our own allowance arithmetic refused the run: ${poolReason.slice(0, 200)}`
+                    : outcome === "produced"
+                      ? "the run completed with nothing refusing it"
+                      : "the run failed - see the run log",
             checkedAt: new Date().toISOString(),
             repositoryCommitSha: commitSha,
             captionTracks,
