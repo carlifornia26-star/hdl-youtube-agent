@@ -661,6 +661,7 @@ jobs:
           import fs from "node:fs";
           import { execSync } from "node:child_process";
           import { attributeCaptionRecord } from "./scripts/health-caption-attribution.js";
+          import { healthCadence } from "./scripts/health-record.js";
 
           const channel = process.env.CHANNEL;
           const jobStatus = process.env.JOB_STATUS;
@@ -716,6 +717,11 @@ jobs:
             repositoryCommitSha: commitSha,
             captionTracks,
             captionTracksAttribution,
+            // A timestamp alone cannot say whether nothing is wrong, nobody looked, or this channel is
+            // only looked at weekly (main, 2027-01-02). Channel 4 is written by the Sunday localized
+            // teaser and nothing else, so a week-old file there is the cadence, not a stalled writer.
+            // The record states its own period and the next write that is due.
+            cadence: healthCadence({ channel }),
             keywordFile: {
               updatedAt: keywordData?.updatedAt || null,
               week:
