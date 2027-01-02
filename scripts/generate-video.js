@@ -2201,6 +2201,9 @@ async function main() {
   try {
     await assertVideoExistsForRecord({ videoId: uploaded.id });
     await fs.writeFile("captions-status.json", JSON.stringify({
+      // Which channel's run wrote this (main, 2027-01-02). The file is shared across channels, so
+      // without this the health record cannot tell whose captions it is holding.
+      channel: String(CHANNEL_ID),
       videoId: uploaded.id,
       engine: "argos-local",
       generatedAt: new Date().toISOString(),
