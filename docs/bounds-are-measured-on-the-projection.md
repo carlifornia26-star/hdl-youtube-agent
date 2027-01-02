@@ -35,3 +35,21 @@ line before the model answered:
 Two runs, the same 120 scenes and the same 8.36 divisor - systematic, not a bad roll. The plan is a
 projection, so it belongs on both bounds; docs/agent-rules.md now requires the floor to be reported
 alongside the ceiling.
+
+
+## 2 January 2027: the fitted overhead is 4.8x too high
+
+Run 53253686178 printed its six numbers: words=1373, voiced_scenes=32, voice_seconds=534.4,
+encoded_master=548.3s, model_seconds=617.5s, implied_overhead_per_scene=0.57s, model_error=-69.2s,
+within_5s=false. The model assumes 2.73s of overhead a scene; this encode implies 0.57s.
+
+The direction matters. The run's warning reasons about under-prediction - "a model that under-predicts
+goes long, and long is safe under the ceiling" - but this is the other direction: the model predicted
+69.2s more than the encode produced. At 32 scenes the planning gate over-estimates runtime by 11%, so a
+plan projecting exactly the 480s floor would render about 418s, 62s under it. Nothing ships short,
+because the encoded master is checked against the floor after the render; what is miscalibrated is the
+planning gate that decides whether to build, and a warning that only covers the safe direction.
+
+Not changed, deliberately: one encode is not a fit. Two consecutive encodes of one shape inside 5s
+settle a constant, and this is the first measurement in the direction that matters. Recorded so the next
+fit starts from 0.57s rather than from an argument.
