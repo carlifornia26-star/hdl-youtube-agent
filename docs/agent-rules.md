@@ -60,6 +60,29 @@ So when a run has to both build and publish, dispatch it after 08:00Z, not after
 it only has to build - a render proof, an encode test - the earlier window is fine, and the
 report should say it cannot upload and why.
 
+### The ceiling is one upload a day, not two
+
+The YouTube Data API allows 10,000 units a day. A video upload is 1,600 units and each caption
+track is 400, so one run of either lane costs about:
+
+- long video: 1,600
+- eight caption tracks: 3,200
+- Short: 1,600
+- thumbnail and playlist writes: about 100
+
+That is 6,500, and 8,100 when the Short carries its own captions. The teaser has the same shape, so
+two lanes in one day is 13,000 to 16,000 against 10,000: one of them starves. No dispatch order fixes
+it. Run 52900108275 on 31 December uploaded the long video and seven caption tracks, and then its
+Short died with "YouTube quota already exhausted this run" - the same arithmetic showing up as a
+symptom, half an hour before the run ended.
+
+Options, recorded and not chosen:
+
+- Fewer caption tracks per run. At 400 units each, dropping from eight to four frees 1,600 - most of
+  a Short, or a second lane's captions.
+- A second Google Cloud project with its own quota, so the two lanes stop sharing one ceiling.
+- Accept one upload a day, and choose which lane gets it by rule rather than by dispatch order.
+
 ## State
 
 An entry that records upload time as publication time is worse than a null. When publishAt
