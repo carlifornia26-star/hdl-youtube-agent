@@ -63,3 +63,19 @@ The shape, for the three gaps:
 2 January 2027: a countdown run was in flight while this was written, and changing publish paths
 underneath it is how the next fault gets made. This is the next piece of work, with the route list
 above as its scope.
+
+## A run whose output cannot be read is a failed run
+
+Added 2 January 2027, after three unreadable logs in one week: the teaser's step 18 (truncated by
+GitHub itself, which the page says only in a line you have to scroll to), repair-captions run 33,
+and Verify Uploaded Videos run 36. Each of those runs existed to answer a question. Each reported
+success. None of them told anyone anything, because the log viewer rendered no lines at all.
+
+A green badge over an unreadable log is the same fault as a hold with no notification and a state
+file that records one of two publish paths: the answer exists and nothing can see it. So a workflow
+whose purpose is to report must write its answer somewhere that renders, or it has not done its job.
+
+The pattern, applied first to `verify-upload.yml`: capture the script's output with `tee`, then
+append it to `$GITHUB_STEP_SUMMARY` in a fenced block under `if: always()`, so a failed run leaves its
+answer too. Every read-only workflow in this repository should do the same - they are the ones whose
+only product is an answer.
