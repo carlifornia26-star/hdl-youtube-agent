@@ -60,28 +60,41 @@ So when a run has to both build and publish, dispatch it after 08:00Z, not after
 it only has to build - a render proof, an encode test - the earlier window is fine, and the
 report should say it cannot upload and why.
 
-### The ceiling is one upload a day, not two
+### The quota costs what the docs say, not what we remember
 
-The YouTube Data API allows 10,000 units a day. A video upload is 1,600 units and each caption
-track is 400, so one run of either lane costs about:
+The YouTube Data API's current costs, read from the Quota Calculator on 2 January 2027:
 
-- long video: 1,600
-- eight caption tracks: 3,200
-- Short: 1,600
-- thumbnail and playlist writes: about 100
+- `videos.insert` is 1 unit and has its own bucket of 100 calls a day, separate from the 10,000.
+  `search.list` is the same: 1 unit, its own bucket of 100 a day.
+- `captions.insert` is 400 units, `captions.list` 50, `captions.update` 450. Thumbnails and
+  playlist inserts are 50 each. Everything else shares 10,000 units a day, reset at midnight Pacific.
 
-That is 6,500, and 8,100 when the Short carries its own captions. The teaser has the same shape, so
-two lanes in one day is 13,000 to 16,000 against 10,000: one of them starves. No dispatch order fixes
-it. Run 52900108275 on 31 December uploaded the long video and seven caption tracks, and then its
-Short died with "YouTube quota already exhausted this run" - the same arithmetic showing up as a
-symptom, half an hour before the run ended.
+So a long video with eight caption tracks is 1 + 3,200 + 50 + 50 = 3,301 units, and two lanes in one
+day is about 6,600 of 10,000. Both fit. Captions are the cost, not the upload.
 
-Options, recorded and not chosen:
+This section said 1,600 units per upload until 2 January 2027, and that was wrong: it is the cost
+from before the upload bucket existed. The mistake mattered, because it made two lanes in a day look
+impossible and the arithmetic was then used to justify writing off a publish. Read the current Quota
+Calculator before quoting a cost.
 
-- Fewer caption tracks per run. At 400 units each, dropping from eight to four frees 1,600 - most of
-  a Short, or a second lane's captions.
-- A second Google Cloud project with its own quota, so the two lanes stop sharing one ceiling.
-- Accept one upload a day, and choose which lane gets it by rule rather than by dispatch order.
+The pipeline never budgeted an upload cost of its own: scripts/youtube.js has no pre-flight quota
+estimate, and its only quota control is `quotaLatched`, which trips after the API returns a real
+quota error and then refuses that run's remaining calls. A refusal from it is evidence, not an
+assumption.
+
+### Do not shard the quota
+
+Google's developer policies forbid it in as many words: "you can't create multiple apps or multiple
+Google Cloud projects to artificially acquire more API quota (aka sharding) for a single API service
+or use case". Enforcement reaches revocation of API keys and termination of the account, and this
+account owns the channels.
+
+Recorded as existing exposure, not acted on: the pipeline already runs four Google Cloud projects,
+one per channel, feeding one publishing automation, which stretches the "exactly one API Project for
+that API Client" rule. No fifth project, and no restructuring today.
+
+If more quota is ever needed, the sanctioned route is Google's free API Compliance Audit and Quota
+Extension form. Uploading the owner's own videos to his own channels is a clean case for it.
 
 ## State
 
