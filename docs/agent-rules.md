@@ -69,8 +69,25 @@ The YouTube Data API's current costs, read from the Quota Calculator on 2 Januar
 - `captions.insert` is 400 units, `captions.list` 50, `captions.update` 450. Thumbnails and
   playlist inserts are 50 each. Everything else shares 10,000 units a day, reset at midnight Pacific.
 
-So a long video with eight caption tracks is 1 + 3,200 + 50 + 50 = 3,301 units, and two lanes in one
-day is about 6,600 of 10,000. Both fit. Captions are the cost, not the upload.
+So the cost of a video depends entirely on how many caption tracks it carries, and this pipeline
+carries SIXTEEN on a countdown: English plus the fifteen translations in `VIDEO_LANGS` (es fr pt de hi
+ar id sw ja ru ko zh it tr vi). At 400 units each that is 1 + 6,400 + 50 + 50 = 6,501 units, not the
+3,301 this section claimed while it was counting eight tracks. Two fully captioned lanes in one day is
+about 13,000 units against a 10,000 pool: they do NOT both fit, and a queue order only decides which
+one starves.
+
+The correction is measured, not re-derived. Run 55 on 2 January 2027 was refused before a single
+caption landed: "Thumbnail upload failed ... exceeded your quota", "Playlist step failed ... exceeded
+your quota", then `captions.insert (en)` attempts 1/4 through 4/4 all refused, and only then the
+fifteen translations skipped as debt. The pool was already gone when that run began captioning, and
+the run held its video private rather than publishing it without English captions.
+
+The budget split agreed on 2 January 2027, and not yet implemented:
+- Countdown keeps all sixteen tracks: 6,400 units.
+- The teaser drops to five - English, Spanish, Hindi, Arabic, Portuguese: 2,000 units.
+- 8,400 of 10,000, which leaves headroom for a thumbnail and a playlist on both and does not depend on
+  which lane runs first. The teaser's five are chosen on market size, not on viewing data; if the watch
+  data says a different four, change them.
 
 This section said 1,600 units per upload until 2 January 2027, and that was wrong: it is the cost
 from before the upload bucket existed. The mistake mattered, because it made two lanes in a day look
